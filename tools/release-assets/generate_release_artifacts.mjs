@@ -35,6 +35,7 @@ export const APP_CSS_PATH = path.join("css", "main.css");
 export const APP_CSS_HREF = "/css/main.css";
 const JS_DIR = "js";
 const FONTS_DIR = "fonts";
+const SHARE_CARDS_DIR = "share-cards";
 const REQUIRED_JS_METADATA_FILES = ["module-loader.json"];
 const REQUIRED_WORKER_FILES = [
   "portfolio_optimizer_worker.js",
@@ -492,6 +493,13 @@ export async function generateReleaseArtifacts({
   const fontsSourcePath = path.join(sourceRoot, FONTS_DIR);
   if (await pathExists(fontsSourcePath)) {
     await fs.cp(fontsSourcePath, path.join(outputRoot, FONTS_DIR), { recursive: true });
+  }
+
+  const shareCardsSourcePath = path.join(sourceRoot, SHARE_CARDS_DIR);
+  if (await pathExists(shareCardsSourcePath)) {
+    await fs.cp(shareCardsSourcePath, path.join(outputRoot, SHARE_CARDS_DIR), {
+      recursive: true,
+    });
   }
 
   const copiedRootAssetPaths = [];

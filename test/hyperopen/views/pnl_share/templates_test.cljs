@@ -136,10 +136,17 @@
                      (strings stripped)))))))
 
 (deftest svg-attribute-keys-follow-the-svg-spec-not-a-guess
-  (let [keys* (attr-keys (card-view/card-svg (card-data-for {})))
+  (let [keys* (into #{}
+                    (mapcat (fn [template]
+                              (attr-keys
+                               (card-view/card-svg
+                                (card-data-for {:coin "1000PEPE-PERPETUAL-LONGNAME"}
+                                               {:template template
+                                                :options {:show-size? true}})))))
+                    [:neon-arrow :number-hero :solar-courier :solar-eclipse])
         camel-allowed #{:viewBox :gradientUnits :gradientTransform :maskUnits
                         :patternUnits :preserveAspectRatio :clipPathUnits
-                        :stdDeviation}
+                        :stdDeviation :textLength :lengthAdjust}
         offenders (->> keys*
                        (remove camel-allowed)
                        (filter (fn [k] (re-find #"[A-Z]" (name k))))
@@ -149,8 +156,10 @@
              offenders))))
 
 (deftest the-card-never-references-an-external-resource
-  (let [tree (card-view/card-svg (card-data-for {}))
-        refs (->> (attr-maps tree)
+  (let [refs (->> [:neon-arrow :number-hero :solar-courier :solar-eclipse]
+                  (mapcat (fn [template]
+                            (attr-maps (card-view/card-svg
+                                        (card-data-for {} {:template template})))))
                   (mapcat vals)
                   (filter string?)
                   (filter (fn [v] (re-find #"https?://" v)))

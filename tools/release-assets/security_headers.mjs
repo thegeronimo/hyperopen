@@ -164,6 +164,11 @@ export function buildReleaseHeadersFile({
       { detach: true, name: "Cache-Control" },
       { name: "Cache-Control", value: FONT_CACHE_CONTROL },
     ]),
+    "",
+    formatHeaderBlock("/share-cards/*", [
+      { detach: true, name: "Cache-Control" },
+      { name: "Cache-Control", value: FONT_CACHE_CONTROL },
+    ]),
   );
 
   for (const assetPath of normalizedImmutableAssetPaths) {

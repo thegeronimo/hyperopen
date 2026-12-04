@@ -87,13 +87,12 @@
          card-data/templates)])
 
 (defn- field-toggles
-  [options]
+  [template options]
   [:div {:class ["flex" "flex-col" "gap-2"]}
    (section-label "Show on card")
    (into [:div {:class ["flex" "flex-col" "gap-1"]}]
          (map (fn [{:keys [key label]}]
-                (let [on? (true? (get (merge (pnl-share-actions/default-options)
-                                             (or options {}))
+                (let [on? (true? (get (pnl-share-actions/effective-options template options)
                                       key))]
                   [:button {:type "button"
                             :data-role "pnl-share-field-toggle"
@@ -211,7 +210,7 @@
      [:div {:class ["flex" "flex-col" "gap-4" "rounded-xl" "border" "border-ho-border"
                     "bg-ho-bg-deep" "p-4"]}
       (template-picker template)
-      (field-toggles options)
+      (field-toggles template options)
       (caption-field caption)
       (when-not (:has-referral-code? card)
         [:p {:class ["text-xs" "leading-relaxed" "text-ho-text-dim"]

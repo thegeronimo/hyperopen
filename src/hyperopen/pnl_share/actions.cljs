@@ -19,7 +19,10 @@
   280)
 
 (def valid-templates
-  #{:neon-arrow :number-hero})
+  #{:neon-arrow :number-hero :solar-courier :solar-eclipse})
+
+(def ^:private detail-panel-templates
+  #{:solar-courier :solar-eclipse})
 
 (def default-template
   :neon-arrow)
@@ -32,20 +35,26 @@
 
    Dollar P&L, size and wallet are off: a card is a boast about a return, and
    neither the dollar amount, the position's size nor the address that holds it
-   is anyone else's business by default. Each stays one click away."
-  []
-  {:show-prices? true
-   :show-size? false
-   :show-funding? true
-   :show-pnl? false
-   :show-handle? false})
+   is anyone else's business by default. Each stays one click away.
+
+   The Solar cards print every optional field in a strip that shrinks the
+   artwork to make room, so on those funding starts off too: an untouched card
+   is the full-size illustration."
+  ([]
+   (default-options default-template))
+  ([template]
+   {:show-prices? true
+    :show-size? false
+    :show-funding? (not (contains? detail-panel-templates template))
+    :show-pnl? false
+    :show-handle? false}))
 
 (defn default-pnl-share-state
   []
   {:open? false
    :position nil
    :template default-template
-   :options (default-options)
+   :options {}
    :caption ""})
 
 (defn open?
@@ -62,10 +71,19 @@
   [state]
   (normalize-template (get-in state [:pnl-share :template])))
 
+(defn chosen-options
+  "Only the toggles the trader has actually flipped. Everything else follows the
+   selected card's defaults, which is what lets a default differ between cards."
+  [options]
+  (select-keys (or options {}) toggle-keys))
+
+(defn effective-options
+  [template options]
+  (merge (default-options template) (chosen-options options)))
+
 (defn- sticky-options
   [state]
-  (merge (default-options)
-         (select-keys (or (get-in state [:pnl-share :options]) {}) toggle-keys)))
+  (chosen-options (get-in state [:pnl-share :options])))
 
 (defn position-icon-key
   "The coin-icon key for a position row, using the same derivation the tables
@@ -121,7 +139,7 @@
 (defn set-pnl-share-option
   "One contract for every control in the right rail. The alternative was four
    near-identical actions, each needing its own spec and binding row."
-  [_state option-key value]
+  [state option-key value]
   (cond
     (= :template option-key)
     [[:effects/save [:pnl-share :template] (normalize-template value)]]
@@ -134,7 +152,13 @@
       [[:effects/save [:pnl-share :caption] clipped]])
 
     (contains? toggle-keys option-key)
-    [[:effects/save [:pnl-share :options option-key] (boolean value)]]
+    (let [chosen (sticky-options state)
+          on? (boolean value)
+          default-on? (get (default-options (sticky-template state)) option-key)]
+      [[:effects/save [:pnl-share :options]
+        (if (= on? default-on?)
+          (dissoc chosen option-key)
+          (assoc chosen option-key on?))]])
 
     :else
     []))

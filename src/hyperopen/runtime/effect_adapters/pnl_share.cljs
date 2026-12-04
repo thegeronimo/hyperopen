@@ -24,6 +24,33 @@
   [{:family "JetBrains Mono" :weight 400 :url "/fonts/JetBrainsMono-Regular.woff2"}
    {:family "JetBrains Mono" :weight 500 :url "/fonts/JetBrainsMono-Medium.woff2"}])
 
+(def ^:private barlow-black
+  {:family "Barlow Condensed" :weight 900 :url "/fonts/BarlowCondensed-Black.woff2"})
+
+(def ^:private barlow-black-italic
+  {:family "Barlow Condensed" :weight 900 :style "italic"
+   :url "/fonts/BarlowCondensed-BlackItalic.woff2"})
+
+(def ^:private barlow-bold
+  {:family "Barlow Condensed" :weight 700 :url "/fonts/BarlowCondensed-Bold.woff2"})
+
+(def ^:private grotesk-bold
+  {:family "Space Grotesk" :weight 700 :url "/fonts/SpaceGrotesk-Bold.woff2"})
+
+(def ^:private grotesk-regular
+  {:family "Space Grotesk" :weight 400 :url "/fonts/SpaceGrotesk-Regular.woff2"})
+
+(def fonts-by-template
+  "Each card inlines only the faces it is set in."
+  {"solar-courier" [barlow-black barlow-black-italic barlow-bold grotesk-bold]
+   "solar-eclipse" [grotesk-bold grotesk-regular]})
+
+(defn fonts-for-node
+  [node]
+  (get fonts-by-template
+       (some-> node (.getAttribute "data-template"))
+       card-fonts))
+
 (defn- show-feedback!
   [store kind message]
   (let [runtime runtime-state/runtime]
@@ -90,7 +117,7 @@
        (do
          (show-feedback! store :error "The card is not ready yet. Try again in a moment.")
          false)
-       (-> (render target #js {:scale 2 :fonts (clj->js card-fonts)})
+       (-> (render target #js {:scale 2 :fonts (clj->js (fonts-for-node target))})
            (.then (fn [result] (deliver (.-blob result) file-name)))
            (.catch (fn [error]
                      (show-feedback! store

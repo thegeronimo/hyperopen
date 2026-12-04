@@ -6,7 +6,9 @@
    image. Locally installed families such as system-ui still resolve, but a
    self-hosted webfont must be fetched separately, base64-encoded, and injected
    as an @font-face rule inside the SVG's own <defs><style> before the node is
-   serialized. Fonts are fetched once per session and cached by URL.
+   serialized. An `<image>` that points at a URL gets the same treatment: it is
+   fetched and rewritten to a data: URI on the clone. Fonts and images are
+   fetched once per session and cached by URL.
 
    This namespace holds no view code on purpose: effect adapters may not import
    hyperopen.views.* without a boundary exception.")
@@ -21,6 +23,9 @@
   8192)
 
 (defonce ^:private font-base64-cache
+  (atom {}))
+
+(defonce ^:private image-data-uri-cache
   (atom {}))
 
 (defn- document*
@@ -122,6 +127,46 @@
           (.appendChild clone defs))))
     clone))
 
+(defn- fetch-image-data-uri
+  [url]
+  (if-let [cached (get @image-data-uri-cache url)]
+    (js/Promise.resolve cached)
+    (-> (js/fetch url)
+        (.then (fn [response]
+                 (when-not (.-ok response)
+                   (throw (js/Error. "Couldn't load the card artwork. Try again.")))
+                 (-> (.arrayBuffer response)
+                     (.then (fn [buffer]
+                              (let [mime (or (some-> (.-headers response)
+                                                     (.get "content-type")
+                                                     (.split ";")
+                                                     (aget 0))
+                                             "application/octet-stream")
+                                    data-uri (str "data:" mime ";base64,"
+                                                  (array-buffer->base64 buffer))]
+                                (swap! image-data-uri-cache assoc url data-uri)
+                                data-uri)))))))))
+
+(defn- linked-image-nodes
+  [node]
+  (->> (array-seq (.querySelectorAll node "image"))
+       (filter (fn [image]
+                 (let [href (.getAttribute image "href")]
+                   (and (seq href)
+                        (not (.startsWith href "data:"))))))))
+
+(defn- inline-linked-images
+  "Resolves to `node` once every `<image>` that referenced a URL carries its
+   bytes instead."
+  [node]
+  (-> (js/Promise.all
+       (into-array
+        (map (fn [image]
+               (-> (fetch-image-data-uri (.getAttribute image "href"))
+                   (.then (fn [data-uri] (.setAttribute image "href" data-uri)))))
+             (linked-image-nodes node))))
+      (.then (fn [_] node))))
+
 (defn- serialize-svg
   [node]
   (.serializeToString (js/XMLSerializer.) node))
@@ -205,9 +250,10 @@
           (js/Promise.reject (js/Error. "Share card SVG has no intrinsic size"))
           (-> (font-face-css fonts)
               (.then (fn [css]
-                       (-> (clone-with-fonts node css intrinsic-width intrinsic-height)
-                           (serialize-svg)
-                           (svg-markup->image))))
+                       (inline-linked-images
+                        (clone-with-fonts node css intrinsic-width intrinsic-height))))
+              (.then (fn [clone]
+                       (svg-markup->image (serialize-svg clone))))
               (.then (fn [image]
                        (let [canvas (image->canvas image width height)]
                          (-> (canvas->blob canvas)

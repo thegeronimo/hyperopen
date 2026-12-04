@@ -74,6 +74,69 @@ async function rasterizeCard(page) {
   });
 }
 
+const SOLAR_FONTS = {
+  "solar-courier": [
+    { family: "Barlow Condensed", weight: 900, url: "/fonts/BarlowCondensed-Black.woff2" },
+    {
+      family: "Barlow Condensed",
+      weight: 900,
+      style: "italic",
+      url: "/fonts/BarlowCondensed-BlackItalic.woff2"
+    },
+    { family: "Barlow Condensed", weight: 700, url: "/fonts/BarlowCondensed-Bold.woff2" },
+    { family: "Space Grotesk", weight: 700, url: "/fonts/SpaceGrotesk-Bold.woff2" }
+  ],
+  "solar-eclipse": [
+    { family: "Space Grotesk", weight: 700, url: "/fonts/SpaceGrotesk-Bold.woff2" },
+    { family: "Space Grotesk", weight: 400, url: "/fonts/SpaceGrotesk-Regular.woff2" }
+  ]
+};
+
+async function selectTemplate(page, template) {
+  const option = page.locator(
+    `[data-role='pnl-share-template-option'][data-template='${template}']`
+  );
+  await option.click();
+  await expect(option).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-role='pnl-share-card-svg']")).toHaveAttribute(
+    "data-template",
+    template
+  );
+}
+
+async function exportedPixel(page, fonts, designX, designY) {
+  return page.evaluate(
+    async ({ fonts, designX, designY }) => {
+      const node = document.querySelector("[data-role='pnl-share-card-svg']");
+      const linked = Array.from(node.querySelectorAll("image")).filter(
+        (image) => !image.getAttribute("href").startsWith("data:")
+      ).length;
+      const result = await globalThis.hyperopen.pnl_share.raster.render_png(node, {
+        scale: 2,
+        dataUrl: true,
+        fonts
+      });
+      const image = new Image();
+      image.src = result.dataUrl;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = result.width;
+      canvas.height = result.height;
+      const context = canvas.getContext("2d");
+      context.drawImage(image, 0, 0);
+      const scale = result.width / 1600;
+      const [r, g, b] = context.getImageData(
+        Math.round(designX * scale),
+        Math.round(designY * scale),
+        1,
+        1
+      ).data;
+      return { width: result.width, height: result.height, linked, r, g, b };
+    },
+    { fonts, designX, designY }
+  );
+}
+
 const STUB_ICON =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">' +
   '<circle cx="16" cy="16" r="16" fill="#f7931a"/>' +
@@ -239,6 +302,90 @@ test.describe("pnl share card", () => {
         "+$18,204.11"
       );
     }
+  });
+
+  test("the solar cards print the position in the designer's wording @regression", async ({
+    page
+  }) => {
+    await openShareCard(page, WINNING_POSITION);
+
+    for (const template of ["solar-courier", "solar-eclipse"]) {
+      await selectTemplate(page, template);
+      const texts = await cardText(page);
+      expect(texts, template).toContain("SOL");
+      expect(texts, template).toContain("LONG 20×");
+      expect(texts, template).toContain("+214.6%");
+      expect(texts, template).toContain("UNREALIZED PROFIT");
+      expect(texts, template).toContain("$142.08");
+      expect(texts, template).toContain("$168.90");
+    }
+
+    await selectTemplate(page, "solar-courier");
+    expect(await cardText(page)).toContain("PRINTED");
+  });
+
+  test("a losing solar card swaps the plate and the wording @regression", async ({ page }) => {
+    await openShareCard(page, LOSING_POSITION);
+
+    for (const template of ["solar-courier", "solar-eclipse"]) {
+      await selectTemplate(page, template);
+      const texts = await cardText(page);
+      expect(texts, template).toContain("−38.4%");
+      expect(texts, template).toContain("UNREALIZED LOSS");
+      await expect(
+        page.locator("[data-role='pnl-share-card-svg'] image")
+      ).toHaveAttribute("href", `/share-cards/${template}-loss.webp`);
+    }
+
+    await selectTemplate(page, "solar-courier");
+    expect(await cardText(page)).toContain("CERTIFIED L");
+  });
+
+  test("a solar card stays full size until a field is ticked @regression", async ({ page }) => {
+    await openShareCard(page, WINNING_POSITION);
+    await selectTemplate(page, "solar-eclipse");
+
+    const strip = page.locator("[data-role='pnl-share-detail-strip']");
+    const fundingToggle = page.locator(
+      "[data-role='pnl-share-field-toggle'][data-field='show-funding?']"
+    );
+    await expect(fundingToggle).toHaveAttribute("aria-pressed", "false");
+    await expect(strip).toHaveCount(0);
+
+    await fundingToggle.click();
+    await expect(fundingToggle).toHaveAttribute("aria-pressed", "true");
+    await expect(strip).toHaveCount(1);
+    const texts = await cardText(page);
+    expect(texts).toContain("FUNDING");
+    expect(texts).toContain("AS OF");
+
+    await fundingToggle.click();
+    await expect(strip).toHaveCount(0);
+
+    await selectTemplate(page, "neon-arrow");
+    await expect(
+      fundingToggle,
+      "unticking funding on a solar card leaves the other cards at their default"
+    ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("the solar artwork is inlined into the exported PNG @regression", async ({ page }) => {
+    await openShareCard(page, WINNING_POSITION);
+
+    await selectTemplate(page, "solar-courier");
+    const courier = await exportedPixel(page, SOLAR_FONTS["solar-courier"], 1500, 800);
+    expect(courier.width).toBe(2160);
+    expect(courier.height).toBe(1216);
+    expect(courier.linked, "on screen the plate is a same-origin link").toBe(1);
+    expect(courier.g, "the profit jacket is green in the export").toBeGreaterThan(courier.r);
+    expect(courier.g).toBeGreaterThan(courier.b);
+
+    await selectTemplate(page, "solar-eclipse");
+    const eclipse = await exportedPixel(page, SOLAR_FONTS["solar-eclipse"], 1380, 190);
+    expect(
+      eclipse.r + eclipse.g + eclipse.b,
+      "the sun flare is bright in the export, not the fallback black"
+    ).toBeGreaterThan(300);
   });
 
   test("the real coin icon is embedded, not linked @regression", async ({ page }) => {
