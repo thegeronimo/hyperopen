@@ -19,6 +19,6 @@
   "Returns the card as a standalone [:svg ...] tree, 1080x608."
   [card]
   (let [template (card-data/normalize-template (:template card))
-        render (get renderer-by-template template neon-arrow/render)]
+        render (get renderer-by-template template)]
     (-> (render (assoc card :template template))
         (update 1 assoc :data-template (name template)))))

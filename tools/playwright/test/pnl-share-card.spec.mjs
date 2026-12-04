@@ -37,10 +37,15 @@ const LOSING_POSITION = {
   }
 };
 
-async function openShareCard(page, position) {
+async function openDefaultShareCard(page, position) {
   await dispatch(page, [":actions/open-pnl-share-card", position]);
   await expect(page.locator("[data-role='pnl-share-modal']")).toBeVisible();
   await expect(page.locator("[data-role='pnl-share-card-svg']")).toBeVisible();
+}
+
+async function openShareCard(page, position, template = "neon-arrow") {
+  await openDefaultShareCard(page, position);
+  await selectTemplate(page, template);
 }
 
 async function cardText(page) {
@@ -157,6 +162,23 @@ test.describe("pnl share card", () => {
   test.beforeEach(async ({ page }) => {
     await visitRoute(page, "/trade");
     await waitForIdle(page);
+  });
+
+  test("a first open lands on solar eclipse with the solar cards leading @regression", async ({
+    page
+  }) => {
+    await openDefaultShareCard(page, WINNING_POSITION);
+
+    await expect(page.locator("[data-role='pnl-share-card-svg']")).toHaveAttribute(
+      "data-template",
+      "solar-eclipse"
+    );
+    const options = page.locator("[data-role='pnl-share-template-option']");
+    expect(
+      await options.evaluateAll((nodes) => nodes.map((node) => node.dataset.template))
+    ).toEqual(["solar-eclipse", "solar-courier", "neon-arrow", "number-hero"]);
+    await expect(options.first()).toHaveAttribute("aria-pressed", "true");
+    expect(await cardText(page)).toContain("+214.6%");
   });
 
   test("opens from a position and renders the figures the row shows @regression", async ({

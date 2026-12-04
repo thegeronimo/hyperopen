@@ -14,13 +14,13 @@
             [hyperopen.views.account-info.shared :as shared]))
 
 (def default-template
-  :neon-arrow)
+  pnl-share-actions/default-template)
 
 (def templates
-  [{:id :neon-arrow :label "Neon arrow"}
-   {:id :number-hero :label "Number as hero"}
+  [{:id :solar-eclipse :label "Solar Eclipse"}
    {:id :solar-courier :label "Solar Courier"}
-   {:id :solar-eclipse :label "Solar Eclipse"}])
+   {:id :neon-arrow :label "Neon arrow"}
+   {:id :number-hero :label "Number as hero"}])
 
 (def template-ids
   (into #{} (map :id) templates))

@@ -33,7 +33,8 @@
             :referral-code "sleepy"
             :site-origin "https://hyperopen.xyz"
             :now-ms 1787356320000
-            :fills []}
+            :fills []
+            :template :neon-arrow}
            ctx))))
 
 (defn- nodes

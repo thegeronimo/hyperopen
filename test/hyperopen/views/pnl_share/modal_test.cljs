@@ -24,7 +24,8 @@
            :orders {:fills []}
            :pnl-share (assoc (actions/default-pnl-share-state)
                              :open? true
-                             :position position)}
+                             :position position
+                             :template :neon-arrow)}
           overrides)))
 
 (defn- view
@@ -82,18 +83,28 @@
 
 (deftest the-template-picker-marks-the-active-card
   (let [options (nodes-by-role (view) "pnl-share-template-option")]
-    (is (= ["neon-arrow" "number-hero" "solar-courier" "solar-eclipse"]
-           (mapv #(:data-template (second %)) options)))
-    (is (= ["true" "false" "false" "false"] (mapv #(:aria-pressed (second %)) options)))
-    (is (= [[:actions/set-pnl-share-option :template :number-hero]]
+    (is (= ["solar-eclipse" "solar-courier" "neon-arrow" "number-hero"]
+           (mapv #(:data-template (second %)) options))
+        "the solar cards lead, the original two follow")
+    (is (= ["false" "false" "true" "false"] (mapv #(:aria-pressed (second %)) options)))
+    (is (= [[:actions/set-pnl-share-option :template :solar-courier]]
            (get-in (second (second options)) [:on :click])))))
+
+(deftest a-first-open-lands-on-solar-eclipse
+  (let [fresh (view (state {:pnl-share (assoc (actions/default-pnl-share-state)
+                                              :open? true
+                                              :position position)}))
+        options (nodes-by-role fresh "pnl-share-template-option")
+        card (first (nodes-by-role fresh "pnl-share-card-svg"))]
+    (is (= ["true" "false" "false" "false"] (mapv #(:aria-pressed (second %)) options)))
+    (is (= "solar-eclipse" (:data-template (second card))))))
 
 (deftest switching-template-flips-which-option-is-pressed
   (let [options (nodes-by-role (view (state {:pnl-share {:open? true
                                                          :position position
                                                          :template :number-hero}}))
                                "pnl-share-template-option")]
-    (is (= ["false" "true" "false" "false"] (mapv #(:aria-pressed (second %)) options)))))
+    (is (= ["false" "false" "false" "true"] (mapv #(:aria-pressed (second %)) options)))))
 
 (deftest funding-starts-unticked-on-a-solar-card-and-ticked-elsewhere
   (let [solar (view (state {:pnl-share {:open? true
@@ -178,6 +189,7 @@
 
 (deftest a-resolved-icon-reaches-the-card
   (let [with-icon (state {:pnl-share {:open? true :position position
+                                      :template :neon-arrow
                                       :icon {:key "SOL" :data-uri icon-uri}}})]
     (is (= icon-uri (:icon-data-uri (modal/card-for-state with-icon env))))
     (testing "and is drawn as an embedded image, not a URL the exporter cannot follow"

@@ -31,7 +31,8 @@
             :referral-code "sleepy"
             :site-origin "https://hyperopen.xyz"
             :now-ms 1787356320000
-            :fills []}
+            :fills []
+            :template :neon-arrow}
            ctx))))
 
 (deftest winning-long-card-reads-like-its-table-row
@@ -170,6 +171,11 @@
          (:file-name (card {:coin "xyz:NVDA" :dex "xyz" :szi "-3"})))))
 
 (deftest unknown-templates-fall-back-to-the-default
-  (is (= :neon-arrow (:template (card {} {:template :not-a-template}))))
+  (is (= :solar-eclipse card-data/default-template))
+  (is (= :solar-eclipse (:template (card {} {:template :not-a-template}))))
   (is (= :number-hero (:template (card {} {:template :number-hero}))))
-  (is (= :neon-arrow (:template (card {} {:template nil})))))
+  (is (= :solar-eclipse (:template (card {} {:template nil})))))
+
+(deftest the-picker-leads-with-the-solar-cards
+  (is (= [:solar-eclipse :solar-courier :neon-arrow :number-hero]
+         (mapv :id card-data/templates))))

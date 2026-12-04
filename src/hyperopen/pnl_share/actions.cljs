@@ -25,7 +25,7 @@
   #{:solar-courier :solar-eclipse})
 
 (def default-template
-  :neon-arrow)
+  :solar-eclipse)
 
 (def toggle-keys
   #{:show-prices? :show-size? :show-funding? :show-pnl? :show-handle?})

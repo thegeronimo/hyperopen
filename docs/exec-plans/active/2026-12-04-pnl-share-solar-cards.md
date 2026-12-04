@@ -46,6 +46,7 @@ To see it: open the trade page with an open position, click the PNL cell, pick S
 - Decision: the designer's `card.js` is reference only. The cards are hiccup templates in the existing system.
 - Decision: the fixed designer palette is recorded in `dev/theme_color_baseline.edn`. These cards cannot follow the app theme because their artwork is fixed.
 - Decision: profit or loss follows the sign of the printed percentage, not the dollar P&L, so the figure and the plate cannot disagree.
+- Decision: Solar Eclipse is the default card and the picker reads Solar Eclipse, Solar Courier, Neon arrow, Number as hero. Requested by the owner on 2026-12-04.
 - Decision: the referral cell prints the app's real `/join/<code>` link, not the kit's `/r/<code>` example, and HELD is omitted when no opening fill is loaded.
 
 ## Outcomes & Retrospective
