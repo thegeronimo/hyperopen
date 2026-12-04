@@ -231,7 +231,8 @@
      :roe-label (if winning? "UNREALIZED P&L" "UNREALIZED LOSS")
      :roe-label-compact "UNREALIZED"
      :summary-line (summary-line coin-label lev-label)
-     :pnl-text (format-pnl pnl-num)
+     :pnl-text (when (:show-pnl? options*)
+                 (format-pnl pnl-num))
      :entry-price-text (when (:show-prices? options*)
                          (shared/format-trade-price (:entry-price row-vm)))
      :mark-price-text (when (:show-prices? options*)

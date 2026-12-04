@@ -93,6 +93,17 @@
     (testing "the artwork differs even though the figures do not"
       (is (not= neon hero)))))
 
+(deftest dollar-pnl-reaches-no-template-unless-opted-in
+  (doseq [template [:neon-arrow :number-hero]]
+    (testing (str (name template) " hides the dollar amount by default")
+      (let [texts (strings (card-view/card-svg (card-data-for {} {:template template})))]
+        (is (not (some #(str/includes? % "18,204") texts)))))
+    (testing (str (name template) " prints it once the trader opts in")
+      (let [texts (strings (card-view/card-svg
+                            (card-data-for {} {:template template
+                                               :options {:show-pnl? true}})))]
+        (is (some #{"+$18,204.11"} texts))))))
+
 (deftest the-card-says-the-figure-is-unrealized
   (let [neon (strings (card-view/card-svg (card-data-for {} {:template :neon-arrow})))]
     (is (some #(str/includes? % "UNREALIZED") neon)

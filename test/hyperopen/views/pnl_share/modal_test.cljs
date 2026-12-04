@@ -98,11 +98,11 @@
 (deftest the-field-toggles-report-and-flip-their-state
   (let [tree (view)
         toggles (nodes-by-role tree "pnl-share-field-toggle")]
-    (is (= ["show-prices?" "show-funding?" "show-size?" "show-handle?"]
+    (is (= ["show-prices?" "show-funding?" "show-pnl?" "show-size?" "show-handle?"]
            (mapv #(:data-field (second %)) toggles))
         "on-by-default fields group above the opt-in ones")
-    (testing "the defaults are reported honestly: size and wallet start off"
-      (is (= ["true" "true" "false" "false"]
+    (testing "the defaults are reported honestly: dollar P&L, size and wallet start off"
+      (is (= ["true" "true" "false" "false" "false"]
              (mapv #(:aria-pressed (second %)) toggles))
           "and that grouping means the checked boxes read as a block"))
     (is (= [[:actions/set-pnl-share-option :show-prices? false]]
@@ -110,6 +110,8 @@
     (testing "an off toggle offers to turn itself on"
       (is (= [[:actions/set-pnl-share-option :show-size? true]]
              (get-in (second (toggle-by-field tree "show-size?")) [:on :click])))
+      (is (= [[:actions/set-pnl-share-option :show-pnl? true]]
+             (get-in (second (toggle-by-field tree "show-pnl?")) [:on :click])))
       (is (= [[:actions/set-pnl-share-option :show-handle? true]]
              (get-in (second (toggle-by-field tree "show-handle?")) [:on :click])))))
   (testing "a toggled-off field reports itself off and offers to turn back on"

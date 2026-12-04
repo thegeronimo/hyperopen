@@ -65,14 +65,20 @@
      dex-chip]))
 
 (defn- hero
-  [{:keys [roe-text roe-label]} colours]
-  [:g
-   (svg/text {:x pad-x :y 340 :size 132 :weight 500 :tracking -0.035
-              :fill "url(#ho-pnl-hero)"}
-             (or roe-text "--"))
-   (svg/text {:x (+ pad-x 2) :y 374 :size 17 :tracking 0.34
-              :fill (:hero-label colours)}
-             roe-label)])
+  [{:keys [roe-text roe-label pnl-text]} colours]
+  (let [label-x (+ pad-x 2)
+        pnl-x (+ label-x (svg/text-width roe-label 17 0.34) 20)]
+    [:g
+     (svg/text {:x pad-x :y 340 :size 132 :weight 500 :tracking -0.035
+                :fill "url(#ho-pnl-hero)"}
+               (or roe-text "--"))
+     (svg/text {:x label-x :y 374 :size 17 :tracking 0.34
+                :fill (:hero-label colours)}
+               roe-label)
+     (when pnl-text
+       (svg/text {:x pnl-x :y 374 :size 17 :weight 500 :tracking 0.06
+                  :fill (:accent colours)}
+                 pnl-text))]))
 
 (defn- price-block
   [{:keys [x label value icon]} colours]

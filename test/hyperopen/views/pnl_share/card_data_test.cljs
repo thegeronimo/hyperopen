@@ -35,7 +35,7 @@
            ctx))))
 
 (deftest winning-long-card-reads-like-its-table-row
-  (let [data (card {})]
+  (let [data (card {} {:options {:show-pnl? true}})]
     (is (true? (:winning? data)))
     (is (= :long (:side data)))
     (is (= "SOL" (:coin-label data)))
@@ -53,7 +53,8 @@
     (is (= "Long 20x SOL · open position, marked live" (:summary-line data)))))
 
 (deftest losing-position-is-labelled-as-a-loss-not-recoloured-silently
-  (let [data (card {:unrealizedPnl "-3946.44" :returnOnEquity "-0.384"})]
+  (let [data (card {:unrealizedPnl "-3946.44" :returnOnEquity "-0.384"}
+                   {:options {:show-pnl? true}})]
     (is (false? (:winning? data)))
     (is (= "-38.4%" (:roe-text data)))
     (is (= "-$3,946.44" (:pnl-text data)))
@@ -129,6 +130,13 @@
     (let [data (card {} {:options {:show-size? true :show-handle? true}})]
       (is (= "41.2 SOL" (:size-text data)))
       (is (= "0x1234…5678" (:handle-text data))))))
+
+(deftest dollar-pnl-is-opt-in
+  (testing "the dollar amount is absent unless the trader asks for it"
+    (is (nil? (:pnl-text (card {}))))
+    (is (nil? (:pnl-text (card {} {:options {:show-pnl? false}})))))
+  (testing "and printed with its sign when asked for"
+    (is (= "+$18,204.11" (:pnl-text (card {} {:options {:show-pnl? true}}))))))
 
 (deftest toggled-off-fields-are-absent-rather-than-blank
   (let [data (card {} {:options {:show-prices? false

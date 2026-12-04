@@ -33,9 +33,10 @@
     (is (= position (get by-path [:pnl-share :position])))
     (is (= "" (get by-path [:pnl-share :caption])))
     (is (= :neon-arrow (get by-path [:pnl-share :template])))
-    (is (= {:show-prices? true :show-size? false :show-funding? true :show-handle? false}
+    (is (= {:show-prices? true :show-size? false :show-funding? true :show-pnl? false
+            :show-handle? false}
            (get by-path [:pnl-share :options]))
-        "size and wallet are opt-in, not opt-out")))
+        "dollar P&L, size and wallet are opt-in, not opt-out")))
 
 (deftest the-default-card-shows-no-size-and-no-wallet
   (let [defaults (actions/default-options)]
@@ -43,6 +44,8 @@
     (is (true? (:show-funding? defaults)))
     (is (false? (:show-size? defaults))
         "position size is nobody else's business by default")
+    (is (false? (:show-pnl? defaults))
+        "nor is the dollar amount the position has made")
     (is (false? (:show-handle? defaults))
         "nor is the address holding it")))
 
@@ -55,7 +58,8 @@
         [_ [_ saves]] (actions/open-pnl-share-card sticky position)
         by-path (into {} saves)]
     (is (= :number-hero (get by-path [:pnl-share :template])))
-    (is (= {:show-prices? false :show-size? true :show-funding? true :show-handle? false}
+    (is (= {:show-prices? false :show-size? true :show-funding? true :show-pnl? false
+            :show-handle? false}
            (get by-path [:pnl-share :options]))
         "a trader who turned size on keeps it on next time")))
 
@@ -110,6 +114,8 @@
          (actions/set-pnl-share-option (state) :show-funding? false)))
   (is (= [[:effects/save [:pnl-share :options :show-size?] true]]
          (actions/set-pnl-share-option (state) :show-size? true)))
+  (is (= [[:effects/save [:pnl-share :options :show-pnl?] true]]
+         (actions/set-pnl-share-option (state) :show-pnl? true)))
   (is (= [] (actions/set-pnl-share-option (state) :not-a-control "x"))))
 
 (deftest the-caption-is-clipped-to-the-limit-x-actually-accepts

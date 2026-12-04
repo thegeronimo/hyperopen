@@ -208,6 +208,39 @@ test.describe("pnl share card", () => {
     expect((await cardText(page)).join(" ")).not.toContain("0x");
   });
 
+  test("the dollar P&L is off by default on every template and opt-in @regression", async ({
+    page
+  }) => {
+    await openShareCard(page, WINNING_POSITION);
+
+    const pnlToggle = page.locator(
+      "[data-role='pnl-share-field-toggle'][data-field='show-pnl?']"
+    );
+    await expect(pnlToggle).toHaveAttribute("aria-pressed", "false");
+
+    for (const template of ["neon-arrow", "number-hero"]) {
+      await page
+        .locator(`[data-role='pnl-share-template-option'][data-template='${template}']`)
+        .click();
+      expect(
+        (await cardText(page)).join(" "),
+        `${template} must not print the dollar amount unasked`
+      ).not.toContain("18,204");
+    }
+
+    await pnlToggle.click();
+    await expect(pnlToggle).toHaveAttribute("aria-pressed", "true");
+
+    for (const template of ["number-hero", "neon-arrow"]) {
+      await page
+        .locator(`[data-role='pnl-share-template-option'][data-template='${template}']`)
+        .click();
+      expect(await cardText(page), `${template} prints it once opted in`).toContain(
+        "+$18,204.11"
+      );
+    }
+  });
+
   test("the real coin icon is embedded, not linked @regression", async ({ page }) => {
     await stubCoinIcons(page);
     await openShareCard(page, WINNING_POSITION);

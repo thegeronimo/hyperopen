@@ -21,6 +21,7 @@
    click land on something the trader did not aim at."
   [{:key :show-prices? :label "Entry / mark price"}
    {:key :show-funding? :label "Funding paid"}
+   {:key :show-pnl? :label "Dollar P&L"}
    {:key :show-size? :label "Position size"}
    {:key :show-handle? :label "My wallet"}])
 
