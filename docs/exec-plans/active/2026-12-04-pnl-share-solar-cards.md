@@ -36,9 +36,9 @@ To see it: open the trade page with an open position, click the PNL cell, pick S
 
 ## Decision Log
 
-- Decision: the detail strip appears only when the trader ticks funding, size, wallet or dollar P&L. The timestamp and referral link join the strip once it exists but never summon it.
-  Rationale: the designer's rule shrinks the card to 82% whenever any optional field is present; with the app's always-on timestamp and link every card would have been the shrunken layout. Approved by the requester.
-- Decision: funding defaults to off on the two Solar cards and stays on for the existing cards. `:pnl-share :options` now stores only toggles the trader has flipped, and `effective-options` merges them over the selected card's defaults. A toggle put back to its card's default is dropped from the stored choices.
+- Decision (superseded 2026-12-04, same day): the designer's detail strip, which shrank the card to 82% whenever an optional field was ticked, was built first and then removed at the requester's direction after testing: "find a way to include it in the layout without shrinking the background image".
+- Decision: ticked fields (funding, position size, wallet, dollar P&L) are laid out inside each card at full size. Solar Courier sets them as label-over-value cells in the footer ink band between the link and the held time, and the link narrows to make room. Solar Eclipse sets them on their own line between the prices and the footer, which drops 28 px, on the unpainted side of the plate. The timestamp is not printed on these cards; the footer link becomes the trader's `/join/<code>` link when a code exists.
+- Decision: funding defaults to off on the two Solar cards, as the designer's base layout shows them, and stays on for the existing cards. `:pnl-share :options` now stores only toggles the trader has flipped, and `effective-options` merges them over the selected card's defaults. A toggle put back to its card's default is dropped from the stored choices.
   Rationale: a default that differs per card cannot be expressed if opening the modal writes the full default map into state.
 - Decision: a return that prints as 0.0% is a third outcome, `:flat`, on the Solar cards only: desaturated plate, UNREALIZED P&L, no sign, no patch. The existing two cards are unchanged.
 - Decision: artwork is referenced by same-origin URL on screen and inlined by the rasterizer at export, rather than held in app state as base64 the way coin icons are.

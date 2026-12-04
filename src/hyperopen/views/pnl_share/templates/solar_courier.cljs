@@ -99,17 +99,31 @@
                    :max-width 251 :tracking 1.5 :anchor "middle" :fill tone}
                   label)])))
 
+(defn- footer-held
+  [card]
+  (when-let [held (stage/held-label card)]
+    (type/text {:font :barlow-bold :x 1551 :y 875 :size 39 :min-size 24 :max-width 240
+                :tracking 0.6 :anchor "end" :fill cream}
+               held)))
+
 (defn- footer
-  [{:keys [site-label] :as card}]
-  [:g
-   [:rect {:x 0 :y 823 :width stage/design-width :height 77 :fill ink}]
-   (type/text {:font :grotesk-bold :x 49 :y 875 :size 40 :min-size 24 :max-width 900
-               :tracking -1.9 :fill cream}
-              site-label)
-   (when-let [held (stage/held-label card)]
-     (type/text {:font :barlow-bold :x 1551 :y 875 :size 39 :min-size 24 :max-width 460
-                 :tracking 0.6 :anchor "end" :fill cream}
-                held))])
+  "The ink band. Ticked fields sit between the link and the held time, which is
+   the one stretch of the card with room to spare; the link gives up width to
+   them rather than the artwork giving up height."
+  [card]
+  (let [entries (stage/detail-entries card)]
+    [:g
+     [:rect {:x 0 :y 823 :width stage/design-width :height 77 :fill ink}]
+     (type/text {:font :grotesk-bold :x 49 :y 875 :size 40 :min-size 18
+                 :max-width (if (seq entries) 330 900) :tracking -1.9 :fill cream}
+                (stage/footer-link card))
+     (stage/detail-cells
+      {:x 410 :pitch 225
+       :label {:font :barlow-bold :y 847 :size 19 :tracking 1.2 :fill cream :opacity 0.72}
+       :value {:font :barlow-bold :y 881 :size 33 :min-size 20 :max-width 205
+               :tracking 0.4 :fill cream}}
+      entries)
+     (footer-held card)]))
 
 (defn render
   [card]

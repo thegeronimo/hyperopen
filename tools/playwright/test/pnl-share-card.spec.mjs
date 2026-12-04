@@ -341,26 +341,46 @@ test.describe("pnl share card", () => {
     expect(await cardText(page)).toContain("CERTIFIED L");
   });
 
-  test("a solar card stays full size until a field is ticked @regression", async ({ page }) => {
+  test("ticking fields on a solar card never shrinks the artwork @regression", async ({
+    page
+  }) => {
     await openShareCard(page, WINNING_POSITION);
-    await selectTemplate(page, "solar-eclipse");
 
-    const strip = page.locator("[data-role='pnl-share-detail-strip']");
+    const details = page.locator("[data-role='pnl-share-details']");
+    const art = page.locator("[data-role='pnl-share-card-svg'] image");
     const fundingToggle = page.locator(
       "[data-role='pnl-share-field-toggle'][data-field='show-funding?']"
     );
-    await expect(fundingToggle).toHaveAttribute("aria-pressed", "false");
-    await expect(strip).toHaveCount(0);
 
-    await fundingToggle.click();
-    await expect(fundingToggle).toHaveAttribute("aria-pressed", "true");
-    await expect(strip).toHaveCount(1);
-    const texts = await cardText(page);
-    expect(texts).toContain("FUNDING");
-    expect(texts).toContain("AS OF");
+    for (const template of ["solar-courier", "solar-eclipse"]) {
+      await selectTemplate(page, template);
+      await expect(fundingToggle).toHaveAttribute("aria-pressed", "false");
+      await expect(details).toHaveCount(0);
+      const before = await art.boundingBox();
 
-    await fundingToggle.click();
-    await expect(strip).toHaveCount(0);
+      for (const field of ["show-funding?", "show-size?", "show-pnl?"]) {
+        await page
+          .locator(`[data-role='pnl-share-field-toggle'][data-field='${field}']`)
+          .click();
+      }
+      await expect(details).toHaveCount(1);
+      const texts = await cardText(page);
+      expect(texts, template).toContain("FUNDING");
+      expect(texts, template).toContain("POSITION SIZE");
+      expect(texts, template).toContain("DOLLAR P&L");
+      expect(texts, template).toContain("+$18,204.11");
+
+      const after = await art.boundingBox();
+      expect(after.width, `${template} art keeps its width`).toBeCloseTo(before.width, 1);
+      expect(after.height, `${template} art keeps its height`).toBeCloseTo(before.height, 1);
+
+      for (const field of ["show-funding?", "show-size?", "show-pnl?"]) {
+        await page
+          .locator(`[data-role='pnl-share-field-toggle'][data-field='${field}']`)
+          .click();
+      }
+      await expect(details).toHaveCount(0);
+    }
 
     await selectTemplate(page, "neon-arrow");
     await expect(

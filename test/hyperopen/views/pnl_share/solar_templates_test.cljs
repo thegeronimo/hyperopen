@@ -96,7 +96,7 @@
       (is (some #{"UNREALIZED PROFIT"} texts))
       (is (some #{"$143.036"} texts))
       (is (some #{"$147.38"} texts))
-      (is (some #{"hyperopen.xyz"} texts)))))
+      (is (some #{"hyperopen.xyz/join/sleepy"} texts)))))
 
 (deftest a-loss-swaps-the-plate-the-wording-and-the-sign
   (doseq [template solar-templates]
@@ -143,39 +143,70 @@
       (is (some #{"xyz"} (strings tree)))
       (is (some #{"NVDA"} (strings tree)) "the ticker drops the venue prefix"))))
 
-(deftest an-untouched-solar-card-is-the-full-size-illustration
-  (doseq [template solar-templates]
-    (let [tree (render template)
-          base (first (by-role tree "pnl-share-solar-base"))
-          texts (strings tree)]
-      (is (empty? (by-role tree "pnl-share-detail-strip")))
-      (is (= "scale(1)" (:transform (second base))))
-      (is (not (some #{"FUNDING" "AS OF" "REFERRAL"} texts))
-          "funding is off by default here, and the timestamp never summons the strip"))))
+(def ^:private full-size-transform
+  "translate(0 0.25) scale(0.675)")
 
-(deftest ticking-a-field-shrinks-the-card-and-opens-the-detail-strip
-  (doseq [template solar-templates]
-    (let [tree (render template {} {:options {:show-pnl? true}})
-          base (first (by-role tree "pnl-share-solar-base"))
-          texts (strings tree)]
-      (is (= 1 (count (by-role tree "pnl-share-detail-strip"))))
-      (is (= "translate(144 0) scale(0.82)" (:transform (second base))))
-      (is (some #{"DOLLAR P&L"} texts))
-      (is (some #{"+$21.73"} texts))
-      (is (some #{"AS OF"} texts) "the timestamp rides along once the strip exists")
-      (is (some #{"hyperopen.xyz/join/sleepy"} texts))
-      (is (not (some #{"FUNDING" "POSITION SIZE" "WALLET"} texts))))))
+(defn- art-box
+  [tree]
+  (select-keys (second (first (filter #(= :image (first %)) (nodes tree))))
+               [:x :y :width :height]))
 
-(deftest the-detail-strip-fills-in-the-designers-order
+(deftest an-untouched-solar-card-carries-no-detail-cells
+  (doseq [template solar-templates]
+    (let [tree (render template)]
+      (is (empty? (by-role tree "pnl-share-details")))
+      (is (not (some #{"FUNDING" "POSITION SIZE" "WALLET" "DOLLAR P&L"} (strings tree)))
+          "funding is off by default on these cards"))))
+
+(deftest ticking-fields-adds-them-without-shrinking-the-artwork
+  (doseq [template solar-templates]
+    (let [plain (render template)
+          full (render template {} {:options {:show-funding? true :show-size? true
+                                              :show-handle? true :show-pnl? true}})
+          base (first (by-role full "pnl-share-solar-base"))
+          texts (strings full)]
+      (is (= 1 (count (by-role full "pnl-share-details"))))
+      (is (= full-size-transform (:transform (second base)))
+          "the card is never scaled down to make room")
+      (is (= {:x 0 :y 0 :width 1600 :height 900} (art-box full)))
+      (is (= (art-box plain) (art-box full)))
+      (doseq [expected ["FUNDING" "POSITION SIZE" "WALLET" "DOLLAR P&L"
+                        "5 NVDA" "0x1234…5678" "+$21.73"]]
+        (is (some #{expected} texts) (str (name template) " is missing " expected))))))
+
+(deftest ticked-fields-appear-in-the-designers-order-and-only-those
   (let [data (card {} {:template :solar-courier
                        :options {:show-funding? true :show-size? true
                                  :show-handle? true :show-pnl? true}})]
-    (is (= ["FUNDING" "POSITION SIZE" "WALLET" "DOLLAR P&L" "AS OF" "REFERRAL"]
+    (is (= ["FUNDING" "POSITION SIZE" "WALLET" "DOLLAR P&L"]
            (mapv first (stage/detail-entries data)))))
-  (testing "a wallet with no referral code gets no referral cell"
-    (let [data (card {} {:template :solar-eclipse :referral-code nil
-                         :options {:show-size? true}})]
-      (is (= ["POSITION SIZE" "AS OF"] (mapv first (stage/detail-entries data)))))))
+  (let [data (card {} {:template :solar-eclipse :options {:show-pnl? true}})]
+    (is (= [["DOLLAR P&L" "+$21.73"]] (stage/detail-entries data)))))
+
+(deftest detail-cells-stay-clear-of-their-neighbours
+  (testing "courier cells sit between the link and the held time, inside the ink band"
+    (let [tree (render :solar-courier {} {:options {:show-funding? true :show-size? true
+                                                    :show-handle? true :show-pnl? true}})
+          cells (drop 2 (first (by-role tree "pnl-share-details")))
+          xs (mapv (fn [cell] (:x (second (second cell)))) cells)
+          link (second (text-node tree "hyperopen.xyz/join/sleepy"))]
+      (is (= [410 635 860 1085] xs))
+      (is (every? #(<= 823 (- (:y (second %)) 20) 900)
+                  (filter #(= :text (first %)) (mapcat rest cells))))
+      (is (<= (type/text-width :grotesk-bold "hyperopen.xyz/join/sleepy" (:font-size link))
+              330)
+          "the link shrinks to leave the cells their room")))
+  (testing "eclipse cells take their own line and push the footer down"
+    (let [plain (render :solar-eclipse)
+          full (render :solar-eclipse {} {:options {:show-pnl? true}})]
+      (is (= 830 (:y (second (text-node plain "hyperopen.xyz/join/sleepy")))))
+      (is (= 858 (:y (second (text-node full "hyperopen.xyz/join/sleepy")))))
+      (is (= 803 (:y (second (text-node full "+$21.73"))))))))
+
+(deftest the-footer-carries-the-referral-link-when-there-is-a-code
+  (doseq [template solar-templates]
+    (is (some #{"hyperopen.xyz/join/sleepy"} (strings (render template))))
+    (is (some #{"hyperopen.xyz"} (strings (render template {} {:referral-code nil}))))))
 
 (deftest hiding-prices-removes-the-price-row
   (doseq [template solar-templates]

@@ -37,9 +37,8 @@
    neither the dollar amount, the position's size nor the address that holds it
    is anyone else's business by default. Each stays one click away.
 
-   The Solar cards print every optional field in a strip that shrinks the
-   artwork to make room, so on those funding starts off too: an untouched card
-   is the full-size illustration."
+   The Solar cards are drawn without funding in the designer's base layout, so
+   on those funding starts off too and is one click away like the rest."
   ([]
    (default-options default-template))
   ([template]

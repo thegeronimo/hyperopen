@@ -88,17 +88,33 @@
      (when mark-price-text
        (price {:label-x 486 :value-x 485 :max-width 335} "MARK" mark-price-text))]))
 
+(defn- details
+  [entries]
+  (stage/detail-cells
+   {:x 65 :pitch 185
+    :label {:font :grotesk-bold :y 772 :size 17 :tracking 2.4 :fill caption}
+    :value {:font :grotesk-regular :y 803 :size 27 :min-size 17 :max-width 165
+            :tracking -0.2 :fill ivory}}
+   entries))
+
 (defn- footer
-  [{:keys [site-label] :as card}]
-  (let [held (stage/held-label card)]
+  "The link, rule and held time. With ticked fields the row drops to make a
+   line for them between the prices and the footer, on the dark side of the
+   plate where nothing is painted."
+  [card]
+  (let [entries (stage/detail-entries card)
+        held (stage/held-label card)
+        y (if (seq entries) 858 830)]
     [:g
-     (type/text {:font :grotesk-regular :x 65 :y 830 :size 34 :min-size 20 :max-width 300
+     (details entries)
+     (type/text {:font :grotesk-regular :x 65 :y y :size 34 :min-size 16 :max-width 300
                  :tracking 1.2 :fill ivory}
-                site-label)
+                (stage/footer-link card))
      (when held
-       [:line {:x1 383 :y1 820 :x2 609 :y2 820 :stroke footer-rule :stroke-width 2}])
+       [:line {:x1 383 :y1 (- y 10) :x2 609 :y2 (- y 10)
+               :stroke footer-rule :stroke-width 2}])
      (when held
-       (type/text {:font :grotesk-bold :x 649 :y 830 :size 31 :min-size 24 :max-width 310
+       (type/text {:font :grotesk-bold :x 649 :y y :size 31 :min-size 24 :max-width 310
                    :tracking 1.4 :fill ivory}
                   held))]))
 
