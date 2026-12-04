@@ -13,16 +13,13 @@
             [hyperopen.utils.formatting :as fmt]
             [hyperopen.views.account-info.shared :as shared]))
 
-(def default-options
-  "Defined once, in the actions namespace, so the card and the controls that
-   drive it can never disagree about what is on by default."
-  (pnl-share-actions/default-options))
-
 (def default-template
-  :neon-arrow)
+  pnl-share-actions/default-template)
 
 (def templates
-  [{:id :neon-arrow :label "Neon arrow"}
+  [{:id :solar-eclipse :label "Solar Eclipse"}
+   {:id :solar-courier :label "Solar Courier"}
+   {:id :neon-arrow :label "Neon arrow"}
    {:id :number-hero :label "Number as hero"}])
 
 (def template-ids
@@ -150,15 +147,33 @@
       word word
       :else nil)))
 
+(defn- position-label
+  "Side and leverage with a true multiplication sign, as the Solar cards set it."
+  [row-vm]
+  (let [word (side-word (:side row-vm))
+        leverage (leverage-value row-vm)]
+    (cond
+      (and word (number? leverage)) (str word " " (fmt/format-number leverage 0) "×")
+      word word
+      :else nil)))
+
+(defn- outcome
+  "Profit, loss, or flat. Flat is a return that prints as zero at the card's one
+   decimal: calling 0.0% a win or a loss would be a claim the figure cannot back.
+   The printed percentage decides whenever there is one, so the sign on the card
+   and the artwork behind it can never disagree."
+  [pnl-percent winning?]
+  (cond
+    (not (number? pnl-percent)) (if winning? :profit :loss)
+    (zero? (js/parseFloat (.toFixed (js/Math.abs pnl-percent) 1))) :flat
+    (neg? pnl-percent) :loss
+    :else :profit))
+
 (defn- monogram
   [coin-label]
   (some-> (shared/non-blank-text coin-label)
           (subs 0 1)
           str/upper-case))
-
-(defn- normalize-options
-  [options]
-  (merge default-options (select-keys (or options {}) (keys default-options))))
 
 (defn normalize-template
   [template]
@@ -202,7 +217,8 @@
    the chosen template and the field toggles."
   [row-vm {:keys [owner-address referral-code site-origin now-ms fills template options
                   icon-data-uri]}]
-  (let [options* (normalize-options options)
+  (let [template* (normalize-template template)
+        options* (pnl-share-actions/effective-options template* options)
         pnl-num (:pnl-num row-vm)
         pnl-percent (:pnl-percent row-vm)
         winning? (if (number? pnl-num)
@@ -218,8 +234,10 @@
         host (site-host site-origin)
         roe-text (format-roe pnl-percent)
         lev-label (leverage-label row-vm)]
-    {:template (normalize-template template)
+    {:template template*
      :winning? winning?
+     :outcome (outcome pnl-percent winning?)
+     :position-label (position-label row-vm)
      :side (:side row-vm)
      :coin-label (or coin-label "--")
      :dex-label (shared/non-blank-text (:dex-label row-vm))
@@ -231,7 +249,8 @@
      :roe-label (if winning? "UNREALIZED P&L" "UNREALIZED LOSS")
      :roe-label-compact "UNREALIZED"
      :summary-line (summary-line coin-label lev-label)
-     :pnl-text (format-pnl pnl-num)
+     :pnl-text (when (:show-pnl? options*)
+                 (format-pnl pnl-num))
      :entry-price-text (when (:show-prices? options*)
                          (shared/format-trade-price (:entry-price row-vm)))
      :mark-price-text (when (:show-prices? options*)

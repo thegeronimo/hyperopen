@@ -32,19 +32,36 @@
     (is (true? (get by-path [:pnl-share :open?])))
     (is (= position (get by-path [:pnl-share :position])))
     (is (= "" (get by-path [:pnl-share :caption])))
-    (is (= :neon-arrow (get by-path [:pnl-share :template])))
-    (is (= {:show-prices? true :show-size? false :show-funding? true :show-handle? false}
-           (get by-path [:pnl-share :options]))
-        "size and wallet are opt-in, not opt-out")))
+    (is (= :solar-eclipse (get by-path [:pnl-share :template]))
+        "a first open lands on the default card")
+    (is (= {} (get by-path [:pnl-share :options]))
+        "an untouched trader has chosen nothing, so the card's own defaults apply")))
 
 (deftest the-default-card-shows-no-size-and-no-wallet
   (let [defaults (actions/default-options)]
+    (is (= (actions/default-options actions/default-template) defaults))
     (is (true? (:show-prices? defaults)))
-    (is (true? (:show-funding? defaults)))
     (is (false? (:show-size? defaults))
         "position size is nobody else's business by default")
+    (is (false? (:show-pnl? defaults))
+        "nor is the dollar amount the position has made")
     (is (false? (:show-handle? defaults))
         "nor is the address holding it")))
+
+(deftest solar-cards-start-with-funding-off-until-the-trader-asks
+  (doseq [template [:solar-courier :solar-eclipse]]
+    (is (false? (:show-funding? (actions/default-options template)))
+        "funding lives in the detail strip, which shrinks the artwork")
+    (is (true? (:show-prices? (actions/default-options template)))))
+  (is (true? (:show-funding? (actions/default-options :neon-arrow))))
+  (testing "an explicit choice follows the trader across cards"
+    (is (true? (:show-funding? (actions/effective-options :solar-courier
+                                                          {:show-funding? true}))))
+    (is (false? (:show-funding? (actions/effective-options :neon-arrow
+                                                           {:show-funding? false})))))
+  (testing "unknown keys never leak into the effective options"
+    (is (= (actions/default-options :solar-eclipse)
+           (actions/effective-options :solar-eclipse {:nonsense true})))))
 
 (deftest opening-keeps-the-template-and-toggles-the-trader-last-chose
   (let [sticky (state {:pnl-share {:template :number-hero
@@ -103,13 +120,29 @@
 (deftest one-option-action-covers-every-control-in-the-rail
   (is (= [[:effects/save [:pnl-share :template] :number-hero]]
          (actions/set-pnl-share-option (state) :template :number-hero)))
-  (is (= [[:effects/save [:pnl-share :template] :neon-arrow]]
+  (is (= [[:effects/save [:pnl-share :template] :solar-eclipse]]
          (actions/set-pnl-share-option (state) :template :nonsense))
       "an unknown template falls back rather than corrupting state")
-  (is (= [[:effects/save [:pnl-share :options :show-funding?] false]]
-         (actions/set-pnl-share-option (state) :show-funding? false)))
-  (is (= [[:effects/save [:pnl-share :options :show-size?] true]]
+  (is (= [[:effects/save [:pnl-share :template] :neon-arrow]]
+         (actions/set-pnl-share-option (state) :template :neon-arrow)))
+  (is (= [[:effects/save [:pnl-share :options] {:show-funding? false}]]
+         (actions/set-pnl-share-option (state {:pnl-share {:template :neon-arrow}})
+                                       :show-funding? false)))
+  (is (= [[:effects/save [:pnl-share :options] {:show-size? true}]]
          (actions/set-pnl-share-option (state) :show-size? true)))
+  (is (= [[:effects/save [:pnl-share :options] {:show-pnl? true}]]
+         (actions/set-pnl-share-option (state) :show-pnl? true)))
+  (testing "a toggle put back to its card's default stops being a choice"
+    (is (= [[:effects/save [:pnl-share :options] {:show-size? true}]]
+           (actions/set-pnl-share-option
+            (state {:pnl-share {:template :solar-courier
+                                :options {:show-size? true :show-funding? true}}})
+            :show-funding? false))
+        "so unticking funding on a solar card does not hide it on the others")
+    (is (= [[:effects/save [:pnl-share :options] {:show-funding? true}]]
+           (actions/set-pnl-share-option
+            (state {:pnl-share {:template :solar-eclipse :options {}}})
+            :show-funding? true))))
   (is (= [] (actions/set-pnl-share-option (state) :not-a-control "x"))))
 
 (deftest the-caption-is-clipped-to-the-limit-x-actually-accepts

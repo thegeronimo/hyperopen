@@ -31,11 +31,12 @@
             :referral-code "sleepy"
             :site-origin "https://hyperopen.xyz"
             :now-ms 1787356320000
-            :fills []}
+            :fills []
+            :template :neon-arrow}
            ctx))))
 
 (deftest winning-long-card-reads-like-its-table-row
-  (let [data (card {})]
+  (let [data (card {} {:options {:show-pnl? true}})]
     (is (true? (:winning? data)))
     (is (= :long (:side data)))
     (is (= "SOL" (:coin-label data)))
@@ -53,7 +54,8 @@
     (is (= "Long 20x SOL · open position, marked live" (:summary-line data)))))
 
 (deftest losing-position-is-labelled-as-a-loss-not-recoloured-silently
-  (let [data (card {:unrealizedPnl "-3946.44" :returnOnEquity "-0.384"})]
+  (let [data (card {:unrealizedPnl "-3946.44" :returnOnEquity "-0.384"}
+                   {:options {:show-pnl? true}})]
     (is (false? (:winning? data)))
     (is (= "-38.4%" (:roe-text data)))
     (is (= "-$3,946.44" (:pnl-text data)))
@@ -130,6 +132,13 @@
       (is (= "41.2 SOL" (:size-text data)))
       (is (= "0x1234…5678" (:handle-text data))))))
 
+(deftest dollar-pnl-is-opt-in
+  (testing "the dollar amount is absent unless the trader asks for it"
+    (is (nil? (:pnl-text (card {}))))
+    (is (nil? (:pnl-text (card {} {:options {:show-pnl? false}})))))
+  (testing "and printed with its sign when asked for"
+    (is (= "+$18,204.11" (:pnl-text (card {} {:options {:show-pnl? true}}))))))
+
 (deftest toggled-off-fields-are-absent-rather-than-blank
   (let [data (card {} {:options {:show-prices? false
                                  :show-size? false
@@ -162,6 +171,11 @@
          (:file-name (card {:coin "xyz:NVDA" :dex "xyz" :szi "-3"})))))
 
 (deftest unknown-templates-fall-back-to-the-default
-  (is (= :neon-arrow (:template (card {} {:template :not-a-template}))))
+  (is (= :solar-eclipse card-data/default-template))
+  (is (= :solar-eclipse (:template (card {} {:template :not-a-template}))))
   (is (= :number-hero (:template (card {} {:template :number-hero}))))
-  (is (= :neon-arrow (:template (card {} {:template nil})))))
+  (is (= :solar-eclipse (:template (card {} {:template nil})))))
+
+(deftest the-picker-leads-with-the-solar-cards
+  (is (= [:solar-eclipse :solar-courier :neon-arrow :number-hero]
+         (mapv :id card-data/templates))))

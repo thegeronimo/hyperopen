@@ -24,7 +24,8 @@
            :orders {:fills []}
            :pnl-share (assoc (actions/default-pnl-share-state)
                              :open? true
-                             :position position)}
+                             :position position
+                             :template :neon-arrow)}
           overrides)))
 
 (defn- view
@@ -74,35 +75,60 @@
     (testing "the preview scales with CSS while keeping its intrinsic size"
       (is (= "100%" (get-in (second card) [:style :width]))))))
 
-(deftest the-template-picker-marks-the-active-card
-  (let [options (nodes-by-role (view) "pnl-share-template-option")]
-    (is (= 2 (count options)))
-    (is (= ["neon-arrow" "number-hero"] (mapv #(:data-template (second %)) options)))
-    (is (= ["true" "false"] (mapv #(:aria-pressed (second %)) options)))
-    (is (= [[:actions/set-pnl-share-option :template :number-hero]]
-           (get-in (second (second options)) [:on :click])))))
-
-(deftest switching-template-flips-which-option-is-pressed
-  (let [options (nodes-by-role (view (state {:pnl-share {:open? true
-                                                         :position position
-                                                         :template :number-hero}}))
-                               "pnl-share-template-option")]
-    (is (= ["false" "true"] (mapv #(:aria-pressed (second %)) options)))))
-
 (defn- toggle-by-field
   [tree field]
   (->> (nodes-by-role tree "pnl-share-field-toggle")
        (filter #(= field (:data-field (second %))))
        first))
 
+(deftest the-template-picker-marks-the-active-card
+  (let [options (nodes-by-role (view) "pnl-share-template-option")]
+    (is (= ["solar-eclipse" "solar-courier" "neon-arrow" "number-hero"]
+           (mapv #(:data-template (second %)) options))
+        "the solar cards lead, the original two follow")
+    (is (= ["false" "false" "true" "false"] (mapv #(:aria-pressed (second %)) options)))
+    (is (= [[:actions/set-pnl-share-option :template :solar-courier]]
+           (get-in (second (second options)) [:on :click])))))
+
+(deftest a-first-open-lands-on-solar-eclipse
+  (let [fresh (view (state {:pnl-share (assoc (actions/default-pnl-share-state)
+                                              :open? true
+                                              :position position)}))
+        options (nodes-by-role fresh "pnl-share-template-option")
+        card (first (nodes-by-role fresh "pnl-share-card-svg"))]
+    (is (= ["true" "false" "false" "false"] (mapv #(:aria-pressed (second %)) options)))
+    (is (= "solar-eclipse" (:data-template (second card))))))
+
+(deftest switching-template-flips-which-option-is-pressed
+  (let [options (nodes-by-role (view (state {:pnl-share {:open? true
+                                                         :position position
+                                                         :template :number-hero}}))
+                               "pnl-share-template-option")]
+    (is (= ["false" "false" "false" "true"] (mapv #(:aria-pressed (second %)) options)))))
+
+(deftest funding-starts-unticked-on-a-solar-card-and-ticked-elsewhere
+  (let [solar (view (state {:pnl-share {:open? true
+                                        :position position
+                                        :template :solar-courier}}))]
+    (is (= "false" (:aria-pressed (second (toggle-by-field solar "show-funding?")))))
+    (is (= [[:actions/set-pnl-share-option :show-funding? true]]
+           (get-in (second (toggle-by-field solar "show-funding?")) [:on :click]))))
+  (is (= "true" (:aria-pressed (second (toggle-by-field (view) "show-funding?")))))
+  (testing "a trader who ticked funding keeps it on a solar card"
+    (let [chosen (view (state {:pnl-share {:open? true
+                                           :position position
+                                           :template :solar-eclipse
+                                           :options {:show-funding? true}}}))]
+      (is (= "true" (:aria-pressed (second (toggle-by-field chosen "show-funding?"))))))))
+
 (deftest the-field-toggles-report-and-flip-their-state
   (let [tree (view)
         toggles (nodes-by-role tree "pnl-share-field-toggle")]
-    (is (= ["show-prices?" "show-funding?" "show-size?" "show-handle?"]
+    (is (= ["show-prices?" "show-funding?" "show-pnl?" "show-size?" "show-handle?"]
            (mapv #(:data-field (second %)) toggles))
         "on-by-default fields group above the opt-in ones")
-    (testing "the defaults are reported honestly: size and wallet start off"
-      (is (= ["true" "true" "false" "false"]
+    (testing "the defaults are reported honestly: dollar P&L, size and wallet start off"
+      (is (= ["true" "true" "false" "false" "false"]
              (mapv #(:aria-pressed (second %)) toggles))
           "and that grouping means the checked boxes read as a block"))
     (is (= [[:actions/set-pnl-share-option :show-prices? false]]
@@ -110,6 +136,8 @@
     (testing "an off toggle offers to turn itself on"
       (is (= [[:actions/set-pnl-share-option :show-size? true]]
              (get-in (second (toggle-by-field tree "show-size?")) [:on :click])))
+      (is (= [[:actions/set-pnl-share-option :show-pnl? true]]
+             (get-in (second (toggle-by-field tree "show-pnl?")) [:on :click])))
       (is (= [[:actions/set-pnl-share-option :show-handle? true]]
              (get-in (second (toggle-by-field tree "show-handle?")) [:on :click])))))
   (testing "a toggled-off field reports itself off and offers to turn back on"
@@ -161,6 +189,7 @@
 
 (deftest a-resolved-icon-reaches-the-card
   (let [with-icon (state {:pnl-share {:open? true :position position
+                                      :template :neon-arrow
                                       :icon {:key "SOL" :data-uri icon-uri}}})]
     (is (= icon-uri (:icon-data-uri (modal/card-for-state with-icon env))))
     (testing "and is drawn as an embedded image, not a URL the exporter cannot follow"

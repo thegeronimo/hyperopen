@@ -800,6 +800,7 @@
             [hyperopen.views.notifications-view-trade-confirmation-test]
             [hyperopen.views.pnl-share.card-data-test]
             [hyperopen.views.pnl-share.modal-test]
+            [hyperopen.views.pnl-share.solar-templates-test]
             [hyperopen.views.pnl-share.templates-test]
             [hyperopen.views.portfolio-view-chart-test]
             [hyperopen.views.portfolio-view-fee-schedule-test]
@@ -1973,6 +1974,7 @@
              'hyperopen.views.notifications-view-trade-confirmation-test
              'hyperopen.views.pnl-share.card-data-test
              'hyperopen.views.pnl-share.modal-test
+             'hyperopen.views.pnl-share.solar-templates-test
              'hyperopen.views.pnl-share.templates-test
              'hyperopen.views.portfolio-view-chart-test
              'hyperopen.views.portfolio-view-fee-schedule-test
