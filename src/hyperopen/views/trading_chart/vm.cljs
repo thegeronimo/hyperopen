@@ -68,14 +68,15 @@
 
 (def ^:private memoized-chart-trades
   (memoize-last
-   (fn [show-chart-trades? active-asset active-fills market-by-key candle-data perp?]
+   (fn [show-chart-trades? active-asset active-fills market-by-key candle-data perp? account-address]
      (when show-chart-trades?
        (chart-trades-model/build-chart-trades
         {:active-asset active-asset
          :fills active-fills
          :market-by-key market-by-key
          :candle-data candle-data
-         :perp? perp?})))))
+         :perp? perp?
+         :account-address account-address})))))
 
 (def ^:private memoized-chart-trades-deps
   (memoize-last
@@ -308,7 +309,8 @@
                                             active-fills
                                             market-by-key
                                             candle-data
-                                            perp?)
+                                            perp?
+                                            (chart-history-address state))
         chart-trades-deps (memoized-chart-trades-deps perp?
                                                       (chart-coin-label active-asset active-market)
                                                       (:format-price formatters)

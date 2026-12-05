@@ -1,5 +1,6 @@
 (ns hyperopen.views.account-info.tabs.trade-history.shared
   (:require [clojure.string :as str]
+            [hyperopen.domain.liquidation-fills :as liquidation-fills]
             [hyperopen.ui.table.sort-kernel :as sort-kernel]
             [hyperopen.views.account-info.cache-keys :as cache-keys]
             [hyperopen.views.account-info.projections :as projections]
@@ -66,10 +67,11 @@
              (some? (:method liquidation))
              (some? (:liquidatedUser liquidation))))))
 
-(defn trade-history-liquidation-close-label [row direction-label]
+(defn trade-history-liquidation-close-label [row direction-label account-address]
   (let [direction-label* (shared/non-blank-text direction-label)
         normalized (some-> direction-label* str/lower-case)]
     (when (and (trade-history-liquidation-fill? row)
+               (liquidation-fills/own-liquidation-fill? row account-address)
                normalized
                (not (str/includes? normalized "liquidation"))
                (or (re-matches #"^close\s+long$" normalized)
@@ -91,16 +93,19 @@
                       (not= normalized "-")
                       (not liquidation-direction?))))))
 
-(defn trade-history-direction-label [row]
-  (let [base-label (trade-history-direction-base-label row)
-        liquidation-label (trade-history-liquidation-close-label row base-label)
-        final-label (or liquidation-label base-label)
-        normalized (some-> final-label str/lower-case)]
-    (if (and (trade-history-price-improved? row final-label)
-             normalized
-             (not (str/includes? normalized "price improved")))
-      (str final-label " (Price Improved)")
-      final-label)))
+(defn trade-history-direction-label
+  ([row]
+   (trade-history-direction-label row nil))
+  ([row account-address]
+   (let [base-label (trade-history-direction-base-label row)
+         liquidation-label (trade-history-liquidation-close-label row base-label account-address)
+         final-label (or liquidation-label base-label)
+         normalized (some-> final-label str/lower-case)]
+     (if (and (trade-history-price-improved? row final-label)
+              normalized
+              (not (str/includes? normalized "price improved")))
+       (str final-label " (Price Improved)")
+       final-label))))
 
 (defn trade-history-value-number [row]
   (projections/trade-history-value-number row))
@@ -119,6 +124,8 @@
   ([rows column direction]
    (sort-trade-history-by-column rows column direction {}))
   ([rows column direction market-by-key]
+   (sort-trade-history-by-column rows column direction market-by-key nil))
+  ([rows column direction market-by-key account-address]
    (sort-kernel/sort-rows-by-column
     rows
     {:column column
@@ -132,7 +139,7 @@
                            str/lower-case)
                    ""))
       "Direction" (fn [row]
-                    (or (trade-history-direction-label row) ""))
+                    (or (trade-history-direction-label row account-address) ""))
       "Price" (fn [row]
                 (or (shared/parse-optional-num (or (:px row) (:price row) (:p row))) 0))
       "Size" (fn [row]
@@ -195,50 +202,56 @@
                   (map first))
             (or indexed-rows [])))))
 
-(defn memoized-sorted-trade-history [rows direction-filter sort-state market-by-key coin-search]
-  (let [column (:column sort-state)
-        direction (:direction sort-state)
-        cache @sorted-trade-history-cache
-        row-match (cache-keys/rows-match-state rows
-                                               (:rows cache)
-                                               (:rows-signature cache))
-        market-match (cache-keys/value-match-state market-by-key
-                                                   (:market-by-key cache)
-                                                   (:market-signature cache))
-        market-affects-base-sort? (= column "Coin")
-        same-base? (and (map? cache)
-                        (:same-input? row-match)
-                        (= direction-filter (:direction-filter cache))
-                        (= column (:column cache))
-                        (= direction (:direction cache))
-                        (or (not market-affects-base-sort?)
-                            (:same-input? market-match)))
-        same-index? (and same-base?
-                         (:same-input? market-match))
-        cache-hit? (and same-index?
-                        (= coin-search (:coin-search cache)))]
-    (if cache-hit?
-      (:result cache)
-      (let [base-sorted-rows (if same-base?
-                               (:base-sorted-rows cache)
-                               (vec (sort-trade-history-by-column
-                                     (filter-trade-history-by-direction rows direction-filter)
-                                     column
-                                     direction
-                                     market-by-key)))
-            indexed-rows (if same-index?
-                           (:indexed-rows cache)
-                           (*build-trade-history-coin-search-index* base-sorted-rows market-by-key))
-            result (filter-trade-history-by-coin-search base-sorted-rows indexed-rows coin-search)]
-        (reset! sorted-trade-history-cache {:rows rows
-                                            :rows-signature (:signature row-match)
-                                            :direction-filter direction-filter
-                                            :coin-search coin-search
-                                            :column column
-                                            :direction direction
-                                            :market-by-key market-by-key
-                                            :market-signature (:signature market-match)
-                                            :base-sorted-rows base-sorted-rows
-                                            :indexed-rows indexed-rows
-                                            :result result})
-        result))))
+(defn memoized-sorted-trade-history
+  ([rows direction-filter sort-state market-by-key coin-search]
+   (memoized-sorted-trade-history rows direction-filter sort-state market-by-key coin-search nil))
+  ([rows direction-filter sort-state market-by-key coin-search account-address]
+   (let [column (:column sort-state)
+         direction (:direction sort-state)
+         cache @sorted-trade-history-cache
+         row-match (cache-keys/rows-match-state rows
+                                                (:rows cache)
+                                                (:rows-signature cache))
+         market-match (cache-keys/value-match-state market-by-key
+                                                    (:market-by-key cache)
+                                                    (:market-signature cache))
+         market-affects-base-sort? (= column "Coin")
+         same-base? (and (map? cache)
+                         (:same-input? row-match)
+                         (= direction-filter (:direction-filter cache))
+                         (= column (:column cache))
+                         (= direction (:direction cache))
+                         (= account-address (:account-address cache))
+                         (or (not market-affects-base-sort?)
+                             (:same-input? market-match)))
+         same-index? (and same-base?
+                          (:same-input? market-match))
+         cache-hit? (and same-index?
+                         (= coin-search (:coin-search cache)))]
+     (if cache-hit?
+       (:result cache)
+       (let [base-sorted-rows (if same-base?
+                                (:base-sorted-rows cache)
+                                (vec (sort-trade-history-by-column
+                                      (filter-trade-history-by-direction rows direction-filter)
+                                      column
+                                      direction
+                                      market-by-key
+                                      account-address)))
+             indexed-rows (if same-index?
+                            (:indexed-rows cache)
+                            (*build-trade-history-coin-search-index* base-sorted-rows market-by-key))
+             result (filter-trade-history-by-coin-search base-sorted-rows indexed-rows coin-search)]
+         (reset! sorted-trade-history-cache {:rows rows
+                                             :rows-signature (:signature row-match)
+                                             :direction-filter direction-filter
+                                             :coin-search coin-search
+                                             :column column
+                                             :direction direction
+                                             :account-address account-address
+                                             :market-by-key market-by-key
+                                             :market-signature (:signature market-match)
+                                             :base-sorted-rows base-sorted-rows
+                                             :indexed-rows indexed-rows
+                                             :result result})
+         result)))))

@@ -66,8 +66,8 @@
          " USDC")
     "--"))
 
-(defn- trade-history-direction-node [row]
-  (let [direction-label (trade-shared/trade-history-direction-label row)
+(defn- trade-history-direction-node [row account-address]
+  (let [direction-label (trade-shared/trade-history-direction-label row account-address)
         direction-class (trade-shared/trade-history-action-class row direction-label)]
     (if (trade-shared/trade-history-price-improved? row direction-label)
       [:div {:class ["text-left" direction-class]}
@@ -201,7 +201,7 @@
     [:div {:class ["text-left"]} (sortable-trade-history-header "Fee" sort-state)]
     [:div {:class ["text-left"]} (sortable-trade-history-header "Closed PNL" sort-state)]]))
 
-(defn- trade-history-table-row [row market-by-key]
+(defn- trade-history-table-row [row market-by-key account-address]
   [:div {:class ["account-table-row"
                  "grid"
                  "gap-2"
@@ -214,7 +214,7 @@
     (trade-history-time-node row)]
    [:div {:class ["text-left"]}
     (trade-history-coin-node row market-by-key)]
-   (trade-history-direction-node row)
+   (trade-history-direction-node row account-address)
    [:div {:class ["text-left" "num" "whitespace-nowrap"]}
     (format-trade-history-price row)]
    [:div {:class ["text-left" "num" "whitespace-nowrap"]}
@@ -293,7 +293,7 @@
                                   {:stroke-width 2})]
       [:span {:class ["num" pnl-class]} formatted-pnl])))
 
-(defn- mobile-trade-history-card [expanded-row-id row market-by-key]
+(defn- mobile-trade-history-card [expanded-row-id row market-by-key account-address]
   (let [row-id (some-> (trade-shared/trade-history-row-id row) str str/trim)
         expanded? (= expanded-row-id row-id)]
     (mobile-cards/expandable-card
@@ -311,7 +311,7 @@
                                                                   "leading-4"
                                                                   "text-trading-text"]})
                       (mobile-cards/summary-item "Direction"
-                                                 (trade-history-direction-node row)
+                                                 (trade-history-direction-node row account-address)
                                                  {:value-classes ["font-medium"
                                                                   "leading-4"
                                                                   "text-trading-text"]})
@@ -349,11 +349,13 @@
         coin-search (:coin-search trade-history-state "")
         sort-state (trade-history-sort-state trade-history-state)
         mobile-expanded-card-id (get-in trade-history-state [:mobile-expanded-card :trade-history])
+        account-address (:account-address trade-history-state)
         sorted-rows (trade-shared/memoized-sorted-trade-history all-rows
                                                                 direction-filter
                                                                 sort-state
                                                                 market-by-key
-                                                                coin-search)
+                                                                coin-search
+                                                                account-address)
         {:keys [rows] :as pagination} (history-pagination/paginate-history-rows sorted-rows trade-history-state)]
     (if (seq sorted-rows)
       [:div {:class ["flex" "h-full" "min-h-0" "flex-col"]}
@@ -368,7 +370,7 @@
                    :data-role "account-tab-rows-viewport"}]
              (map (fn [row]
                     ^{:key (trade-shared/trade-history-row-id row)}
-                    (trade-history-table-row row market-by-key))
+                    (trade-history-table-row row market-by-key account-address))
                   rows))
        [:div {:class ["hidden" "lg:block"]}
         (history-pagination/trade-history-pagination-controls pagination)]
@@ -384,7 +386,7 @@
              (concat
               (map (fn [row]
                      ^{:key (str "mobile-" (trade-shared/trade-history-row-id row))}
-                     (mobile-trade-history-card mobile-expanded-card-id row market-by-key))
+                     (mobile-trade-history-card mobile-expanded-card-id row market-by-key account-address))
                    rows)
               [[:div {:class ["px-1" "pt-1"]}
                 (history-pagination/trade-history-pagination-controls pagination)]]))]

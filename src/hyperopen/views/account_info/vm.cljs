@@ -352,7 +352,8 @@
                                         :coin-search ""
                                         :filter-open? false}
                                        (get-in state [:account-info :trade-history] {}))
-                                (assoc :market-by-key market-by-key))
+                                (assoc :market-by-key market-by-key
+                                       :account-address (account-context/effective-account-address state)))
         read-only? (account-context/inspected-account-read-only? state)
         read-only-message (account-context/mutations-blocked-message state)
         balance-rows* (balances-tab-rows selected-tab balance-rows state)

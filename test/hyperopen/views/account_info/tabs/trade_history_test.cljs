@@ -326,6 +326,47 @@
     (is (not (contains? direction-strings "Close Long (Price Improved)")))
     (is (not (contains? direction-strings "Market Order Liquidation: Close Long (Price Improved)")))))
 
+(defn- rendered-direction-strings [fills trade-history-state]
+  (let [content (trade-history-tab/trade-history-tab-content fills trade-history-state)
+        row-node (hiccup/first-viewport-row content)
+        direction-cell (nth (vec (hiccup/node-children row-node)) 2)]
+    (set (hiccup/collect-strings direction-cell))))
+
+(deftest trade-history-another-accounts-liquidation-closing-our-position-is-not-our-liquidation-test
+  (let [direction-strings (rendered-direction-strings
+                           [{:tid 1
+                             :coin "HYPE"
+                             :side "B"
+                             :dir "Close Short"
+                             :crossed false
+                             :liquidation {:liquidatedUser "0x2222222222222222222222222222222222222222"
+                                           :markPx "54.877"
+                                           :method "market"}
+                             :sz "21.84"
+                             :px "54.821"
+                             :fee "0.18"
+                             :time 1700000000000}]
+                           {:account-address "0x1111111111111111111111111111111111111111"})]
+    (is (contains? direction-strings "Close Short (Price Improved)"))
+    (is (not-any? #(re-find #"Liquidation" %) direction-strings))))
+
+(deftest trade-history-liquidation-naming-the-viewed-account-is-labelled-a-liquidation-test
+  (let [direction-strings (rendered-direction-strings
+                           [{:tid 1
+                             :coin "HYPE"
+                             :side "A"
+                             :dir "Close Long"
+                             :crossed true
+                             :liquidation {:liquidatedUser "0x1111111111111111111111111111111111111111"
+                                           :markPx "24.583"
+                                           :method "market"}
+                             :sz "21.6"
+                             :px "24.57"
+                             :fee "0.24"
+                             :time 1700000000000}]
+                           {:account-address "0x1111111111111111111111111111111111111111"})]
+    (is (contains? direction-strings "Market Order Liquidation: Close Long"))))
+
 (deftest trade-history-time-cell-renders-explorer-link-when-valid-hash-present-test
   (let [hash-value "0xcb13be47d7d3e736cc8d04346f1535020494002d72d706086edc699a96d7c121"
         fills [{:tid 1

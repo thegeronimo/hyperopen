@@ -148,6 +148,7 @@
             [hyperopen.domain.account-ledger-derivation-test]
             [hyperopen.domain.account-ledger-test]
             [hyperopen.domain.funding-history-test]
+            [hyperopen.domain.liquidation-fills-test]
             [hyperopen.domain.market.instrument-test]
             [hyperopen.domain.token-pricing-test]
             [hyperopen.domain.trading.book-sweep-test]
@@ -1322,6 +1323,7 @@
              'hyperopen.domain.account-ledger-derivation-test
              'hyperopen.domain.account-ledger-test
              'hyperopen.domain.funding-history-test
+             'hyperopen.domain.liquidation-fills-test
              'hyperopen.domain.market.instrument-test
              'hyperopen.domain.token-pricing-test
              'hyperopen.domain.trading.book-sweep-test
