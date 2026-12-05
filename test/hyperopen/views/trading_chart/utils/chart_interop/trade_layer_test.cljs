@@ -211,6 +211,36 @@
     (is (= "visible" (.. (card container) -style -visibility)))
     (is (= "88px" (.. (card container) -style -left)) "24 px right of the badge at x 64")))
 
+(deftest a-fill-against-another-accounts-liquidation-explains-itself-on-the-card-test
+  (let [{:keys [container chart-obj opts] :as env} (setup)
+        group (assoc buy-group :counterparty-liquidation
+                     {:count 2 :liquidated-users ["0x96a7923964dbfc5010079619e8af33ce240f79df"]
+                      :mark-px 11.6 :improvement-usd 0.25 :improvement-pct 0.7184})
+        trades {:groups [group] :groups-by-id {(:id group) group} :ribbon []}]
+    (trade-layer/sync-chart-trades! chart-obj container trades opts)
+    (hover! env (:id group))
+    (let [texts (vec (card-text container))
+          label-value (fn [label] (get texts (inc (.indexOf texts label))))]
+      (is (some #{"Bought 3 HYPE"} texts) "still a buy, never a liquidation title")
+      (is (some #{"Filled against a liquidation"} texts))
+      (is (some #(str/ends-with? % "Your position was not liquidated.") texts))
+      (is (= "0x96a7…79df" (label-value "Liquidated account")))
+      (is (= "11.60" (label-value "Avg mark")))
+      (is (= "0.72% · $0.25" (label-value "Better than mark"))))))
+
+(deftest a-plain-buy-card-has-no-liquidation-block-test
+  (let [{:keys [container chart-obj opts] :as env} (setup)]
+    (trade-layer/sync-chart-trades! chart-obj container chart-trades opts)
+    (hover! env (:id buy-group))
+    (is (not (str/includes? (card-text container) "liquidation")))))
+
+(deftest counterparty-liquidation-card-copy-test
+  (is (= "Filled against a liquidation" (trade-card/counterparty-liquidation-title {:count 2} 2)))
+  (is (= "1 of 2 fills against a liquidation" (trade-card/counterparty-liquidation-title {:count 1} 2)))
+  (is (= "3 accounts" (trade-card/liquidated-accounts-text ["0xa" "0xb" "0xc"])))
+  (is (= "0.10% · $1.22" (trade-card/improvement-text {:improvement-usd -1.2230 :improvement-pct -0.1020})))
+  (is (= "—" (trade-card/improvement-text {}))))
+
 (deftest fees-under-a-cent-keep-their-digits-and-never-read-minus-zero-test
   (is (= "-$0.0035" (trade-card/format-fee -0.0035 "USDC")) "maker rebate")
   (is (= "$0.0012" (trade-card/format-fee 0.0012 "USDC")))

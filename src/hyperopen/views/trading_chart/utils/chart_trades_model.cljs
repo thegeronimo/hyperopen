@@ -7,7 +7,8 @@
   - `:ribbon`  long/short position segments over time (perps only);
   - `:median-notional` the trader's median group notional, which sets the
                three badge size steps."
-  (:require [hyperopen.views.trading-chart.utils.fill-fields :as fields]))
+  (:require [hyperopen.domain.liquidation-fills :as liquidation-fills]
+            [hyperopen.views.trading-chart.utils.fill-fields :as fields]))
 
 (defn- candle-index-at-or-before
   "Index of the last candle whose open time (seconds) is <= `time-sec`, or nil
@@ -26,17 +27,17 @@
               (recur lo (dec mid)))))))))
 
 (defn- side-kind
-  [fill sign]
+  [fill sign account-address]
   (cond
-    (some? (:liquidation fill)) :liquidation
+    (liquidation-fills/own-liquidation-fill? fill account-address) :liquidation
     (= 1 sign) :buy
     :else :sell))
 
 (defn- normalize-fill
   "Fill row -> {:identity :time-ms :sign :side-kind :size :price :fee
-  :fee-token :closed-pnl :start-position :maker? :input-index}, or nil when it
+  :fee-token :closed-pnl :start-position :maker? :counterparty-liquidation :input-index}, or nil when it
   cannot be drawn."
-  [input-index fill]
+  [account-address input-index fill]
   (let [sign (fields/fill-side-sign fill)
         time-ms (fields/fill-time fill)
         size (some-> (fields/fill-size fill) js/Math.abs)
@@ -50,7 +51,7 @@
       {:identity (fields/fill-identity fill)
        :time-ms time-ms
        :sign sign
-       :side-kind (side-kind fill sign)
+       :side-kind (side-kind fill sign account-address)
        :size size
        :price price
        :fee (or (fields/parse-num (:fee fill)) 0)
@@ -58,6 +59,7 @@
        :closed-pnl (or (fields/parse-num (:closedPnl fill)) 0)
        :start-position (fields/parse-num (:startPosition fill))
        :maker? (not (true? (:crossed fill)))
+       :counterparty-liquidation (liquidation-fills/counterparty-liquidation fill account-address)
        :input-index input-index})))
 
 (defn- execution-order-key
@@ -72,11 +74,11 @@
 
 (defn- asset-fills
   "Drawable fills for the active asset, deduplicated, oldest first."
-  [active-asset fills market-by-key]
+  [active-asset fills market-by-key account-address]
   (->> (or fills [])
        (filter #(and (map? %)
                      (fields/asset-fill-match? active-asset % market-by-key)))
-       (keep-indexed normalize-fill)
+       (keep-indexed (partial normalize-fill account-address))
        (reduce (fn [{:keys [seen rows] :as acc} row]
                  (if (contains? seen (:identity row))
                    acc
@@ -135,6 +137,8 @@
      :time-ms (:time-ms latest)
      :candle-high (:high candle)
      :candle-low (:low candle)
+     :counterparty-liquidation (liquidation-fills/summarize-counterparty-liquidations
+                                (keep :counterparty-liquidation rows))
      :fills (mapv #(select-keys % [:time-ms :sign :size :price :maker? :fee :fee-token]) rows)}))
 
 (def ^:private side-order
@@ -216,13 +220,15 @@
              (mapv #(update % :open-ended? boolean)))))))
 
 (defn build-chart-trades
-  "{:active-asset :fills :market-by-key :candle-data :perp?} ->
-  {:groups [...] :groups-by-id {...} :ribbon [...] :median-notional n}."
-  [{:keys [active-asset fills market-by-key candle-data perp?]}]
+  "{:active-asset :fills :market-by-key :candle-data :perp? :account-address} ->
+  {:groups [...] :groups-by-id {...} :ribbon [...] :median-notional n}.
+  `:account-address` is the account the fills belong to: a fill is drawn as a
+  liquidation only when it closed that account's own position."
+  [{:keys [active-asset fills market-by-key candle-data perp? account-address]}]
   (let [candle-data* (vec (or candle-data []))]
     (if (or (empty? candle-data*) (empty? fills))
       {:groups [] :groups-by-id {} :ribbon [] :median-notional nil}
-      (let [rows (asset-fills active-asset fills market-by-key)
+      (let [rows (asset-fills active-asset fills market-by-key account-address)
             {:keys [groups median-notional snapped]} (build-groups rows candle-data*)]
         {:groups groups
          :groups-by-id (into {} (map (juxt :id identity)) groups)

@@ -1,6 +1,8 @@
 (ns hyperopen.websocket.user-runtime.fills
   (:require [clojure.string :as str]
+            [hyperopen.account.context :as account-context]
             [hyperopen.asset-selector.markets :as markets]
+            [hyperopen.domain.liquidation-fills :as liquidation-fills]
             [hyperopen.domain.market.instrument :as instrument]
             [hyperopen.order.feedback-runtime :as order-feedback-runtime]
             [hyperopen.outcomes.names :as outcome-names]
@@ -477,16 +479,6 @@
                                   :auto-timeout? false))
       payload)))
 
-(defn liquidation-fill-row?
-  "True when a raw fill row is a liquidation (Hyperliquid marks these
-   with a `liquidation` payload and/or a \"Liquidated ...\" dir)."
-  [row]
-  (boolean
-   (and (map? row)
-        (or (some? (:liquidation row))
-            (when-some [dir (:dir row)]
-              (str/includes? (str/lower-case (str dir)) "liquidat"))))))
-
 (defn- celebrate-fills!
   "Degen presentation effects for incoming fills: confetti + cha-ching
    for ordinary fills, the REKT overlay + sad trombone for liquidations.
@@ -494,7 +486,8 @@
    Sound-on-fill setting governs the plain chime on other themes."
   [state rows]
   (let [degen? (voice/degen? state)
-        liquidated? (boolean (some liquidation-fill-row? rows))]
+        account-address (account-context/effective-account-address state)
+        liquidated? (boolean (some #(liquidation-fills/own-liquidation-row? % account-address) rows))]
     (cond
       (and degen? liquidated?)
       (do (fx/rekt-overlay!)

@@ -69,6 +69,9 @@
                      rows)
                     ([rows _column _direction _market-by-key]
                      (swap! sort-calls inc)
+                     rows)
+                    ([rows _column _direction _market-by-key _account-address]
+                     (swap! sort-calls inc)
                      rows))
                   trade-shared/*build-trade-history-coin-search-index*
                   (fn [rows market-by-key]
@@ -118,7 +121,12 @@
       (let [changed-fills (assoc-in (into [] fills) [0 :px] "101.0")]
         (trade-history-tab/trade-history-tab-content changed-fills trade-history-state)
         (is (= 3 @sort-calls))
-        (is (= 4 @index-calls))))))
+        (is (= 4 @index-calls)))
+
+      (trade-history-tab/trade-history-tab-content fills
+                                                   (assoc trade-history-state
+                                                          :account-address "0x1111111111111111111111111111111111111111"))
+      (is (= 4 @sort-calls)))))
 
 (deftest trade-history-tab-content-filters-rows-by-direction-filter-test
   (let [fills [{:tid 1

@@ -1,7 +1,9 @@
 (ns hyperopen.views.trading-chart.utils.chart-interop.trade-markers-primitive
   "lightweight-charts series primitive that paints the trader's own trades on
   the main price series: an execution tick at the average fill price, a stem,
-  a B/S badge (L diamond for liquidations) and a count bubble, plus the
+  a B/S badge (L diamond for liquidations), an amber pip (an amber ring on a
+  dense dot) when the fills absorbed another account's liquidation, and a
+  count bubble, plus the
   long/short position ribbon along the bottom of the price pane.
 
   A primitive is painted by the chart in the same frame as the candles, so it
@@ -21,6 +23,7 @@
 (def ^:private min-hit-radius-px 16)
 (def ^:private min-touch-hit-radius-px 22)
 (def ^:private count-bubble-diameter 14)
+(def ^:private liquidation-pip-diameter 7)
 (def ^:private ribbon-height-px 6)
 (def ^:private offscreen-margin-px 24)
 
@@ -113,6 +116,21 @@
   (set! (.-textBaseline ctx) "middle")
   (.fillText ctx text cx cy))
 
+(defn- draw-liquidation-pip!
+  [^js ctx X CY R vpr {:keys [bg liquidation]}]
+  (let [px (- X (* 0.75 R))
+        py (+ CY (* 0.75 R))
+        pr (* (/ liquidation-pip-diameter 2) vpr)]
+    (set! (.-fillStyle ctx) bg)
+    (circle! ctx px py (+ pr (* 1.5 vpr)))
+    (set! (.-fillStyle ctx) liquidation)
+    (circle! ctx px py pr)))
+
+(defn- counterparty-liquidation-group?
+  [group]
+  (and (some? (:counterparty-liquidation group))
+       (not= :liquidation (:side-kind group))))
+
 (defn- draw-item!
   [^js ctx {:keys [group x tick-y cy r dense? below? font-px]} {:keys [hpr vpr colors font-family selected-id
                                                                     pane-width]}]
@@ -126,7 +144,9 @@
     (if dense?
       (do (set! (.-fillStyle ctx) bg)
           (circle! ctx X CY (+ R (* 2.5 vpr)))
-          (set! (.-fillStyle ctx) (:ring colors))
+          (set! (.-fillStyle ctx) (if (counterparty-liquidation-group? group)
+                                    (:liquidation colors)
+                                    (:ring colors)))
           (circle! ctx X CY (+ R (* 1.5 vpr)))
           (set! (.-fillStyle ctx) color)
           (circle! ctx X CY R))
@@ -162,6 +182,8 @@
           (diamond! ctx X CY (* R 1.15))
           (circle! ctx X CY R))
         (text! ctx (badge-text group) X (+ CY (* 0.5 vpr)) font-px vpr font-family bg)
+        (when (counterparty-liquidation-group? group)
+          (draw-liquidation-pip! ctx X CY R vpr colors))
         (when (> (:count group) 1)
           (let [bx (+ X (* 0.75 R))
                 by (- CY (* 0.75 R))

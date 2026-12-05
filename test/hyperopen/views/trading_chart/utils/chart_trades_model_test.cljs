@@ -127,6 +127,29 @@
     (is (= :liquidation (:side-kind (first groups))))
     (is (= -1 (:sign (first groups))))))
 
+(deftest another-accounts-liquidation-filling-our-order-is-drawn-as-an-ordinary-fill-test
+  (let [viewer "0x1111111111111111111111111111111111111111"
+        fills [{:coin "HYPE" :tid 1 :side "B" :px "54.821" :sz "21.84" :time (at 2 1)
+                :startPosition "65.54" :dir "Open Long" :crossed false
+                :liquidation {:liquidatedUser "0x2222222222222222222222222222222222222222"
+                              :markPx "54.877"
+                              :method "market"}}
+               {:coin "HYPE" :tid 2 :side "A" :px "50" :sz "87.38" :time (at 3 1)
+                :startPosition "87.38" :dir "Close Long" :crossed true
+                :liquidation {:liquidatedUser "0x1111111111111111111111111111111111111111"
+                              :markPx "50.1"
+                              :method "market"}}]
+        {:keys [groups]} (build fills {:account-address viewer})]
+    (is (= [:buy :liquidation] (mapv :side-kind groups)))
+    (is (< (js/Math.abs (- 87.38 (:position-after (first groups)))) 1e-9))
+    (testing "the buy carries what the other account's liquidation gave it"
+      (let [summary (:counterparty-liquidation (first groups))]
+        (is (= 1 (:count summary)))
+        (is (= ["0x2222222222222222222222222222222222222222"] (:liquidated-users summary)))
+        (is (= 54.877 (:mark-px summary)))
+        (is (< (js/Math.abs (- (* 21.84 0.056) (:improvement-usd summary))) 1e-9))))
+    (is (nil? (:counterparty-liquidation (second groups))) "our own liquidation is not a counterparty fill")))
+
 (deftest ribbon-handles-a-flip-from-long-to-short-in-one-fill-test
   (let [{:keys [ribbon]}
         (build [{:coin "HYPE" :tid 1 :side "B" :px "10" :sz "2" :time (at 1 1) :startPosition "0"}
