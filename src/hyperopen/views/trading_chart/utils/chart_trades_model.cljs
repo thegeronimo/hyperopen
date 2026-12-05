@@ -35,7 +35,7 @@
 
 (defn- normalize-fill
   "Fill row -> {:identity :time-ms :sign :side-kind :size :price :fee
-  :fee-token :closed-pnl :start-position :maker? :input-index}, or nil when it
+  :fee-token :closed-pnl :start-position :maker? :counterparty-liquidation :input-index}, or nil when it
   cannot be drawn."
   [account-address input-index fill]
   (let [sign (fields/fill-side-sign fill)
@@ -59,6 +59,7 @@
        :closed-pnl (or (fields/parse-num (:closedPnl fill)) 0)
        :start-position (fields/parse-num (:startPosition fill))
        :maker? (not (true? (:crossed fill)))
+       :counterparty-liquidation (liquidation-fills/counterparty-liquidation fill account-address)
        :input-index input-index})))
 
 (defn- execution-order-key
@@ -136,6 +137,8 @@
      :time-ms (:time-ms latest)
      :candle-high (:high candle)
      :candle-low (:low candle)
+     :counterparty-liquidation (liquidation-fills/summarize-counterparty-liquidations
+                                (keep :counterparty-liquidation rows))
      :fills (mapv #(select-keys % [:time-ms :sign :size :price :maker? :fee :fee-token]) rows)}))
 
 (def ^:private side-order

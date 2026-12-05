@@ -103,6 +103,58 @@
     :sell ["bg-trading-red"]
     ["bg-ho-warn"]))
 
+(defn short-address
+  "`0x96a7…79df` for a long address; other text unchanged."
+  [address]
+  (if (and (string? address) (> (count address) 12))
+    (str (subs address 0 6) "…" (subs address (- (count address) 4)))
+    address))
+
+(defn liquidated-accounts-text
+  [liquidated-users]
+  (case (count liquidated-users)
+    0 "—"
+    1 (short-address (first liquidated-users))
+    (str (count liquidated-users) " accounts")))
+
+(defn improvement-text
+  "`0.10% · $1.22` for the fill's edge over the liquidation mark."
+  [{:keys [improvement-usd improvement-pct]}]
+  (if (and (number? improvement-usd) (number? improvement-pct) (js/isFinite improvement-pct))
+    (str (.toFixed (js/Math.abs improvement-pct) 2) "% · " (format-usd (js/Math.abs improvement-usd) false))
+    "—"))
+
+(defn counterparty-liquidation-title
+  [{liquidation-count :count} fill-count]
+  (if (< liquidation-count fill-count)
+    (str liquidation-count " of " fill-count " fills against a liquidation")
+    "Filled against a liquidation"))
+
+(defn- detail-row
+  [doc label value]
+  (el doc "div" ["flex" "justify-between" "gap-3"]
+      (el doc "span" ["text-ho-text-muted"] label)
+      (el doc "span" ["font-semibold" "text-ho-text" "whitespace-nowrap"] value)))
+
+(defn- counterparty-liquidation-block
+  [doc {:keys [counterparty-liquidation] fill-count :count} format-price]
+  (when-let [{:keys [mark-px improvement-usd liquidated-users] :as summary} counterparty-liquidation]
+    (let [worse? (and (number? improvement-usd) (neg? improvement-usd))]
+      (el doc "div" ["flex" "flex-col" "gap-2" "rounded-md" "border" "border-ho-warn/30" "bg-ho-warn/10" "p-2"]
+          (el doc "div" ["flex" "items-center" "gap-1.5"]
+              (el doc "span" ["inline-block" "w-2" "h-2" "rounded-full" "bg-ho-warn"])
+              (el doc "span" ["font-semibold" "text-ho-warn"]
+                  (counterparty-liquidation-title summary fill-count)))
+          (el doc "span" ["text-xs" "text-ho-text"]
+              "Your order absorbed part of another account's liquidation. Your position was not liquidated.")
+          (el doc "div" ["flex" "flex-col" "gap-1" "text-xs"]
+              (detail-row doc (if (> (count liquidated-users) 1) "Liquidated accounts" "Liquidated account")
+                          (liquidated-accounts-text liquidated-users))
+              (detail-row doc (if (> (:count summary) 1) "Avg mark" "Mark at liquidation")
+                          (if (number? mark-px) (format-price mark-px) "—"))
+              (detail-row doc (if worse? "Worse than mark" "Better than mark")
+                          (improvement-text summary)))))))
+
 (defn build-card-content
   "Returns the card's child DOM nodes for `group`, top to bottom.
   opts: {:coin-label :perp? :pinned? :format-price :on-open-history :on-close}"
@@ -174,4 +226,6 @@
                  button))
         hint (when-not pinned?
                (el doc "span" ["text-xs" "text-ho-text-dim"] "Click the marker to pin"))]
-    (filterv some? [header stats table footer link hint])))
+    (filterv some? [header stats table
+                    (counterparty-liquidation-block doc group format-price*)
+                    footer link hint])))

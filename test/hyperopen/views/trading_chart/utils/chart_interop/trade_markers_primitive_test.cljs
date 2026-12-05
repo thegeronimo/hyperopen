@@ -58,7 +58,9 @@
   (let [record (fn [op] (fn [& args] (swap! calls conj (into [op] args))))]
     #js {:beginPath (fn [] nil)
          :closePath (fn [] nil)
-         :arc (record :arc)
+         :arc (fn [& args]
+                (this-as ctx
+                  (swap! calls conj (conj (into [:arc] args) (.-fillStyle ctx)))))
          :moveTo (fn [& _] nil)
          :lineTo (fn [& _] nil)
          :fill (fn [] nil)
@@ -108,6 +110,49 @@
         (is (= "100-buy" (unchecked-get hit "externalId")))
         (is (= "pointer" (unchecked-get hit "cursorStyle")))
         (is (nil? ((unchecked-get prim "hitTest") 5 5)))))))
+
+(defn- arcs [calls]
+  (filter #(= :arc (first %)) @calls))
+
+(deftest a-fill-against-another-accounts-liquidation-gets-an-amber-pip-test
+  (let [plain-calls (atom [])
+        pip-calls (atom [])
+        plain (primitive/create-trade-markers-primitive {:font-family "sans-serif" :touch? false})
+        piped (primitive/create-trade-markers-primitive {:font-family "sans-serif" :touch? false})]
+    (primitive/set-trade-data! plain {:groups [(group {})] :ribbon []})
+    (primitive/set-trade-data! piped {:groups [(group {:counterparty-liquidation {:count 1}})] :ribbon []})
+    (paint! plain plain-calls {})
+    (paint! piped pip-calls {})
+    (is (= ["B"] (texts pip-calls)) "the badge still reads B")
+    (is (= (+ 2 (count (arcs plain-calls))) (count (arcs pip-calls))) "gap ring and amber dot")
+    (let [[_ badge-x badge-y] (first (arcs pip-calls))
+          [_ pip-x pip-y] (last (arcs pip-calls))]
+      (is (< pip-x badge-x) "left of the badge, away from the count bubble")
+      (is (> pip-y badge-y) "below the badge centre"))))
+
+(deftest a-dense-dot-against-another-accounts-liquidation-gets-an-amber-ring-test
+  (let [calls (atom [])
+        prim (primitive/create-trade-markers-primitive {:font-family "sans-serif" :touch? false})
+        groups (mapv #(group {:id (str % "-buy") :time (* 100 %)
+                              :counterparty-liquidation (when (zero? %) {:count 1})})
+                     (range 61))]
+    (primitive/set-trade-data! prim {:groups groups :ribbon []})
+    (paint! prim calls {})
+    (let [ring-styles (mapv last (take-nth 3 (rest (arcs calls))))
+          piped-ring (first ring-styles)
+          plain-rings (set (rest ring-styles))]
+      (is (= (* 3 61) (count (arcs calls))) "dense dots never gain extra shapes")
+      (is (= 1 (count plain-rings)))
+      (is (not (contains? plain-rings piped-ring)) "only the counterparty dot's ring changes colour"))))
+
+(deftest own-liquidation-diamond-never-gets-the-pip-test
+  (let [calls (atom [])
+        prim (primitive/create-trade-markers-primitive {:font-family "sans-serif" :touch? false})]
+    (primitive/set-trade-data! prim {:groups [(group {:id "1-liquidation" :side-kind :liquidation :sign -1
+                                                       :counterparty-liquidation {:count 1}})]
+                                     :ribbon []})
+    (paint! prim calls {})
+    (is (= [] (arcs calls)))))
 
 (deftest dense-mode-draws-dots-without-letters-test
   (let [prim (primitive/create-trade-markers-primitive {:font-family "sans-serif" :touch? false})

@@ -141,7 +141,14 @@
                               :method "market"}}]
         {:keys [groups]} (build fills {:account-address viewer})]
     (is (= [:buy :liquidation] (mapv :side-kind groups)))
-    (is (< (js/Math.abs (- 87.38 (:position-after (first groups)))) 1e-9))))
+    (is (< (js/Math.abs (- 87.38 (:position-after (first groups)))) 1e-9))
+    (testing "the buy carries what the other account's liquidation gave it"
+      (let [summary (:counterparty-liquidation (first groups))]
+        (is (= 1 (:count summary)))
+        (is (= ["0x2222222222222222222222222222222222222222"] (:liquidated-users summary)))
+        (is (= 54.877 (:mark-px summary)))
+        (is (< (js/Math.abs (- (* 21.84 0.056) (:improvement-usd summary))) 1e-9))))
+    (is (nil? (:counterparty-liquidation (second groups))) "our own liquidation is not a counterparty fill")))
 
 (deftest ribbon-handles-a-flip-from-long-to-short-in-one-fill-test
   (let [{:keys [ribbon]}

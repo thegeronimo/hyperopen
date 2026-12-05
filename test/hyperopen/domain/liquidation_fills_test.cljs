@@ -86,3 +86,56 @@
                               :markPx "54.877"
                               :method "market"}}
                "0x1111111111111111111111111111111111111111"))))
+
+(defn- close-to? [expected actual]
+  (and (number? actual) (< (js/Math.abs (- expected actual)) 1e-9)))
+
+(deftest counterparty-liquidation-measures-the-fill-against-the-mark-test
+  (let [{:keys [liquidated-user mark-px size improvement-usd notional-at-mark]}
+        (liquidation-fills/counterparty-liquidation counterparty-fill viewer)]
+    (is (= other-account liquidated-user))
+    (is (= 54.877 mark-px))
+    (is (= 21.84 size))
+    (is (close-to? (* 21.84 54.877) notional-at-mark))
+    (is (close-to? (* 21.84 0.056) improvement-usd) "a buy below mark is better than mark"))
+  (testing "a sell above mark is better than mark"
+    (is (close-to? (* 2 0.5)
+                   (:improvement-usd (liquidation-fills/counterparty-liquidation
+                                      (assoc counterparty-fill :side "A" :px "55.377" :sz "2")
+                                      viewer)))))
+  (testing "a sell below mark is worse than mark"
+    (is (neg? (:improvement-usd (liquidation-fills/counterparty-liquidation
+                                 (assoc counterparty-fill :side "A" :px "54.0" :sz "2")
+                                 viewer))))))
+
+(deftest counterparty-liquidation-is-nil-for-our-own-liquidation-and-plain-fills-test
+  (is (nil? (liquidation-fills/counterparty-liquidation own-liquidation-fill viewer)))
+  (is (nil? (liquidation-fills/counterparty-liquidation (dissoc counterparty-fill :liquidation) viewer))))
+
+(deftest counterparty-liquidation-keeps-the-account-when-prices-are-missing-test
+  (is (= {:liquidated-user other-account}
+         (liquidation-fills/counterparty-liquidation
+          (-> counterparty-fill (dissoc :px) (update :liquidation dissoc :markPx))
+          viewer))))
+
+(deftest summary-weights-the-mark-by-size-and-sums-the-improvement-test
+  (let [a (liquidation-fills/counterparty-liquidation counterparty-fill viewer)
+        b (liquidation-fills/counterparty-liquidation
+           (-> counterparty-fill
+               (assoc :px "58.002" :sz "21.85")
+               (assoc-in [:liquidation :markPx] "58.208")
+               (assoc-in [:liquidation :liquidatedUser] "0x3333333333333333333333333333333333333333"))
+           viewer)
+        {:keys [count liquidated-users mark-px improvement-usd improvement-pct]}
+        (liquidation-fills/summarize-counterparty-liquidations [a b])
+        notional (+ (* 21.84 54.877) (* 21.85 58.208))]
+    (is (= 2 count))
+    (is (= [other-account "0x3333333333333333333333333333333333333333"] liquidated-users))
+    (is (close-to? (/ notional (+ 21.84 21.85)) mark-px))
+    (is (close-to? (+ (* 21.84 0.056) (* 21.85 0.206)) improvement-usd))
+    (is (close-to? (* 100 (/ improvement-usd notional)) improvement-pct)))
+  (testing "one fill's percentage is its edge over its own mark"
+    (is (close-to? (* 100 (/ 0.056 54.877))
+                   (:improvement-pct (liquidation-fills/summarize-counterparty-liquidations
+                                      [(liquidation-fills/counterparty-liquidation counterparty-fill viewer)])))))
+  (is (nil? (liquidation-fills/summarize-counterparty-liquidations []))))

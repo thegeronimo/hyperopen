@@ -239,11 +239,32 @@
     (is (contains? focusable-label-classes "underline"))
     (is (contains? focusable-label-classes "decoration-dotted"))
     (is (contains? focusable-label-classes "underline-offset-2"))
-    (is (contains? tooltip-panel-classes "bottom-full"))
-    (is (contains? tooltip-panel-classes "mb-2"))
+    (is (contains? tooltip-panel-classes "top-full") "the top rows open downward, inside the scroll area")
+    (is (contains? tooltip-panel-classes "mt-2"))
     (is (contains? tooltip-panel-classes "group-hover:opacity-100"))
     (is (contains? tooltip-panel-classes "group-focus-within:opacity-100"))
     (is (contains? tooltip-bubble-classes "w-[520px]"))))
+
+(deftest trade-history-tooltips-below-the-first-rows-open-upward-test
+  (let [fills (mapv (fn [i]
+                      {:tid i
+                       :coin "PUMP"
+                       :side "B"
+                       :dir "Open Long (Price Improved)"
+                       :sz "100"
+                       :px "0.001765"
+                       :fee "0.01"
+                       :time (- 1700000000000 (* i 1000))})
+                    (range 4))
+        content (trade-history-tab/trade-history-tab-content fills)
+        viewport (hiccup/find-first-node content #(= "account-tab-rows-viewport" (get-in % [1 :data-role])))
+        panel-classes (fn [row-node]
+                        (hiccup/node-class-set
+                         (hiccup/find-first-node row-node #(contains? (hiccup/node-class-set %) "group-hover:opacity-100"))))
+        rows (vec (hiccup/node-children viewport))]
+    (is (contains? (panel-classes (nth rows 2)) "top-full"))
+    (is (contains? (panel-classes (nth rows 3)) "bottom-full"))
+    (is (contains? (panel-classes (nth rows 3)) "mb-2"))))
 
 (deftest trade-history-standard-direction-does-not-render-liquidation-tooltip-test
   (let [tooltip-copy "This fill price was more favorable to you than the price chart at that time, because your order provided liquidity to another user's liquidation."
@@ -349,6 +370,47 @@
                            {:account-address "0x1111111111111111111111111111111111111111"})]
     (is (contains? direction-strings "Close Short (Price Improved)"))
     (is (not-any? #(re-find #"Liquidation" %) direction-strings))))
+
+(deftest trade-history-fill-against-another-accounts-liquidation-shows-pip-and-details-test
+  (let [content (trade-history-tab/trade-history-tab-content
+                 [{:tid 1
+                   :coin "HYPE"
+                   :side "B"
+                   :dir "Open Long"
+                   :crossed false
+                   :liquidation {:liquidatedUser "0x96a7923964dbfc5010079619e8af33ce240f79df"
+                                 :markPx "54.877"
+                                 :method "market"}
+                   :sz "21.84"
+                   :px "54.821"
+                   :fee "0.18"
+                   :time 1700000000000}]
+                 {:account-address "0x1111111111111111111111111111111111111111"})
+        row-node (hiccup/first-viewport-row content)
+        direction-cell (nth (vec (hiccup/node-children row-node)) 2)
+        strings (set (hiccup/collect-strings direction-cell))
+        pip (hiccup/find-first-node direction-cell
+                                    #(= "trade-history-liquidation-fill-pip" (get-in % [1 :data-role])))]
+    (is (some? pip))
+    (is (contains? strings "Open Long (Price Improved)"))
+    (is (contains? strings "Filled against a liquidation"))
+    (is (contains? strings (str "0x96a7…79df was liquidated at mark 54.877. "
+                                "Your fill was 0.10% ($1.22) better than mark. "
+                                "Your own position was not liquidated.")))))
+
+(deftest trade-history-own-and-plain-fills-have-no-liquidation-pip-test
+  (doseq [row [{:tid 1 :coin "HYPE" :side "A" :dir "Close Long" :crossed true
+                :liquidation {:liquidatedUser "0x1111111111111111111111111111111111111111"
+                              :markPx "24.583" :method "market"}
+                :sz "21.6" :px "24.57" :fee "0.24" :time 1700000000000}
+               {:tid 2 :coin "HYPE" :side "B" :dir "Open Long"
+                :sz "1" :px "50" :fee "0.01" :time 1700000000000}]]
+    (let [content (trade-history-tab/trade-history-tab-content
+                   [row] {:account-address "0x1111111111111111111111111111111111111111"})
+          direction-cell (nth (vec (hiccup/node-children (hiccup/first-viewport-row content))) 2)]
+      (is (nil? (hiccup/find-first-node direction-cell
+                                        #(= "trade-history-liquidation-fill-pip" (get-in % [1 :data-role])))))
+      (is (not (contains? (set (hiccup/collect-strings direction-cell)) "Filled against a liquidation"))))))
 
 (deftest trade-history-liquidation-naming-the-viewed-account-is-labelled-a-liquidation-test
   (let [direction-strings (rendered-direction-strings

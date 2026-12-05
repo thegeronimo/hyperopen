@@ -2,6 +2,7 @@
   (:require [clojure.string :as str]
             [hyperopen.domain.liquidation-fills :as liquidation-fills]
             [hyperopen.ui.table.sort-kernel :as sort-kernel]
+            [hyperopen.utils.formatting :as fmt]
             [hyperopen.views.account-info.cache-keys :as cache-keys]
             [hyperopen.views.account-info.projections :as projections]
             [hyperopen.views.account-info.shared :as shared]
@@ -25,6 +26,33 @@
 
 (def trade-history-price-improved-tooltip-text
   "This fill price was more favorable to you than the price chart at that time, because your order provided liquidity to another user's liquidation.")
+
+(defn- short-address [address]
+  (if (and (string? address) (> (count address) 12))
+    (str (subs address 0 6) "…" (subs address (- (count address) 4)))
+    address))
+
+(defn- counterparty-liquidation-sentence
+  [account mark-price {:keys [improvement-usd improvement-pct]}]
+  (str account " was liquidated at mark " mark-price ". "
+       (when (and (number? improvement-pct) (js/isFinite improvement-pct))
+         (str "Your fill was " (.toFixed (js/Math.abs improvement-pct) 2) "% ("
+              (fmt/format-currency (js/Math.abs improvement-usd)) ") "
+              (if (neg? improvement-usd) "worse" "better") " than mark. "))
+       "Your own position was not liquidated."))
+
+(defn trade-history-counterparty-liquidation
+  "The tooltip sentence for a fill where `account-address`'s order absorbed
+  another account's liquidation, or nil for any other fill."
+  [row account-address]
+  (when-let [entry (liquidation-fills/counterparty-liquidation row account-address)]
+    (let [{:keys [mark-px] :as summary} (liquidation-fills/summarize-counterparty-liquidations [entry])]
+      {:summary (counterparty-liquidation-sentence
+                 (or (short-address (:liquidated-user entry)) "Another account")
+                 (or (when (number? mark-px)
+                       (fmt/format-trade-price-plain mark-px (get-in row [:liquidation :markPx])))
+                     "--")
+                 summary)})))
 
 (defn trade-history-direction-base-label [row]
   (or (shared/non-blank-text (or (:dir row) (:direction row)))

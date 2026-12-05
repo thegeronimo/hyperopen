@@ -42,6 +42,67 @@
          liquidated (not (false? (:crossed fill)))
          :else true)))))
 
+(defn counterparty-liquidation-fill?
+  "True when `fill` is `account-address`'s order absorbing another account's
+  liquidation."
+  [fill account-address]
+  (and (liquidation-fill? fill)
+       (not (own-liquidation-fill? fill account-address))))
+
+(defn- finite-number
+  [value]
+  (let [n (cond
+            (number? value) value
+            (string? value) (js/parseFloat value)
+            :else js/NaN)]
+    (when (js/isFinite n)
+      n)))
+
+(defn- fill-side-sign
+  [fill]
+  (case (some-> (:side fill) str str/trim str/upper-case)
+    "B" 1
+    ("A" "S") -1
+    nil))
+
+(defn counterparty-liquidation
+  "What another account's liquidation gave `account-address`'s order on
+  `fill`, or nil when `fill` is not such a fill:
+  `{:liquidated-user :mark-px :size :notional-at-mark :improvement-usd}`.
+  `:improvement-usd` is the fill's edge over the liquidation mark price,
+  positive when the fill was better than mark for its side."
+  [fill account-address]
+  (when (counterparty-liquidation-fill? fill account-address)
+    (let [mark (finite-number (get-in fill [:liquidation :markPx]))
+          price (finite-number (:px fill))
+          size (some-> (finite-number (:sz fill)) js/Math.abs)
+          sign (fill-side-sign fill)]
+      (cond-> {:liquidated-user (liquidated-user fill)}
+        mark (assoc :mark-px mark)
+        (and mark price size sign (pos? size))
+        (assoc :size size
+               :notional-at-mark (* mark size)
+               :improvement-usd (* sign (- mark price) size))))))
+
+(defn summarize-counterparty-liquidations
+  "One summary of several `counterparty-liquidation` entries, or nil for
+  none: `{:count :liquidated-users :mark-px :improvement-usd
+  :improvement-pct}`. The mark is size-weighted and the percentage is the
+  improvement over the notional at mark."
+  [entries]
+  (when (seq entries)
+    (let [priced (filter :notional-at-mark entries)
+          size (reduce + 0 (map :size priced))
+          notional (reduce + 0 (map :notional-at-mark priced))
+          improvement (reduce + 0 (map :improvement-usd priced))
+          lone-mark (when (= 1 (count entries)) (:mark-px (first entries)))]
+      (cond-> {:count (count entries)
+               :liquidated-users (vec (distinct (keep :liquidated-user entries)))}
+        (pos? size) (assoc :mark-px (/ notional size)
+                           :improvement-usd improvement
+                           :improvement-pct (* 100 (/ improvement notional)))
+        (and (zero? size) lone-mark) (assoc :mark-px lone-mark)))))
+
 (defn own-liquidation-row?
   "True when a raw fill row liquidated `account-address`'s own position: a
   `Liquidated ...` dir, or a liquidation payload naming that account."

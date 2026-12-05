@@ -66,59 +66,86 @@
          " USDC")
     "--"))
 
-(defn- trade-history-direction-node [row account-address]
+(defn- counterparty-liquidation-tooltip-content [{:keys [summary]}]
+  [:div {:class ["flex" "flex-col" "gap-1"]}
+   [:span {:class ["font-semibold" "text-ho-warn"]} "Filled against a liquidation"]
+   [:span summary]])
+
+(def ^:private tooltip-below-row-count 3)
+
+(defn- trade-history-direction-tooltip [direction-label leading tooltip-content tooltip-below?]
+  [:div {:class ["group" "relative" "inline-flex" "min-h-6" "items-center" "gap-1.5"]}
+   leading
+   [:span {:class ["cursor-help"
+                   "rounded"
+                   "underline"
+                   "decoration-dotted"
+                   "underline-offset-2"
+                   "focus-visible:outline-none"
+                   "focus-visible:ring-2"
+                   "focus-visible:ring-trading-green/70"
+                   "focus-visible:ring-offset-1"
+                   "focus-visible:ring-offset-base-100"]
+           :tabindex 0}
+    direction-label]
+   [:div {:class ["pointer-events-none"
+                  "absolute"
+                  "left-0"
+                  (if tooltip-below? "top-full" "bottom-full")
+                  "z-50"
+                  (if tooltip-below? "mt-2" "mb-2")
+                  "opacity-0"
+                  "transition-opacity"
+                  "duration-200"
+                  "group-hover:opacity-100"
+                  "group-focus-within:opacity-100"]}
+    [:div {:class ["relative"
+                   "w-[520px]"
+                   "max-w-[calc(100vw-2rem)]"
+                   "min-w-[380px]"
+                   "rounded-md"
+                   "bg-gray-800"
+                   "px-3"
+                   "py-1.5"
+                   "text-xs"
+                   "leading-tight"
+                   "text-gray-100"
+                   "spectate-lg"
+                   "whitespace-normal"]}
+     tooltip-content
+     [:div {:class ["absolute"
+                    (if tooltip-below? "bottom-full" "top-full")
+                    "left-3"
+                    "h-0"
+                    "w-0"
+                    "border-4"
+                    "border-transparent"
+                    (if tooltip-below? "border-b-gray-800" "border-t-gray-800")]}]]]])
+
+(defn- trade-history-direction-node [row {:keys [account-address tooltip-below?]}]
   (let [direction-label (trade-shared/trade-history-direction-label row account-address)
-        direction-class (trade-shared/trade-history-action-class row direction-label)]
-    (if (trade-shared/trade-history-price-improved? row direction-label)
-      [:div {:class ["text-left" direction-class]}
-       [:div {:class ["group" "relative" "inline-flex" "min-h-6" "items-center"]}
-        [:span {:class ["cursor-help"
-                        "rounded"
-                        "underline"
-                        "decoration-dotted"
-                        "underline-offset-2"
-                        "focus-visible:outline-none"
-                        "focus-visible:ring-2"
-                        "focus-visible:ring-trading-green/70"
-                        "focus-visible:ring-offset-1"
-                        "focus-visible:ring-offset-base-100"]
-                :tabindex 0}
-         direction-label]
-        [:div {:class ["pointer-events-none"
-                       "absolute"
-                       "left-0"
-                       "bottom-full"
-                       "z-50"
-                       "mb-2"
-                       "opacity-0"
-                       "transition-opacity"
-                       "duration-200"
-                       "group-hover:opacity-100"
-                       "group-focus-within:opacity-100"]}
-         [:div {:class ["relative"
-                        "w-[520px]"
-                        "max-w-[calc(100vw-2rem)]"
-                        "min-w-[380px]"
-                        "rounded-md"
-                        "bg-gray-800"
-                        "px-3"
-                        "py-1.5"
-                        "text-xs"
-                        "leading-tight"
-                        "text-gray-100"
-                        "spectate-lg"
-                        "whitespace-normal"]}
-          trade-shared/trade-history-price-improved-tooltip-text
-          [:div {:class ["absolute"
-                         "top-full"
-                         "left-3"
-                         "h-0"
-                         "w-0"
-                         "border-4"
-                         "border-transparent"
-                         "border-t-gray-800"]}]]]]]
-      [:div {:class ["text-left" direction-class]}
-       direction-label])))
+        direction-class (trade-shared/trade-history-action-class row direction-label)
+        counterparty-liquidation (trade-shared/trade-history-counterparty-liquidation row account-address)]
+    [:div {:class ["text-left" direction-class]}
+     (cond
+       counterparty-liquidation
+       (trade-history-direction-tooltip
+        direction-label
+        [:span {:class ["inline-block" "h-2" "w-2" "shrink-0" "rounded-full" "bg-ho-warn"]
+                :data-role "trade-history-liquidation-fill-pip"
+                :aria-hidden true}]
+        (counterparty-liquidation-tooltip-content counterparty-liquidation)
+        tooltip-below?)
+
+       (trade-shared/trade-history-price-improved? row direction-label)
+       (trade-history-direction-tooltip
+        direction-label
+        nil
+        trade-shared/trade-history-price-improved-tooltip-text
+        tooltip-below?)
+
+       :else
+       direction-label)]))
 
 (defn- trade-history-coin-node [row market-by-key]
   (let [{:keys [base-label prefix-label]} (shared/resolve-coin-display (trade-shared/trade-history-coin row)
@@ -201,7 +228,7 @@
     [:div {:class ["text-left"]} (sortable-trade-history-header "Fee" sort-state)]
     [:div {:class ["text-left"]} (sortable-trade-history-header "Closed PNL" sort-state)]]))
 
-(defn- trade-history-table-row [row market-by-key account-address]
+(defn- trade-history-table-row [row market-by-key direction-opts]
   [:div {:class ["account-table-row"
                  "grid"
                  "gap-2"
@@ -214,7 +241,7 @@
     (trade-history-time-node row)]
    [:div {:class ["text-left"]}
     (trade-history-coin-node row market-by-key)]
-   (trade-history-direction-node row account-address)
+   (trade-history-direction-node row direction-opts)
    [:div {:class ["text-left" "num" "whitespace-nowrap"]}
     (format-trade-history-price row)]
    [:div {:class ["text-left" "num" "whitespace-nowrap"]}
@@ -293,7 +320,7 @@
                                   {:stroke-width 2})]
       [:span {:class ["num" pnl-class]} formatted-pnl])))
 
-(defn- mobile-trade-history-card [expanded-row-id row market-by-key account-address]
+(defn- mobile-trade-history-card [expanded-row-id row market-by-key direction-opts]
   (let [row-id (some-> (trade-shared/trade-history-row-id row) str str/trim)
         expanded? (= expanded-row-id row-id)]
     (mobile-cards/expandable-card
@@ -311,7 +338,7 @@
                                                                   "leading-4"
                                                                   "text-trading-text"]})
                       (mobile-cards/summary-item "Direction"
-                                                 (trade-history-direction-node row account-address)
+                                                 (trade-history-direction-node row direction-opts)
                                                  {:value-classes ["font-medium"
                                                                   "leading-4"
                                                                   "text-trading-text"]})
@@ -356,7 +383,10 @@
                                                                 market-by-key
                                                                 coin-search
                                                                 account-address)
-        {:keys [rows] :as pagination} (history-pagination/paginate-history-rows sorted-rows trade-history-state)]
+        {:keys [rows] :as pagination} (history-pagination/paginate-history-rows sorted-rows trade-history-state)
+        direction-opts (fn [index]
+                         {:account-address account-address
+                          :tooltip-below? (< index tooltip-below-row-count)})]
     (if (seq sorted-rows)
       [:div {:class ["flex" "h-full" "min-h-0" "flex-col"]}
        (trade-history-table-header sort-state ["hidden" "lg:grid"])
@@ -368,10 +398,10 @@
                             "overflow-auto"
                             "scrollbar-hide"]
                    :data-role "account-tab-rows-viewport"}]
-             (map (fn [row]
-                    ^{:key (trade-shared/trade-history-row-id row)}
-                    (trade-history-table-row row market-by-key account-address))
-                  rows))
+             (map-indexed (fn [index row]
+                            ^{:key (trade-shared/trade-history-row-id row)}
+                            (trade-history-table-row row market-by-key (direction-opts index)))
+                          rows))
        [:div {:class ["hidden" "lg:block"]}
         (history-pagination/trade-history-pagination-controls pagination)]
        (into [:div {:class ["lg:hidden"
@@ -384,10 +414,10 @@
                             "py-2"]
                    :data-role "trade-history-mobile-cards-viewport"}]
              (concat
-              (map (fn [row]
-                     ^{:key (str "mobile-" (trade-shared/trade-history-row-id row))}
-                     (mobile-trade-history-card mobile-expanded-card-id row market-by-key account-address))
-                   rows)
+              (map-indexed (fn [index row]
+                             ^{:key (str "mobile-" (trade-shared/trade-history-row-id row))}
+                             (mobile-trade-history-card mobile-expanded-card-id row market-by-key (direction-opts index)))
+                           rows)
               [[:div {:class ["px-1" "pt-1"]}
                 (history-pagination/trade-history-pagination-controls pagination)]]))]
       (empty-state "No fills"))))
