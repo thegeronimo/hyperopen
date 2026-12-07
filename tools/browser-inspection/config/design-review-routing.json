@@ -19,7 +19,7 @@
       ],
       "referenceDocs": [
         "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/agent-guides/browser-qa.md",
+        "/hyperopen/docs/BROWSER_TESTING.md",
         "/hyperopen/docs/product-specs/hyperliquid-ui-affordance-parity-spec.md"
       ],
       "workbenchScenes": [
@@ -41,7 +41,7 @@
       ],
       "referenceDocs": [
         "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/agent-guides/browser-qa.md",
+        "/hyperopen/docs/BROWSER_TESTING.md",
         "/hyperopen/docs/exec-plans/completed/2026-03-12-staking-page-parity-and-workflows.md"
       ],
       "workbenchScenes": [],
@@ -58,7 +58,7 @@
       ],
       "referenceDocs": [
         "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/agent-guides/browser-qa.md",
+        "/hyperopen/docs/BROWSER_TESTING.md",
         "/hyperopen/docs/product-specs/portfolio-page-parity-prd.md"
       ],
       "workbenchScenes": [
@@ -81,7 +81,7 @@
       ],
       "referenceDocs": [
         "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/agent-guides/browser-qa.md",
+        "/hyperopen/docs/BROWSER_TESTING.md",
         "/hyperopen/docs/exec-plans/completed/2026-04-28-portfolio-optimizer-frontier-sweep-overlays.md"
       ],
       "workbenchScenes": [],
@@ -100,7 +100,7 @@
       ],
       "referenceDocs": [
         "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/agent-guides/browser-qa.md",
+        "/hyperopen/docs/BROWSER_TESTING.md",
         "/hyperopen/docs/exec-plans/completed/2026-04-28-portfolio-optimizer-frontier-sweep-overlays.md"
       ],
       "workbenchScenes": [
@@ -121,7 +121,7 @@
       ],
       "referenceDocs": [
         "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/agent-guides/browser-qa.md",
+        "/hyperopen/docs/BROWSER_TESTING.md",
         "/hyperopen/docs/product-specs/portfolio-page-parity-prd.md"
       ],
       "workbenchScenes": [
@@ -143,7 +143,7 @@
       ],
       "referenceDocs": [
         "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/agent-guides/browser-qa.md",
+        "/hyperopen/docs/BROWSER_TESTING.md",
         "/hyperopen/docs/product-specs/leaderboard-page-parity-prd.md"
       ],
       "workbenchScenes": [],
@@ -160,7 +160,7 @@
       ],
       "referenceDocs": [
         "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/agent-guides/browser-qa.md",
+        "/hyperopen/docs/BROWSER_TESTING.md",
         "/hyperopen/docs/product-specs/referrals-page-parity-prd.md"
       ],
       "workbenchScenes": [],
@@ -176,7 +176,7 @@
       ],
       "referenceDocs": [
         "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/agent-guides/browser-qa.md"
+        "/hyperopen/docs/BROWSER_TESTING.md"
       ],
       "workbenchScenes": [
         "/hyperopen/portfolio/hyperopen/workbench/scenes/vaults/list_scenes.cljs"
@@ -194,7 +194,7 @@
       ],
       "referenceDocs": [
         "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/agent-guides/browser-qa.md"
+        "/hyperopen/docs/BROWSER_TESTING.md"
       ],
       "workbenchScenes": [
         "/hyperopen/portfolio/hyperopen/workbench/scenes/vaults/detail_chart_scenes.cljs",
@@ -213,7 +213,7 @@
       ],
       "referenceDocs": [
         "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/agent-guides/browser-qa.md"
+        "/hyperopen/docs/BROWSER_TESTING.md"
       ],
       "workbenchScenes": [
         "/hyperopen/portfolio/hyperopen/workbench/scenes/api/api_wallets_scenes.cljs"
@@ -230,7 +230,7 @@
       ],
       "referenceDocs": [
         "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/agent-guides/browser-qa.md",
+        "/hyperopen/docs/BROWSER_TESTING.md",
         "/hyperopen/docs/exec-plans/completed/2026-06-03-hyperliquid-subaccounts.md"
       ],
       "workbenchScenes": [],

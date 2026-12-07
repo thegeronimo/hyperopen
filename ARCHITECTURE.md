@@ -1,134 +1,42 @@
 ---
 owner: architecture
 status: canonical
-last_reviewed: 2026-05-13
+last_reviewed: 2026-12-07
 review_cycle_days: 90
 source_of_truth: true
 ---
 
-# Hyperopen Architecture Map
+# Hyperopen Architecture
 
-## Purpose
-This document defines top-level domain boundaries, dependency direction, stable seams, and architecture governance for Hyperopen.
+## Boundaries
+- Dependency direction is domain -> application -> infrastructure. Translate external payloads in ACL adapters before they reach domain code.
+- Domain logic stays pure and deterministic, with no hidden mutable state such as memo atoms.
+- Each invariant has one owner, a reducer or a domain policy. UI and infrastructure call it instead of re-implementing it.
+- No business rules in effect interpreters, transport handlers, or UI callbacks.
+- Production code calls public vars only. Keep new functions under about 80 lines.
+- Startup/bootstrap steps and effect handlers must be idempotent and safe to re-run.
+- Architecture-affecting changes get an ADR in `docs/architecture-decision-records/`.
+- Optimizer boundary rules: [BOUNDARY.md](src/hyperopen/portfolio/optimizer/BOUNDARY.md). Its routes live under `/portfolio/optimize`; `/portfolio/optimizer` is not a route.
 
-## Layering
-- Domain: pure models and policy decisions.
-- Application: orchestration and reducer/engine transitions.
-- Infrastructure: side-effect interpreters, transport, timers, and integration input and output operations.
-- Anti-Corruption Layer and client seam: external schema translation and public Application Programming Interface boundaries.
+## Runtime
+- Account-surface stream coverage and REST fallback belong to `account/surface_policy` + `surface_service`; startup, websocket and order paths delegate to them.
+- Loaders that fetch spot metadata project it into `[:spot :meta]`; a market-loader shape change updates every projecting caller.
+- Lossless flows (account, order, funding) stay ordered and bounded. Use sliding or dropping buffers only where loss is intended, define overflow behavior, and add no synchronous path that bypasses the channel model.
+- New interaction-critical actions (selectors, modals, dropdowns) must be added to `runtime/effect_order_contract.cljs` policies.
+- New websocket event: add RuntimeMsg/RuntimeEffect in `domain/model.cljs` -> pure branch in `runtime_reducer` -> interpreter in `runtime_effects` -> reducer + engine/interpreter tests.
+- Websocket runtime changes keep tests for reducer determinism, single-writer ownership, FIFO/replay under reconnect, burst coalescing, and lossless account/order ordering.
+- Slow topic handlers run behind their own channels; never block the mailbox or effects loop.
+- Open runtime defects awaiting issues: `docs/async_audit.md`.
+- Do not adopt core.async Flow in the browser runtime; revisit only when a published core.async ships CLJS Flow support.
 
-Dependency direction is intentional: domain -> application -> infrastructure. Anti-Corruption Layer adapters sit at the boundary to absorb protocol-shape change.
+## Security
+- Signing serialization is consensus-critical: any wire-format change needs known-vector parity tests in `test/hyperopen/utils/hl_signing_test.cljs`, and signing-critical integers (oid, nonces, asset indexes, sizes) never pass through lossy floats.
+- Never log raw private keys or secret material; log hashes, action types and derived signer metadata only.
+- Signing/exchange changes: verify against at least one reference SDK, two when ambiguous ([nktkas/hyperliquid](https://github.com/nktkas/hyperliquid), [nomeida/hyperliquid](https://github.com/nomeida/hyperliquid), [hyperliquid-python-sdk](https://github.com/hyperliquid-dex/hyperliquid-python-sdk)); document divergence with regression tests.
 
-## Domain-Driven Design Rules (MUST)
-- MUST use ubiquitous language aligned to Hyperliquid protocol and product concepts.
-- MUST keep domain decision logic pure and deterministic (no input and output side effects, no hidden mutable state).
-- MUST model business transitions through explicit domain messages/effects, not ad hoc maps/calls.
-- MUST enforce invariants in a single domain decision point (reducer/domain policy), not duplicated across UI/infrastructure.
-- MUST isolate external protocol payloads behind Anti-Corruption Layer translation before they become domain envelopes.
-- MUST keep domain models and policies implementation-agnostic where practical.
-- MUST preserve lossless ordering rules for account/order/funding flows as a domain invariant.
-
-## S.O.L.I.D. Design Rules (MUST)
-- MUST apply Single Responsibility Principle: each module/function should have one reason to change.
-- MUST keep websocket responsibilities separated: reducer (pure decisions), engine (single-writer orchestration), effect interpreters (input and output), Anti-Corruption Layer (schema translation), client (public Application Programming Interface seam).
-- MUST apply Open-Closed Principle: extend behavior through `RuntimeMsg`, `RuntimeEffect`, policy maps, and adapters before modifying stable core flows.
-- MUST preserve stable public Application Programming Interfaces unless explicitly requested, especially `/hyperopen/src/hyperopen/websocket/client.cljs`.
-- MUST apply Liskov Substitution Principle: replacement transport/scheduler/clock/router implementations must preserve contract shape and semantics.
-- MUST apply Interface Segregation Principle: keep protocols and handler interfaces focused; avoid broad interfaces that force unused methods or arguments.
-- MUST apply Dependency Inversion Principle: high-level application/domain logic must depend on abstractions and injected collaborators, not concrete browser/JS primitives.
-
-## Architecture Governance Rules (MUST)
-- MUST keep namespace dependencies acyclic (Acyclic Dependencies Principle); if a cycle is introduced temporarily, an Architecture Decision Record with explicit removal plan is required.
-- MUST follow Stable Dependencies Principle: dependency direction points toward more stable modules.
-- MUST follow Stable Abstractions Principle: shared modules expose abstract seams, not concrete input/output-heavy implementations.
-- MUST define and preserve explicit namespace Application Programming Interface surfaces; production code calls public vars only.
-- MUST create/update Architecture Decision Records for architecture-affecting changes.
-- MUST normalize errors at a single boundary into typed categories before UI/application branching.
-- MUST make startup/bootstrap and effect handlers idempotent and reentrant.
-- MUST keep startup layering explicit with permanent owners:
-  `/hyperopen/src/hyperopen/app/startup.cljs` (facade),
-  `/hyperopen/src/hyperopen/startup/collaborators.cljs` (dependency assembly),
-  `/hyperopen/src/hyperopen/startup/init.cljs` + `/hyperopen/src/hyperopen/startup/runtime.cljs` (lifecycle behavior),
-  and `/hyperopen/src/hyperopen/app/bootstrap.cljs` + `/hyperopen/src/hyperopen/runtime/bootstrap.cljs` + `/hyperopen/src/hyperopen/startup/watchers.cljs` (runtime bootstrap/watchers).
-- MUST NOT introduce delegation-only startup wrapper namespaces between `app/startup` and startup behavior owners; new startup boundaries require ADR + contract tests.
-- MUST add boundary contract tests for each new seam/module boundary.
-- MUST keep complexity bounded: new namespaces stay under 500 LOC and new functions stay under 80 LOC. Existing oversized namespaces must be tracked in `/hyperopen/dev/namespace_size_exceptions.edn` with `:path`, `:owner`, `:reason`, `:max-lines`, and `:retire-by`, and `npm run check` enforces that registry.
-- MUST keep reusable non-rendering helpers out of `/hyperopen/src/hyperopen/views/**`. Any namespace outside `/hyperopen/src/hyperopen/views/` that still imports `hyperopen.views.*` must be a time-bounded entry in `/hyperopen/dev/namespace_boundary_exceptions.edn`, and `domain/` namespaces must not depend on `hyperopen.views.*`.
-- MUST include invariant ownership notes in PR documentation for changed invariants.
-
-## Browser Persistence Boundary Rules (MUST)
-- MUST keep browser storage reads and writes in infrastructure or platform boundaries, never in pure domain or application decision logic.
-- MUST use `/hyperopen/src/hyperopen/platform/indexed_db.cljs` as the shared IndexedDB seam instead of scattering raw `js/indexedDB` calls.
-- MUST use `localStorage` only for small, bounded preferences that benefit from synchronous startup restore.
-- MUST use IndexedDB for caches or persisted state that can grow by asset, timeframe, row count, or write frequency.
-- MUST use `sessionStorage` only when session-only lifetime is an explicit product behavior, not as a substitute for security design.
-- MUST treat browser storage choice as an architecture decision about access pattern and lifecycle, not as a security boundary.
-- MUST follow `/hyperopen/docs/BROWSER_STORAGE.md` for the detailed decision checklist and canonical examples.
-
-## Domain-Driven Design Layer Boundaries (MUST)
-- Account-surface policy and orchestration ownership:
-  - `/hyperopen/src/hyperopen/account/surface_policy.cljs`
-  - `/hyperopen/src/hyperopen/account/surface_service.cljs`
-- Domain model/policy ownership:
-  - `/hyperopen/src/hyperopen/websocket/domain/model.cljs`
-  - `/hyperopen/src/hyperopen/websocket/domain/policy.cljs`
-- Application orchestration/decision flow ownership:
-  - `/hyperopen/src/hyperopen/websocket/application/runtime_reducer.cljs`
-  - `/hyperopen/src/hyperopen/websocket/application/runtime.cljs`
-  - `/hyperopen/src/hyperopen/websocket/application/runtime_engine.cljs`
-- Infrastructure input and output/effect interpretation ownership:
-  - `/hyperopen/src/hyperopen/websocket/infrastructure/runtime_effects.cljs`
-  - `/hyperopen/src/hyperopen/websocket/infrastructure/transport.cljs`
-- Anti-Corruption Layer/adapters/public client seam ownership:
-  - `/hyperopen/src/hyperopen/websocket/acl/hyperliquid.cljs`
-  - `/hyperopen/src/hyperopen/websocket/client.cljs`
-- User-topic adapter/helper ownership:
-  - `/hyperopen/src/hyperopen/websocket/user.cljs`
-  - `/hyperopen/src/hyperopen/websocket/user_runtime/**`
-- MUST keep dependency direction intentional: domain -> application -> infrastructure, with Anti-Corruption Layer adapters at system boundaries.
-- MUST ensure domain decisions never directly perform transport/timer/dom/log side effects.
-- MUST absorb external schema changes in Anti-Corruption Layer mapping and keep domain contracts stable.
-- MUST keep account-surface stream-coverage and REST fallback ownership centralized in the account-surface policy/service seam; startup, websocket, and order modules must delegate instead of duplicating those rules.
-- MUST keep topic-specific websocket adapters thin: they may wire handlers and focused helper seams, but they must not grow parallel websocket runtime ownership for subscription truth or timer registries when canonical runtime/app runtime seams already exist.
-
-## Portfolio Optimizer Architecture (MUST)
-- MUST treat `/portfolio/optimize` as the canonical optimizer route family. The route shapes are `/portfolio/optimize` for the scenario index, `/portfolio/optimize/new` for setup, and `/portfolio/optimize/:scenario-id` for scenario detail. `/portfolio/optimizer` is not the route spelling.
-- MUST use `/hyperopen/src/hyperopen/portfolio/optimizer/BOUNDARY.md` as the optimizer source-of-truth map for ownership, dependency rules, stable seams, key tests, and where-to-change guidance.
-- MUST keep route parsing in `/hyperopen/src/hyperopen/portfolio/routes.cljs` and route dispatch in `/hyperopen/src/hyperopen/views/portfolio/optimize/view.cljs`.
-- MUST keep optimizer map contracts, schema versions, request signatures, state paths, and worker wire codecs centralized in `/hyperopen/src/hyperopen/portfolio/optimizer/contracts.cljs`.
-- MUST keep optimizer domain namespaces pure. Return, risk, objective, constraint, Black-Litterman, frontier, diagnostic, rebalance, and weight-cleaning rules belong under `/hyperopen/src/hyperopen/portfolio/optimizer/domain/**`.
-- MUST keep deterministic optimizer orchestration in `/hyperopen/src/hyperopen/portfolio/optimizer/application/**`, including request building, setup readiness, history alignment, pipeline workflow, scenario lifecycle, execution workflow, tracking, and view-model shaping.
-- MUST keep browser, network, IndexedDB, exchange-submit, worker-client, and websocket side effects in optimizer infrastructure or runtime effect adapters, not in optimizer domain/application policy.
-- MUST keep the optimizer worker entrypoint at `/hyperopen/src/hyperopen/portfolio/optimizer/worker.cljs` worker-safe. The worker may depend on pure optimizer domain/application code and worker-safe infrastructure such as solver and wire adapters.
-- MUST keep setup and scenario-detail rendering under `/hyperopen/src/hyperopen/views/portfolio/optimize/**`. Views may consume optimizer view models and emit optimizer actions, but they must not duplicate optimizer math, readiness, history-alignment, persistence, or worker semantics.
-- MUST scope optimizer-specific visual system overrides under the optimizer route surface, currently `/hyperopen/src/styles/surfaces/optimizer.css`, so non-optimizer portfolio routes keep their own visual contracts.
-- MUST follow `/hyperopen/docs/BROWSER_TESTING.md` for optimizer browser work: use focused Playwright for repeatable route or interaction assertions, Browser MCP only for exploratory inspection, and run browser cleanup before concluding browser QA.
-
-## Domain-Driven Design Modeling Checklist
-- [ ] Yes/No: ubiquitous language is consistent in message/effect names.
-- [ ] Yes/No: new behavior is expressed as domain message/effect variants.
-- [ ] Yes/No: invariants are enforced in reducer/domain policy, not split across layers.
-- [ ] Yes/No: external payload normalization/mapping is handled in Anti-Corruption Layer/interpreter boundaries.
-- [ ] Yes/No: domain changes include determinism, ordering, and replay safety tests.
-- [ ] Yes/No: projection entities used by views (for example `:active-market`) are either fully shaped or deterministically derived from canonical state.
-- [ ] Yes/No: canonical identity fields (for example `:active-asset`) have deterministic fallback rendering paths when projections are partial.
-
-## S.O.L.I.D. Checklist
-- [ ] Yes/No: Single Responsibility Principle is preserved.
-- [ ] Yes/No: Open-Closed Principle is preserved.
-- [ ] Yes/No: Liskov Substitution Principle is preserved.
-- [ ] Yes/No: Interface Segregation Principle is preserved.
-- [ ] Yes/No: Dependency Inversion Principle is preserved.
-
-## Canonical Companion Docs
-- Browser storage selection policy: `/hyperopen/docs/BROWSER_STORAGE.md`
-- Reliability invariants and runtime rules: `/hyperopen/docs/RELIABILITY.md`
-- Security and signing invariants: `/hyperopen/docs/SECURITY.md`
-- Frontend interaction/runtime constraints: `/hyperopen/docs/FRONTEND.md`
-- Portfolio optimizer boundary and change map: `/hyperopen/src/hyperopen/portfolio/optimizer/BOUNDARY.md`
-- Design beliefs and rationale: `/hyperopen/docs/DESIGN.md`
-- Quality and testing standards: `/hyperopen/docs/QUALITY_SCORE.md`
-- Reindex map for prior AGENTS sections: `/hyperopen/docs/design-docs/agents-section-index.md`
-
-## Architecture Decision Record Index
-Authoritative Architecture Decision Record files live in `/hyperopen/docs/architecture-decision-records/`.
+## Browser Storage
+- Default: unless it is obviously a tiny synchronous preference, persist to IndexedDB via `platform/indexed_db.cljs`.
+- localStorage only for tiny fixed-size preferences needed synchronously at startup; anything that grows per asset/row/timeframe or writes on hot paths goes to IndexedDB. sessionStorage only when session-only lifetime is explicit product behavior.
+- IndexedDB loads asynchronously: the surface renders a deterministic default until the stored value arrives.
+- No browser storage choice protects secrets from XSS.
+- Storage migrations: new backend read first, old backend as temporary fallback; track the fallback removal in an Issue or ExecPlan.

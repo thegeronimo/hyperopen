@@ -15,7 +15,11 @@
          (routes/parse-portfolio-route "/portfolio/optimize/scn_01HS6PQ")))
   (is (= {:kind :other
           :path "/portfolio/optimize/scn_01HS6PQ/details"}
-         (routes/parse-portfolio-route "/portfolio/optimize/scn_01HS6PQ/details"))))
+         (routes/parse-portfolio-route "/portfolio/optimize/scn_01HS6PQ/details")))
+  (is (= {:kind :other
+          :path "/portfolio/optimizer"}
+         (routes/parse-portfolio-route "/portfolio/optimizer")))
+  (is (false? (routes/portfolio-optimize-route? "/portfolio/optimizer"))))
 
 (deftest portfolio-optimize-route-helpers-test
   (is (true? (routes/portfolio-route? "/portfolio/optimize")))

@@ -5,29 +5,8 @@ description: "Invoke explicitly with `$bug-flow` for unclear bugs, regressions, 
 
 # Bug Flow
 
-Use this skill explicitly when the failure mode is not already fully understood and the work needs a diagnosis-first workflow.
-
-## Read First
-
-- `/hyperopen/AGENTS.md`
-- `/hyperopen/docs/MULTI_AGENT.md`
-- `/hyperopen/docs/PLANS.md`
-- `/hyperopen/docs/WORK_TRACKING.md`
-
-## Workflow
-
-1. Ensure the bug has contributor-visible context, such as a GitHub Issue/PR or a direct maintainer/user request captured in the active ExecPlan when the bug is broad or risky.
-2. Spawn `debugger` to isolate likely root cause from code, logs, and local evidence.
-3. If the bug is UI-facing, browser-dependent, or needs live reproduction evidence, also spawn `browser_debugger` in parallel. Wait for both before deciding on the fix path.
-4. Summarize the agreed failure mode, exact reproduction steps, and the smallest acceptable behavioral correction.
-5. Spawn `tdd_test_writer` for a deterministic regression test when the behavior can be exercised automatically. If the bug is not a good automated-test candidate, record that explicitly and carry the manual validation plan forward.
-6. Spawn `worker` for the smallest fix that satisfies the regression contract.
-7. Spawn `reviewer` after the fix. Re-run `browser_debugger` when browser evidence is needed for final validation.
-8. Run the required repository gates and return reproduction steps, root cause, changed files, tests added, validation results, and remaining risks.
-
-## Guardrails
-
-- Use exact agent `name` values.
-- Parent thread owns orchestration and synthesis.
-- Prefer regression tests over broad rewrites.
-- Keep the fix scoped to the proven failure mode unless the user broadens scope.
+1. `debugger`, plus `browser_debugger` in parallel when the bug is UI-facing or needs live reproduction; wait for both.
+2. Agree on the failure mode, exact reproduction steps and the smallest acceptable correction.
+3. `tdd_test_writer` writes a regression test, or record why the bug cannot be tested automatically and carry a manual validation plan.
+4. `worker` makes the smallest fix that satisfies the regression contract.
+5. `reviewer`, rerun `browser_debugger` if browser evidence is needed, then the repo gates. Report the root cause and reproduction steps.

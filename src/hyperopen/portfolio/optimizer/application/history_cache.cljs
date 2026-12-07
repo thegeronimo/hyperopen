@@ -7,7 +7,7 @@
 
   Pure record/hydration policy only — IndexedDB IO lives in
   infrastructure.persistence and the restore effect adapter, per
-  docs/BROWSER_STORAGE.md."
+  ARCHITECTURE.md (Browser Storage)."
   (:require [hyperopen.account.context :as account-context]
             [hyperopen.portfolio.optimizer.contracts :as contracts]))
 

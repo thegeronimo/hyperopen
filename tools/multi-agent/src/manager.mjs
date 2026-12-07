@@ -63,8 +63,6 @@ Create or refresh the active ExecPlan at ${execPlanPath}.
 Follow these documents:
 - /hyperopen/docs/MULTI_AGENT.md
 - /hyperopen/.agents/PLANS.md
-- /hyperopen/docs/PLANS.md
-- /hyperopen/docs/WORK_TRACKING.md
 
 Touch only:
 - ${execPlanPath}
@@ -173,8 +171,7 @@ Use this spec artifact:
 ${JSON.stringify(specArtifact, null, 2)}
 
 Follow:
-- /hyperopen/docs/agent-guides/browser-qa.md
-- /hyperopen/docs/runbooks/browser-live-inspection.md
+- /hyperopen/docs/BROWSER_TESTING.md
 
 If browser QA is not required, return a structured SKIPPED report with an explicit reason.
 
