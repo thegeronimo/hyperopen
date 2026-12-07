@@ -8,6 +8,9 @@ const realRepoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 const skillsDir = path.join(realRepoRoot, ".agents", "skills");
 
 async function listSkillDirs() {
+  if (!(await fileExists(skillsDir))) {
+    return [];
+  }
   const entries = await fs.readdir(skillsDir, { withFileTypes: true });
   return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
 }

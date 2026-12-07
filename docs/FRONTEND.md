@@ -8,7 +8,7 @@ source_of_truth: true
 
 # Frontend Interaction Policy
 
-Trading-specific rules live in [trading-ui-policy.md](/hyperopen/docs/agent-guides/trading-ui-policy.md); browser QA in [BROWSER_TESTING.md](/hyperopen/docs/BROWSER_TESTING.md).
+Trading-specific rules live in [trading-ui-policy.md](/hyperopen/docs/agent-guides/trading-ui-policy.md); browser QA in `docs/BROWSER_TESTING.md`.
 
 ## Interaction Runtime
 - Apply the user-visible transition (close the dropdown, project the selection) before subscribe or fetch effects, and issue each side effect once per interaction. The effect-order contract checks only actions listed in `src/hyperopen/runtime/effect_order_contract.cljs`, so add new interaction-critical heavy-I/O actions there.
