@@ -52,16 +52,13 @@ function implicitInvocationPolicies(text) {
 }
 
 test("every skill with agents/openai.yaml disables implicit invocation", async () => {
-  const withPolicy = [];
   for (const dir of await listSkillDirs()) {
     const yamlPath = path.join(skillsDir, dir, "agents", "openai.yaml");
     if (await fileExists(yamlPath)) {
-      withPolicy.push(dir);
       const policies = implicitInvocationPolicies(await fs.readFile(yamlPath, "utf8"));
       assert.deepEqual(policies, ["false"], `.agents/skills/${dir}/agents/openai.yaml policy.allow_implicit_invocation`);
     }
   }
-  assert.ok(withPolicy.length > 0, "expected at least one skill with agents/openai.yaml");
 });
 
 test("workflow skills ship an agents/openai.yaml", async () => {
