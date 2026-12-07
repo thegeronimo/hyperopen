@@ -16,7 +16,6 @@
            :governed-explicit ["AGENTS.md"]
            :governed-dirs ["docs/product-specs"]
            :index-rules [{:index "docs/product-specs/index.md" :dir "docs/product-specs"}]
-           :agents-required-links ["docs/product-specs/index.md"]
            :active-exec-plan-dir "docs/exec-plans/active"
            :work-tracking-policy-files []
            :today test-today}
@@ -277,6 +276,154 @@
                    "Beads may be used as optional local scratch. Local refs may include bd: hyperopen-123 when authoritative: false.\n")
       (is (empty? (docs/check-repo root
                                    (test-config {:work-tracking-policy-files ["docs/WORK_TRACKING.md"]})))))))
+
+(defn skill-meta
+  [name description]
+  (str "---\nname: \"" name "\"\ndescription: \"" description "\"\n---\n\n# Skill\n"))
+
+(defn codes-for
+  ([root] (codes-for root (test-config)))
+  ([root config] (set (map :code (docs/check-repo root config)))))
+
+(deftest default-required-files-is-only-agents
+  (is (= ["AGENTS.md"] docs/default-required-files)))
+
+(deftest default-config-on-repo-with-only-agents-has-no-blocking-errors
+  (with-temp-repo
+    (fn [root]
+      (write-file! root "AGENTS.md" (with-front-matter default-meta "# Agents\n"))
+      (is (empty? (docs/blocking-errors
+                   (docs/check-repo root (assoc (docs/default-config) :today test-today))))))))
+
+(deftest default-config-reports-missing-agents
+  (with-temp-repo
+    (fn [root]
+      (is (contains? (codes-for root (assoc (docs/default-config) :today test-today)) :missing-file)))))
+
+(deftest missing-governed-explicit-file-is-skipped
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (is (empty? (docs/check-repo root (test-config {:governed-explicit ["AGENTS.md" "docs/GONE.md"]})))))))
+
+(deftest missing-index-dir-is-not-required
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (is (empty? (docs/check-repo root (test-config {:index-rules [{:index "docs/references/index.md"
+                                                                     :dir "docs/references"}]})))))))
+
+(deftest index-for-dir-without-other-docs-is-not-required
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (write-file! root "docs/references/image.png" "x")
+      (is (empty? (docs/check-repo root (test-config {:index-rules [{:index "docs/references/index.md"
+                                                                     :dir "docs/references"}]})))))))
+
+(deftest missing-index-with-other-docs-is-reported
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (.delete (io/file root "docs/product-specs/index.md"))
+      (is (contains? (codes-for root (test-config {:required-files ["AGENTS.md"]})) :missing-index)))))
+
+(deftest agents-without-required-links-passes
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (write-file! root "AGENTS.md" (with-front-matter default-meta "# Agents\n"))
+      (is (empty? (docs/check-repo root (test-config)))))))
+
+(deftest broken-agents-link-is-reported-once
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (write-file! root "AGENTS.md" (with-front-matter default-meta "# Agents\n\n- [Gone](docs/gone.md)\n"))
+      (is (= 1 (count (filter #(= :broken-link (:code %)) (docs/check-repo root (test-config)))))))))
+
+(deftest agents-links-checked-without-front-matter
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (write-file! root "AGENTS.md" "# Agents\n\n- [Gone](docs/gone.md)\n")
+      (is (contains? (codes-for root (test-config {:governed-explicit []})) :broken-link)))))
+
+(deftest claude-without-front-matter-and-valid-links-passes
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (write-file! root "CLAUDE.md" "# CLAUDE.md\n\nSee @AGENTS.md for the contract.\n\n- [Specs](docs/product-specs/index.md)\n\nUse `@name` and `@missing.md` in code.\n\n```\n@also-missing.md\n```\n")
+      (is (empty? (docs/check-repo root (test-config)))))))
+
+(deftest claude-broken-link-is-reported
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (write-file! root "CLAUDE.md" "# CLAUDE.md\n\n- [Gone](docs/gone.md)\n")
+      (is (contains? (codes-for root) :broken-link)))))
+
+(deftest claude-broken-import-is-reported
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (write-file! root "CLAUDE.md" "# CLAUDE.md\n\nSee @docs/GONE.md.\n")
+      (is (contains? (codes-for root) :broken-import)))))
+
+(deftest machine-path-is-reported-in-extended-scope
+  (doseq [rel-path ["NOTES.md"
+                    "docs/NOTES.md"
+                    "docs/runbooks/run.md"
+                    "docs/agent-guides/sub/guide.md"
+                    ".agents/PLANS.md"
+                    ".codex/agents/worker.toml"
+                    "src/hyperopen/foo/BOUNDARY.md"]]
+    (with-temp-repo
+      (fn [root]
+        (baseline-files! root)
+        (write-file! root rel-path "cd /Users/example/work\n")
+        (is (contains? (codes-for root) :machine-specific-path) rel-path)))))
+
+(deftest machine-path-is-ignored-outside-scope
+  (doseq [rel-path ["docs/exec-plans/completed/plan.md"
+                    "docs/qa/report.md"
+                    "docs/runbooks/notes.txt"
+                    "docs/archive/NOTES.md"
+                    "src/hyperopen/foo/README.md"]]
+    (with-temp-repo
+      (fn [root]
+        (baseline-files! root)
+        (write-file! root rel-path "cd /Users/example/work\n")
+        (is (not (contains? (codes-for root) :machine-specific-path)) rel-path)))))
+
+(deftest valid-skill-front-matter-passes
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (write-file! root ".agents/skills/bug-flow/SKILL.md" (skill-meta "bug-flow" "Use for bugs."))
+      (write-file! root ".agents/skills/no-skill-file/notes.md" "# Notes\n")
+      (is (empty? (docs/check-repo root (test-config)))))))
+
+(deftest skill-name-mismatch-is-reported
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (write-file! root ".agents/skills/bug-flow/SKILL.md" (skill-meta "bugflow" "Use for bugs."))
+      (is (contains? (codes-for root) :skill-name-mismatch)))))
+
+(deftest skill-blank-description-is-reported
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (write-file! root ".agents/skills/bug-flow/SKILL.md" (skill-meta "bug-flow" "  "))
+      (is (contains? (codes-for root) :skill-missing-description)))))
+
+(deftest skill-missing-front-matter-is-reported
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (write-file! root ".agents/skills/bug-flow/SKILL.md" "# Bug flow\n")
+      (is (contains? (codes-for root) :skill-missing-front-matter)))))
 
 (defn -main
   [& _args]

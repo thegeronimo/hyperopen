@@ -51,8 +51,6 @@
 
 (defn- live-opts-now [] {:expires-after (+ (hyperopen.platform/now-ms) 30000) :allow-in-tab-coordination? true
                          :allow-unrecorded-attempt? true})
-(def ^:private live-opts (live-opts-now))
-
 (defn- payload-nonce [[_url opts]] (:nonce (support/fetch-body->map opts)))
 
 (deftest testnet-signatures-are-refused-before-signing-test
@@ -142,7 +140,7 @@
   (async done
     (-> (with-agent {:cursor 1 :fetch (fn [] (js/Promise.reject (js/Error. "network timeout")))}
           (fn [{:keys [store]}]
-            (-> (delivery/sign-and-post-with-delivery! store support/owner-address order-action live-opts)
+            (-> (delivery/sign-and-post-with-delivery! store support/owner-address order-action (live-opts-now))
                 (.then (fn [r]
                          (is (= :unknown (:delivery r)) "a timeout after send is NOT proof of non-placement")
                          (is (number? (:nonce r))))))))
@@ -151,7 +149,7 @@
                                                        #js {:ok false :status 502
                                                             :text (fn [] (js/Promise.resolve "<html>Bad gateway</html>"))}))}
                    (fn [{:keys [store]}]
-                     (-> (delivery/sign-and-post-with-delivery! store support/owner-address order-action live-opts)
+                     (-> (delivery/sign-and-post-with-delivery! store support/owner-address order-action (live-opts-now))
                          (.then (fn [r]
                                   (is (= :unknown (:delivery r))
                                       "an unreadable body is unknown, never a venue rejection"))))))))

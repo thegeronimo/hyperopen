@@ -11,6 +11,10 @@
  * Tailwind alpha support), `chart` are complete CSS color strings (read by
  * ClojureScript at runtime), `radius` are CSS lengths, `fonts` are optional
  * CSS font-family overrides. See docs/THEMING.md.
+ *
+ * The `answer-1`..`answer-8` chart tokens are the outcome-event answer lines,
+ * in plan order: neighbours differ in lightness as well as hue, and each keeps
+ * at least 3:1 contrast on the chart background.
  */
 
 const TAILWIND_DEFAULT_RADIUS = {
@@ -66,8 +70,6 @@ const CHART_TOKEN_KEYS = [
   "long",
   "short",
   "liquidation",
-  // All answers chart lines (outcome events), in plan order. Neighbours
-  // differ in lightness as well as hue; each keeps >= 3:1 on the chart bg.
   "answer-1",
   "answer-2",
   "answer-3",
@@ -79,8 +81,6 @@ const CHART_TOKEN_KEYS = [
 ];
 
 const themes = {
-  // Default HyperOpen look. Values are the exact hexes the app used before
-  // tokenization; changing one changes the default theme's rendering.
   dark: {
     label: "HyperLiquid",
     colors: {
@@ -151,10 +151,6 @@ const themes = {
     },
   },
 
-  // Institutional terminal look from the 2026-06 design handoff: near-black
-  // base, hairline borders, cyan-teal accent, green/red signal pair, square
-  // corners, JetBrains Mono data type. See
-  // docs/exec-plans/active/2026-06-10-institutional-theme-buildout.md.
   institutional: {
     label: "Institutional",
     colors: {
@@ -177,9 +173,6 @@ const themes = {
       "border-accent-muted": "#17453f",
       buy: "#4ade80",
       sell: "#f87171",
-      // The design has no brightened-sell distinction; collapsing sell-hi onto
-      // sell keeps token-driven ask-side surfaces (orderbook prices/bars) on
-      // the design's single red.
       "sell-hi": "#f87171",
       "sell-tint": "#fecaca",
       "sell-soft": "#2e151b",
@@ -243,10 +236,6 @@ const themes = {
     },
   },
 
-  // Meme-terminal look matching the HyperDegen reference prototype: the
-  // prototype reuses the default green/red signal hexes on a near-black
-  // blue-teal base, adds gold/blue accents, mono-first type, and tight
-  // 4-8px chrome. Parody copy/widgets are an experience layer, not tokens.
   hyperdegen: {
     label: "HyperDegen",
     colors: {
