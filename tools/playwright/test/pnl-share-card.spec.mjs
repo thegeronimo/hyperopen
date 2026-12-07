@@ -158,6 +158,41 @@ async function stubCoinIcons(page) {
   );
 }
 
+const CLOSED_ROUND_TRIP_FILLS = [
+  { coin: "SOL", tid: 903, dir: "Close Long", time: 1787397900000, side: "A", sz: "20", startPosition: "20",
+    px: "170.10", closedPnl: "560.4", fee: "1.2", hash: "0x" + "c".repeat(64) },
+  { coin: "SOL", tid: 902, dir: "Close Long", time: 1787390000000, side: "A", sz: "20", startPosition: "40",
+    px: "167.70", closedPnl: "512.4", fee: "1.2", hash: "0x" + "b".repeat(64) },
+  { coin: "SOL", tid: 901, dir: "Open Long", time: 1787300000000, side: "B", sz: "40", startPosition: "0",
+    px: "142.08", closedPnl: "0", fee: "2.1", hash: "0x" + "a".repeat(64) }
+];
+
+const SHARE_OWNER_ADDRESS = "0x00000000000000000000000000000000000c1053";
+
+async function seedTradeHistoryFills(page, fills) {
+  await page.evaluate(
+    ({ owner }) => {
+      const c = globalThis.cljs.core;
+      const store = globalThis.hyperopen.system.store;
+      const kwPath = (...segments) =>
+        c.PersistentVector.fromArray(segments.map((segment) => c.keyword(segment)), true);
+      let next = c.deref(store);
+      next = c.assoc_in(next, kwPath("wallet", "connected?"), true);
+      next = c.assoc_in(next, kwPath("wallet", "address"), owner);
+      c.reset_BANG_(store, next);
+    },
+    { owner: SHARE_OWNER_ADDRESS }
+  );
+  await waitForIdle(page);
+  await page.evaluate((rows) => {
+    const c = globalThis.cljs.core;
+    const store = globalThis.hyperopen.system.store;
+    const path = c.PersistentVector.fromArray([c.keyword("orders"), c.keyword("fills")], true);
+    const opts = c.PersistentArrayMap.fromArray([c.keyword("keywordize-keys"), true], true);
+    c.reset_BANG_(store, c.assoc_in(c.deref(store), path, c.js__GT_clj(rows, opts)));
+  }, fills);
+}
+
 test.describe("pnl share card", () => {
   test.beforeEach(async ({ page }) => {
     await visitRoute(page, "/trade");
@@ -462,6 +497,38 @@ test.describe("pnl share card", () => {
   test("escape closes the modal @regression", async ({ page }) => {
     await openShareCard(page, WINNING_POSITION);
     await page.locator("[data-role='pnl-share-modal']").press("Escape");
+    await expect(page.locator("[data-role='pnl-share-modal']")).toHaveCount(0);
+  });
+
+  test("a closed round trip opens from its Trade History row as a realized card @regression", async ({
+    page
+  }) => {
+    await dispatch(page, [":actions/select-account-info-tab", ":trade-history"]);
+    await seedTradeHistoryFills(page, CLOSED_ROUND_TRIP_FILLS);
+
+    const triggers = page.locator(
+      "[data-role='account-tab-rows-viewport'] [data-role='pnl-share-trigger']"
+    );
+    await expect(triggers).toHaveCount(2);
+    await triggers.first().click();
+
+    await expect(page.locator("[data-role='pnl-share-modal']")).toBeVisible();
+    await expect(page.locator("[data-role='pnl-share-card-svg']")).toHaveAttribute(
+      "data-template",
+      "solar-eclipse"
+    );
+    const texts = await cardText(page);
+    expect(texts).toContain("+18.9%");
+    expect(texts).toContain("EXIT");
+    expect(texts).toContain("$168.90");
+    expect(texts).toContain("REALIZED PROFIT");
+    expect(texts).toContain("HELD 1d 03h");
+    expect(texts.some((t) => t.includes("UNREALIZED"))).toBe(false);
+    await expect(
+      page.locator("[data-role='pnl-share-field-toggle'][data-field='show-funding?']")
+    ).toHaveCount(0);
+
+    await page.keyboard.press("Escape");
     await expect(page.locator("[data-role='pnl-share-modal']")).toHaveCount(0);
   });
 });

@@ -139,9 +139,8 @@
     nil))
 
 (defn- leverage-label
-  [row-vm]
-  (let [word (side-word (:side row-vm))
-        leverage (leverage-value row-vm)]
+  [side leverage]
+  (let [word (side-word side)]
     (cond
       (and word (number? leverage)) (str word " " (fmt/format-number leverage 0) "X")
       word word
@@ -149,9 +148,8 @@
 
 (defn- position-label
   "Side and leverage with a true multiplication sign, as the Solar cards set it."
-  [row-vm]
-  (let [word (side-word (:side row-vm))
-        leverage (leverage-value row-vm)]
+  [side leverage]
+  (let [word (side-word side)]
     (cond
       (and word (number? leverage)) (str word " " (fmt/format-number leverage 0) "×")
       word word
@@ -182,11 +180,10 @@
     default-template))
 
 (defn- summary-line
-  "A factual one-liner for the templates that carry one.
-
-   The card reports an OPEN position, so it says so: the figures are marked
-   against the live mark price and are not a settled result."
-  [coin-label leverage-label]
+  "A factual one-liner for the templates that carry one. An open position's
+   figures are marked against the live mark price and are not a settled result,
+   so the line says which kind of card this is."
+  [coin-label leverage-label realized?]
   (let [lead (cond
                (and coin-label leverage-label)
                (str (str/capitalize (str/lower-case leverage-label)) " " coin-label)
@@ -194,7 +191,9 @@
                coin-label coin-label
                :else nil)]
     (when lead
-      (str lead " · open position, marked live"))))
+      (str lead (if realized?
+                  " · closed position, realized"
+                  " · open position, marked live")))))
 
 (defn default-caption
   "The caption the modal pre-fills, in the same spirit as the design's mock.
@@ -207,71 +206,125 @@
     (when (seq parts)
       (str (str/join " " parts) " — traded on hyperopen."))))
 
-(defn position-card-data
-  "Builds the render map for one position.
-
-   `row-vm` is the map produced by
-   hyperopen.views.account-info.positions-vm/position-row-vm. `ctx` carries the
-   things the row cannot know: who owns the account, whether a referral code has
-   arrived, where the app is served from, the current time, the loaded fills,
-   the chosen template and the field toggles."
-  [row-vm {:keys [owner-address referral-code site-origin now-ms fills template options
-                  icon-data-uri]}]
+(defn- card-map
+  "The render map both kinds of card share. `facts` is what differs between an
+   open position and a closed round trip, already reduced to plain values."
+  [{:keys [side leverage coin-label dex-label pnl-num pnl-percent entry-price
+           close-price size-text held-ms funding-text stamp-ms realized?]}
+   {:keys [owner-address referral-code site-origin template options icon-data-uri]}]
   (let [template* (normalize-template template)
         options* (pnl-share-actions/effective-options template* options)
-        pnl-num (:pnl-num row-vm)
-        pnl-percent (:pnl-percent row-vm)
         winning? (if (number? pnl-num)
                    (not (neg? pnl-num))
                    (not (and (number? pnl-percent) (neg? pnl-percent))))
-        coin-label (shared/non-blank-text (:coin-label row-vm))
-        raw-coin (get-in row-vm [:position :coin])
-        opened-ms (opened-at-ms raw-coin fills)
-        held-ms (when (and (number? opened-ms) (number? now-ms))
-                  (- now-ms opened-ms))
+        coin-label (shared/non-blank-text coin-label)
         code (shared/non-blank-text referral-code)
         origin (site-origin-url site-origin)
         host (site-host site-origin)
         roe-text (format-roe pnl-percent)
-        lev-label (leverage-label row-vm)]
+        lev-label (leverage-label side leverage)
+        pnl-word (if realized? "REALIZED" "UNREALIZED")]
     {:template template*
+     :realized? (boolean realized?)
      :winning? winning?
      :outcome (outcome pnl-percent winning?)
-     :position-label (position-label row-vm)
-     :side (:side row-vm)
+     :position-label (position-label side leverage)
+     :side side
      :coin-label (or coin-label "--")
-     :dex-label (shared/non-blank-text (:dex-label row-vm))
+     :dex-label (shared/non-blank-text dex-label)
      :monogram (or (monogram coin-label) "?")
      :monogram-key (or coin-label "")
      :icon-data-uri (shared/non-blank-text icon-data-uri)
      :leverage-label lev-label
      :roe-text roe-text
-     :roe-label (if winning? "UNREALIZED P&L" "UNREALIZED LOSS")
-     :roe-label-compact "UNREALIZED"
-     :summary-line (summary-line coin-label lev-label)
+     :roe-label (str pnl-word (if winning? " P&L" " LOSS"))
+     :roe-label-compact pnl-word
+     :summary-line (summary-line coin-label lev-label realized?)
      :pnl-text (when (:show-pnl? options*)
                  (format-pnl pnl-num))
+     :close-price-label (if realized? "EXIT" "MARK")
+     :close-price-caption (if realized? "Exit Price" "Mark Price")
      :entry-price-text (when (:show-prices? options*)
-                         (shared/format-trade-price (:entry-price row-vm)))
+                         (shared/format-trade-price entry-price))
      :mark-price-text (when (:show-prices? options*)
-                        (:mark-price-display row-vm))
+                        close-price)
      :size-text (when (:show-size? options*)
-                  (shared/non-blank-text (:size-display row-vm)))
+                  (shared/non-blank-text size-text))
      :held-text (format-held held-ms)
      :funding-text (when (:show-funding? options*)
-                     (shared/non-blank-text (:funding-display-text row-vm)))
+                     (shared/non-blank-text funding-text))
      :handle-text (when (:show-handle? options*)
                     (short-address owner-address))
-     :timestamp-text (format-utc-timestamp now-ms)
+     :timestamp-text (format-utc-timestamp stamp-ms)
      :site-label host
      :join-link (if code (str origin "/join/" code) origin)
      :join-label (if code (str host "/join/" code) host)
      :has-referral-code? (some? code)
      :loss-pill (when-not winning? "CERTIFIED L")
-     :file-name (naming/card-file-name coin-label (:side row-vm) now-ms)
+     :file-name (naming/card-file-name coin-label side stamp-ms)
      :alt-text (str/join " "
                          (remove nil?
                                  ["Share card:"
                                   (or coin-label "position")
                                   lev-label
                                   roe-text]))}))
+
+(defn position-card-data
+  "Builds the render map for one open position.
+
+   `row-vm` is the map produced by
+   hyperopen.views.account-info.positions-vm/position-row-vm. `ctx` carries the
+   things the row cannot know: who owns the account, whether a referral code has
+   arrived, where the app is served from, the current time, the loaded fills,
+   the chosen template and the field toggles."
+  [row-vm {:keys [now-ms fills] :as ctx}]
+  (let [opened-ms (opened-at-ms (get-in row-vm [:position :coin]) fills)]
+    (card-map {:side (:side row-vm)
+               :leverage (leverage-value row-vm)
+               :coin-label (:coin-label row-vm)
+               :dex-label (:dex-label row-vm)
+               :pnl-num (:pnl-num row-vm)
+               :pnl-percent (:pnl-percent row-vm)
+               :entry-price (:entry-price row-vm)
+               :close-price (:mark-price-display row-vm)
+               :size-text (:size-display row-vm)
+               :held-ms (when (and (number? opened-ms) (number? now-ms))
+                          (- now-ms opened-ms))
+               :funding-text (:funding-display-text row-vm)
+               :stamp-ms now-ms
+               :realized? false}
+              ctx)))
+
+(defn- size-display
+  [size coin-label]
+  (when-let [size-text (and (number? size)
+                            (fmt/format-intl-number size {:minimumFractionDigits 0
+                                                          :maximumFractionDigits 6}))]
+    (str size-text (when coin-label (str " " coin-label)))))
+
+(defn closed-trade-card-data
+  "Builds the render map for one finished round trip, as rebuilt by
+   hyperopen.pnl-share.round-trips and labelled by the Trade History trigger.
+
+   The return is realized P&L over entry notional: fills record no leverage, so
+   the card prints none rather than borrowing today's setting. Held runs from
+   the opening fill to the closing one, and the card is stamped with the close."
+  [{:keys [side coin-label dex-label realized-pnl return-percent entry-px exit-px
+           size opened-ms closed-ms]}
+   ctx]
+  (card-map {:side side
+             :leverage nil
+             :coin-label coin-label
+             :dex-label dex-label
+             :pnl-num realized-pnl
+             :pnl-percent return-percent
+             :entry-price entry-px
+             :close-price (when (number? exit-px)
+                            (shared/format-trade-price exit-px))
+             :size-text (size-display size (shared/non-blank-text coin-label))
+             :held-ms (when (and (number? opened-ms) (number? closed-ms))
+                        (- closed-ms opened-ms))
+             :funding-text nil
+             :stamp-ms closed-ms
+             :realized? true}
+            ctx))

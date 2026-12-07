@@ -283,6 +283,7 @@
             [hyperopen.platform.indexed-db-versioning-test]
             [hyperopen.platform.webauthn-test]
             [hyperopen.pnl-share.actions-test]
+            [hyperopen.pnl-share.round-trips-test]
             [hyperopen.portfolio.account-activity-actions-test]
             [hyperopen.portfolio.actions-test]
             [hyperopen.portfolio.application.metrics-bridge-test]
@@ -800,6 +801,7 @@
             [hyperopen.views.leaderboard.vm-test]
             [hyperopen.views.notifications-view-trade-confirmation-test]
             [hyperopen.views.pnl-share.card-data-test]
+            [hyperopen.views.pnl-share.closed-trade-test]
             [hyperopen.views.pnl-share.modal-test]
             [hyperopen.views.pnl-share.solar-templates-test]
             [hyperopen.views.pnl-share.templates-test]
@@ -1458,6 +1460,7 @@
              'hyperopen.platform.indexed-db-versioning-test
              'hyperopen.platform.webauthn-test
              'hyperopen.pnl-share.actions-test
+             'hyperopen.pnl-share.round-trips-test
              'hyperopen.portfolio.account-activity-actions-test
              'hyperopen.portfolio.actions-test
              'hyperopen.portfolio.application.metrics-bridge-test
@@ -1975,6 +1978,7 @@
              'hyperopen.views.leaderboard.vm-test
              'hyperopen.views.notifications-view-trade-confirmation-test
              'hyperopen.views.pnl-share.card-data-test
+             'hyperopen.views.pnl-share.closed-trade-test
              'hyperopen.views.pnl-share.modal-test
              'hyperopen.views.pnl-share.solar-templates-test
              'hyperopen.views.pnl-share.templates-test
