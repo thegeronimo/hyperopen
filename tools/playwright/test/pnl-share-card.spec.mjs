@@ -169,7 +169,7 @@ const CLOSED_ROUND_TRIP_FILLS = [
 
 const SHARE_OWNER_ADDRESS = "0x00000000000000000000000000000000000c1053";
 
-async function seedTradeHistoryFills(page, fills) {
+async function connectShareOwner(page) {
   await page.evaluate(
     ({ owner }) => {
       const c = globalThis.cljs.core;
@@ -184,6 +184,10 @@ async function seedTradeHistoryFills(page, fills) {
     { owner: SHARE_OWNER_ADDRESS }
   );
   await waitForIdle(page);
+}
+
+async function seedTradeHistoryFills(page, fills) {
+  await connectShareOwner(page);
   await page.evaluate((rows) => {
     const c = globalThis.cljs.core;
     const store = globalThis.hyperopen.system.store;
@@ -191,6 +195,55 @@ async function seedTradeHistoryFills(page, fills) {
     const opts = c.PersistentArrayMap.fromArray([c.keyword("keywordize-keys"), true], true);
     c.reset_BANG_(store, c.assoc_in(c.deref(store), path, c.js__GT_clj(rows, opts)));
   }, fills);
+}
+
+function ownClearinghouseState(position) {
+  const summary = {
+    accountValue: "50000",
+    totalNtlPos: position.position.positionValue,
+    totalRawUsd: "50000",
+    totalMarginUsed: position.position.marginUsed
+  };
+  return {
+    marginSummary: summary,
+    crossMarginSummary: summary,
+    crossMaintenanceMarginUsed: "0",
+    withdrawable: "40000",
+    assetPositions: [position]
+  };
+}
+
+async function routeOwnClearinghouse(page, position) {
+  await page.route("**/info", async (route) => {
+    const payload = JSON.parse(route.request().postData() || "{}");
+    const own = String(payload?.user || "").toLowerCase() === SHARE_OWNER_ADDRESS;
+    if (!own || payload?.type !== "clearinghouseState") {
+      await route.continue();
+      return;
+    }
+    const body = payload.dex
+      ? { assetPositions: [], marginSummary: {}, crossMarginSummary: {} }
+      : ownClearinghouseState(position);
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  });
+}
+
+async function seedOwnPosition(page, position) {
+  await page.routeWebSocket("wss://api.hyperliquid.xyz/**", () => {});
+  await routeOwnClearinghouse(page, position);
+  await visitRoute(page, "/trade");
+  await waitForIdle(page);
+  await dispatch(page, [":actions/select-account-info-tab", ":positions"]);
+  await connectShareOwner(page);
+  await page.evaluate((clearinghouseState) => {
+    const c = globalThis.cljs.core;
+    const store = globalThis.hyperopen.system.store;
+    const path = c.PersistentVector.fromArray([c.keyword("webdata2")], true);
+    const opts = c.PersistentArrayMap.fromArray([c.keyword("keywordize-keys"), true], true);
+    const webdata2 = c.js__GT_clj({ clearinghouseState }, opts);
+    c.reset_BANG_(store, c.assoc_in(c.deref(store), path, webdata2));
+  }, ownClearinghouseState(position));
+  await waitForIdle(page);
 }
 
 test.describe("pnl share card", () => {
@@ -530,5 +583,48 @@ test.describe("pnl share card", () => {
 
     await page.keyboard.press("Escape");
     await expect(page.locator("[data-role='pnl-share-modal']")).toHaveCount(0);
+  });
+
+  test("escape hands focus back to the Positions trigger that opened the card @regression", async ({
+    page
+  }) => {
+    await seedOwnPosition(page, WINNING_POSITION);
+
+    const trigger = page.locator(
+      "[data-role='account-tab-rows-viewport'] [data-role='pnl-share-trigger']"
+    );
+    await expect(trigger).toHaveCount(1);
+    await trigger.click();
+    await expect(page.locator("[data-role='pnl-share-modal']")).toBeVisible();
+
+    await page.keyboard.press("Escape");
+    await expect(page.locator("[data-role='pnl-share-modal']")).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  });
+
+  test("escape and Close hand focus back to the Trade History trigger that opened the card @regression", async ({
+    page
+  }) => {
+    await dispatch(page, [":actions/select-account-info-tab", ":trade-history"]);
+    await seedTradeHistoryFills(page, CLOSED_ROUND_TRIP_FILLS);
+
+    const triggers = page.locator(
+      "[data-role='account-tab-rows-viewport'] [data-role='pnl-share-trigger']"
+    );
+    await expect(triggers).toHaveCount(2);
+
+    const second = triggers.nth(1);
+    await second.click();
+    await expect(page.locator("[data-role='pnl-share-modal']")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("[data-role='pnl-share-modal']")).toHaveCount(0);
+    await expect(second, "focus returns to the row that was clicked, not the first").toBeFocused();
+
+    const first = triggers.first();
+    await first.click();
+    await expect(page.locator("[data-role='pnl-share-modal']")).toBeVisible();
+    await page.locator("[data-role='pnl-share-close']").click();
+    await expect(page.locator("[data-role='pnl-share-modal']")).toHaveCount(0);
+    await expect(first).toBeFocused();
   });
 });
