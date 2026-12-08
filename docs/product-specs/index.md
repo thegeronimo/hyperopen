@@ -24,4 +24,5 @@ source_of_truth: true
 - [Technical Implementation Guide](/hyperopen/docs/product-specs/technical-implementation-guide.md)
 - [Trading Chart Component PRD](/hyperopen/docs/product-specs/trading-chart-component-prd.md)
 - [Vol Range Implementation Specification (HO-SPEC-014)](/hyperopen/docs/product-specs/vol-range-implementation-spec.md)
+- [Strategies Sleeve and Weekend Relative-Reversal Spec (HO-SPEC-015)](/hyperopen/docs/product-specs/strategies-weekend-reversal-spec.md)
 - [WebSocket Subscriptions Product Review](/hyperopen/docs/product-specs/websocket-subscriptions-product-review.md)
