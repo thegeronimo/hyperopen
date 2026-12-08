@@ -611,6 +611,14 @@
             [hyperopen.state.trading.submit-policy-formal-conformance-test]
             [hyperopen.state.trading.twap-venue-model-test]
             [hyperopen.state.trading.validation-and-scale-test]
+            [hyperopen.strategies.contracts-test]
+            [hyperopen.strategies.domain.evaluation-test]
+            [hyperopen.strategies.domain.expressions-test]
+            [hyperopen.strategies.domain.orders-test]
+            [hyperopen.strategies.domain.risk-test]
+            [hyperopen.strategies.domain.schedule-test]
+            [hyperopen.strategies.domain.sizing-test]
+            [hyperopen.strategies.domain.validate-test]
             [hyperopen.subaccounts.actions-test]
             [hyperopen.subaccounts.effects-spectate-test]
             [hyperopen.subaccounts.effects-test]
@@ -1786,6 +1794,14 @@
              'hyperopen.state.trading.submit-policy-formal-conformance-test
              'hyperopen.state.trading.twap-venue-model-test
              'hyperopen.state.trading.validation-and-scale-test
+             'hyperopen.strategies.contracts-test
+             'hyperopen.strategies.domain.evaluation-test
+             'hyperopen.strategies.domain.expressions-test
+             'hyperopen.strategies.domain.orders-test
+             'hyperopen.strategies.domain.risk-test
+             'hyperopen.strategies.domain.schedule-test
+             'hyperopen.strategies.domain.sizing-test
+             'hyperopen.strategies.domain.validate-test
              'hyperopen.subaccounts.actions-test
              'hyperopen.subaccounts.effects-spectate-test
              'hyperopen.subaccounts.effects-test
