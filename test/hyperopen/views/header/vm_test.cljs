@@ -17,7 +17,7 @@
         leaderboard-vm (vm/header-vm {:router {:path "/leaderboard"}})
         api-vm (vm/header-vm {:router {:path "/API"}})
         subaccounts-vm (vm/header-vm {:router {:path "/subAccounts"}})]
-    (is (= [:trade :portfolio :optimize :funding :vaults :earn :staking :referrals :leaderboard]
+    (is (= [:trade :portfolio :optimize :strategies :funding :vaults :earn :staking :referrals :leaderboard]
            (mapv :id (:desktop-nav-items funding-vm))))
     (is (true? (some->> (:desktop-nav-items funding-vm)
                         (some #(when (= :funding (:id %)) (:active? %))))))
@@ -144,17 +144,17 @@
 (deftest header-vm-degen-voice-relabels-nav-test
   (let [degen (vm/header-vm {:ui {:theme "hyperdegen"}})
         plain (vm/header-vm {})]
-    (is (= ["Trade (Gamble)" "Portfolio (Hope)" "Optimize (Cope)" "Funding (Brrr)"
+    (is (= ["Trade (Gamble)" "Portfolio (Hope)" "Optimize (Cope)" "Strategies (Autopilot)" "Funding (Brrr)"
             "Vaults (LOL)" "Earn (Yield Farm)" "Staking (Zzz)" "Referrals (Spam)" "Leaderboard (Flex)"]
            (mapv :label (:desktop-nav-items degen))))
-    (is (= ["Trade" "Portfolio" "Optimize" "Funding" "Vaults" "Earn" "Staking" "Referrals"
+    (is (= ["Trade" "Portfolio" "Optimize" "Strategies" "Funding" "Vaults" "Earn" "Staking" "Referrals"
             "Leaderboard"]
            (mapv :label (:desktop-nav-items plain))))
     (is (= ["API (Nerds)" "Sub-Accounts (Alts)"]
            (mapv :label (get-in degen [:more-nav :items]))))
     (is (= ["Trade (Gamble)" "Portfolio (Hope)" "Funding (Brrr)" "Vaults (LOL)"]
            (mapv :label (get-in degen [:mobile-nav :primary-items]))))
-    (is (= ["Optimize (Cope)" "Earn (Yield Farm)" "Staking (Zzz)" "Referrals (Spam)" "Leaderboard (Flex)"]
+    (is (= ["Optimize (Cope)" "Strategies (Autopilot)" "Earn (Yield Farm)" "Staking (Zzz)" "Referrals (Spam)" "Leaderboard (Flex)"]
            (mapv :label (get-in degen [:mobile-nav :secondary-items]))))
     (is (= ["Trade" "Portfolio" "Funding" "Vaults"]
            (mapv :label (get-in plain [:mobile-nav :primary-items]))))))

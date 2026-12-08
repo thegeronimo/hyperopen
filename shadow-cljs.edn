@@ -62,6 +62,8 @@
                                              :depends-on #{:main}}
                   :staking_route {:entries [hyperopen.views.staking-view]
                                   :depends-on #{:main}}
+                  :strategies_route {:entries [hyperopen.views.strategies-view]
+                                     :depends-on #{:main}}
                   :earn_route {:entries [hyperopen.views.earn-view]
                                :depends-on #{:main}}
                   :referrals_route {:entries [hyperopen.views.referrals-view]

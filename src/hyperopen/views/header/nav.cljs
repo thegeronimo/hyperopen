@@ -5,6 +5,7 @@
             [hyperopen.portfolio.routes :as portfolio-routes]
             [hyperopen.referrals.actions :as referrals-actions]
             [hyperopen.router :as router]
+            [hyperopen.strategies.actions :as strategies-actions]
             [hyperopen.subaccounts.actions :as subaccounts-actions]))
 
 (def ^:private funding-route
@@ -35,6 +36,11 @@
     :route (portfolio-routes/portfolio-optimize-path)
     :placements #{:desktop :mobile-secondary}
     :active-fn portfolio-routes/portfolio-optimize-route?}
+   {:id :strategies
+    :label "Strategies"
+    :route strategies-actions/canonical-route
+    :placements #{:desktop :mobile-secondary}
+    :active-fn strategies-actions/strategies-route?}
    {:id :funding
     :label "Funding"
     :route funding-route

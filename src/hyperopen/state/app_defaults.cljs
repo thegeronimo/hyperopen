@@ -1,5 +1,6 @@
 (ns hyperopen.state.app-defaults
-  (:require [hyperopen.borrow-lend.defaults :as borrow-lend-defaults]
+  (:require [hyperopen.strategies.defaults :as strategies-defaults]
+            [hyperopen.borrow-lend.defaults :as borrow-lend-defaults]
             [hyperopen.account.history.position-margin :as position-margin]
             [hyperopen.account.history.position-reduce :as position-reduce]
             [hyperopen.account.history.position-tpsl :as position-tpsl]
@@ -504,6 +505,7 @@
    :funding-comparison (default-funding-comparison-state)
    :staking-ui (default-staking-ui-state)
    :staking (default-staking-state)
+   :strategies (strategies-defaults/state)
    :borrow-lend-ui (borrow-lend-defaults/ui-state)
    :borrow-lend (borrow-lend-defaults/state)
    :api-wallets-ui (default-api-wallets-ui-state)

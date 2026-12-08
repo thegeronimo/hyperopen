@@ -13,6 +13,7 @@
             [hyperopen.funding-modules.runtime :as funding-runtime]
             [hyperopen.hyperevm.infrastructure.balance-poller :as hyperevm-balance-poller]
             [hyperopen.margin-rec.watcher :as margin-rec-watcher]
+            [hyperopen.strategies.infrastructure.watcher :as strategies-watcher]
             [hyperopen.vol-range-modules.runtime :as vol-range-runtime]
             [hyperopen.order.effects :as order-effects]
             [hyperopen.portfolio.optimizer.contracts :as optimizer-contracts]
@@ -94,7 +95,10 @@
      :margin-rec-watcher-deps
      {:store store
       :dispatch! nxr/dispatch}
-     :install-vol-range-freshness-watcher! vol-range-runtime/install-vol-range-runtime!
+     :install-vol-range-freshness-watcher! (fn [deps]
+                                             (vol-range-runtime/install-vol-range-runtime! deps)
+                                             (when (exists? js/document)
+                                               (strategies-watcher/install-strategies-watcher! deps)))
      :vol-range-freshness-watcher-deps
      {:store store
       :dispatch! nxr/dispatch}

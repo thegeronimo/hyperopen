@@ -8,6 +8,8 @@
             [hyperopen.views.portfolio.account-activity :as account-activity-view]
             [hyperopen.views.portfolio.montecarlo.panel :as montecarlo-panel]
             [hyperopen.views.portfolio.performance-metrics-view :as performance-metrics-view]
+            [hyperopen.views.portfolio.strategies-tab :as strategies-tab]
+            [hyperopen.strategies.application.evaluation-model :as strategies-evaluation-model]
             [hyperopen.views.portfolio.vaults-tab :as vaults-tab]
             [hyperopen.views.portfolio.vm.montecarlo :as montecarlo-vm]
             [hyperopen.views.portfolio.vm.vaults-tab :as vaults-tab-vm]
@@ -27,7 +29,9 @@
     :vaults [[:actions/set-portfolio-account-info-tab :vaults]
              [:actions/load-portfolio-vault-attribution]]
     :monte-carlo [[:actions/set-portfolio-account-info-tab :monte-carlo]]
-    :vol-range [[:actions/set-portfolio-account-info-tab :vol-range]]}
+    :vol-range [[:actions/set-portfolio-account-info-tab :vol-range]]
+    :strategies [[:actions/set-portfolio-account-info-tab :strategies]
+                 [:actions/strategies-ensure-loaded]]}
    (map (fn [tab]
           [tab
            [[:actions/set-portfolio-account-info-tab tab]
@@ -39,6 +43,7 @@
    :vaults
    :monte-carlo
    :vol-range
+   :strategies
    :balances
    :positions
    :open-orders
@@ -99,7 +104,15 @@
                                 :panel-style portfolio-account-panel-style
                                 :render (fn [_]
                                           (vol-range-report/vol-range-report
-                                           (vol-range-report-model/report-view-model state (platform/now-ms))))})))]
+                                           (vol-range-report-model/report-view-model state (platform/now-ms))))}))
+                       (cond-> (not trader-portfolio-route?)
+                         (conj {:id :strategies
+                                :label "Strategies"
+                                :panel-classes ["min-h-0"]
+                                :panel-style portfolio-account-panel-style
+                                :render (fn [_]
+                                          (strategies-tab/strategies-tab
+                                           (strategies-evaluation-model/tab-model state)))})))]
     {:extra-tabs extra-tabs
      :default-panel-classes ["min-h-0"]
      :default-panel-style portfolio-account-panel-style

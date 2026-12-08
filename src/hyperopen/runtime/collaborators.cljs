@@ -15,10 +15,12 @@
             [hyperopen.runtime.collaborators.order :as order-collaborators]
             [hyperopen.runtime.collaborators.spectate-mode :as spectate-mode-collaborators]
             [hyperopen.runtime.collaborators.staking :as staking-collaborators]
+            [hyperopen.runtime.collaborators.strategies :as strategies-collaborators]
             [hyperopen.runtime.collaborators.wallet :as wallet-collaborators]
             [hyperopen.runtime.effect-adapters.borrow-lend :as borrow-lend-effect-adapters]
             [hyperopen.runtime.effect-adapters.hyperevm :as hyperevm-effect-adapters]
             [hyperopen.runtime.effect-adapters.outcome-merge :as outcome-merge-effect-adapters]
+            [hyperopen.runtime.effect-adapters.strategies :as strategies-effect-adapters]
             [hyperopen.staking.effects :as staking-effects]
             [hyperopen.vol-range-modules.runtime :as vol-range-runtime]))
 
@@ -63,7 +65,8 @@
            :fetch-hyperevm-core-account-status hyperevm-effect-adapters/fetch-hyperevm-core-account-status-effect
            :fetch-hyperevm-in-flight-receipt hyperevm-effect-adapters/fetch-hyperevm-in-flight-receipt-effect
            :wallet-watch-asset hyperevm-effect-adapters/wallet-watch-asset-effect
-           :load-funding-module-then-dispatch funding-runtime/load-funding-module-then-dispatch})}
+           :load-funding-module-then-dispatch funding-runtime/load-funding-module-then-dispatch})
+    :strategies {:strategies-io strategies-effect-adapters/strategies-io}}
    effect-overrides))
 
 (defn runtime-action-deps
@@ -83,6 +86,7 @@
      :orders (order-collaborators/action-deps)
      :margin-rec (margin-rec-collaborators/action-deps)
      :hyperevm (hyperevm-collaborators/action-deps)
-     :funding (funding-runtime/lazy-action-deps)}
+     :funding (funding-runtime/lazy-action-deps)
+     :strategies (strategies-collaborators/action-deps)}
     (vol-range-runtime/lazy-action-deps))
    action-overrides))

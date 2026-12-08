@@ -11,6 +11,7 @@
             [hyperopen.schema.runtime-registration.referrals :as referrals]
             [hyperopen.schema.runtime-registration.spectate-mode :as spectate-mode]
             [hyperopen.schema.runtime-registration.staking :as staking]
+            [hyperopen.schema.runtime-registration.strategies :as strategies]
             [hyperopen.schema.runtime-registration.subaccounts :as subaccounts]
             [hyperopen.schema.runtime-registration.trade :as trade]
             [hyperopen.schema.runtime-registration.vaults :as vaults]
@@ -41,7 +42,8 @@
    margin-rec/effect-binding-rows
    pnl-share/effect-binding-rows
    hyperevm/effect-binding-rows
-   vol-range-report/effect-binding-rows))
+   vol-range-report/effect-binding-rows
+   strategies/effect-binding-rows))
 
 (def ^:private action-binding-rows-data
   (concat-row-groups
@@ -62,7 +64,8 @@
    margin-rec/action-binding-rows
    pnl-share/action-binding-rows
    hyperevm/action-binding-rows
-   vol-range-report/action-binding-rows))
+   vol-range-report/action-binding-rows
+   strategies/action-binding-rows))
 
 (def ^:private effect-order-policy-required-action-ids-data
   (set
@@ -81,7 +84,8 @@
            vaults/effect-order-policy-required-action-ids
            margin-rec/effect-order-policy-required-action-ids
            hyperevm/effect-order-policy-required-action-ids
-           vol-range-report/effect-order-policy-required-action-ids)))
+           vol-range-report/effect-order-policy-required-action-ids
+           strategies/effect-order-policy-required-action-ids)))
 
 (defn- duplicate-ids
   [rows]

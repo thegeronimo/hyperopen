@@ -787,6 +787,33 @@
             [hyperopen.state.trading.submit-policy-formal-conformance-test]
             [hyperopen.state.trading.twap-venue-model-test]
             [hyperopen.state.trading.validation-and-scale-test]
+            [hyperopen.strategies.actions-test]
+            [hyperopen.strategies.application.evaluation-model-test]
+            [hyperopen.strategies.application.inbox-model-test]
+            [hyperopen.strategies.application.replay-test]
+            [hyperopen.strategies.application.run-detail-model-test]
+            [hyperopen.strategies.application.sleeves-test]
+            [hyperopen.strategies.application.snapshots-test]
+            [hyperopen.strategies.application.view-model-test]
+            [hyperopen.strategies.contracts-test]
+            [hyperopen.strategies.document-actions-test]
+            [hyperopen.strategies.domain.attention-test]
+            [hyperopen.strategies.domain.cycle-test]
+            [hyperopen.strategies.domain.evaluation-test]
+            [hyperopen.strategies.domain.expressions-test]
+            [hyperopen.strategies.domain.live-cycle-test]
+            [hyperopen.strategies.domain.orders-test]
+            [hyperopen.strategies.domain.risk-test]
+            [hyperopen.strategies.domain.schedule-test]
+            [hyperopen.strategies.domain.sizing-test]
+            [hyperopen.strategies.domain.validate-test]
+            [hyperopen.strategies.evaluation-actions-test]
+            [hyperopen.strategies.infrastructure.executor-test]
+            [hyperopen.strategies.infrastructure.journal-test]
+            [hyperopen.strategies.infrastructure.watcher-test]
+            [hyperopen.strategies.infrastructure.wire-test]
+            [hyperopen.strategies.live-run-actions-test]
+            [hyperopen.strategies.run-actions-test]
             [hyperopen.subaccounts.actions-regression-info-timeout-properties-test]
             [hyperopen.subaccounts.actions-regression-properties-test]
             [hyperopen.subaccounts.actions-regression-view-properties-test]
@@ -1184,6 +1211,7 @@
             [hyperopen.views.staking-view-test]
             [hyperopen.views.staking.popovers-regression-properties-test]
             [hyperopen.views.staking.vm-regression-properties-test]
+            [hyperopen.views.strategies-view-test]
             [hyperopen.views.subaccounts-view-regression-properties-test]
             [hyperopen.views.subaccounts-view-test]
             [hyperopen.views.trade-confirmation-toasts-regression-properties-test]
@@ -2296,6 +2324,33 @@
              'hyperopen.state.trading.submit-policy-formal-conformance-test
              'hyperopen.state.trading.twap-venue-model-test
              'hyperopen.state.trading.validation-and-scale-test
+             'hyperopen.strategies.actions-test
+             'hyperopen.strategies.application.evaluation-model-test
+             'hyperopen.strategies.application.inbox-model-test
+             'hyperopen.strategies.application.replay-test
+             'hyperopen.strategies.application.run-detail-model-test
+             'hyperopen.strategies.application.sleeves-test
+             'hyperopen.strategies.application.snapshots-test
+             'hyperopen.strategies.application.view-model-test
+             'hyperopen.strategies.contracts-test
+             'hyperopen.strategies.document-actions-test
+             'hyperopen.strategies.domain.attention-test
+             'hyperopen.strategies.domain.cycle-test
+             'hyperopen.strategies.domain.evaluation-test
+             'hyperopen.strategies.domain.expressions-test
+             'hyperopen.strategies.domain.live-cycle-test
+             'hyperopen.strategies.domain.orders-test
+             'hyperopen.strategies.domain.risk-test
+             'hyperopen.strategies.domain.schedule-test
+             'hyperopen.strategies.domain.sizing-test
+             'hyperopen.strategies.domain.validate-test
+             'hyperopen.strategies.evaluation-actions-test
+             'hyperopen.strategies.infrastructure.executor-test
+             'hyperopen.strategies.infrastructure.journal-test
+             'hyperopen.strategies.infrastructure.watcher-test
+             'hyperopen.strategies.infrastructure.wire-test
+             'hyperopen.strategies.live-run-actions-test
+             'hyperopen.strategies.run-actions-test
              'hyperopen.subaccounts.actions-regression-info-timeout-properties-test
              'hyperopen.subaccounts.actions-regression-properties-test
              'hyperopen.subaccounts.actions-regression-view-properties-test
@@ -2693,6 +2748,7 @@
              'hyperopen.views.staking-view-test
              'hyperopen.views.staking.popovers-regression-properties-test
              'hyperopen.views.staking.vm-regression-properties-test
+             'hyperopen.views.strategies-view-test
              'hyperopen.views.subaccounts-view-regression-properties-test
              'hyperopen.views.subaccounts-view-test
              'hyperopen.views.trade-confirmation-toasts-regression-properties-test

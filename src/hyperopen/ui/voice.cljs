@@ -27,6 +27,7 @@
    :nav/vaults {:default "Vaults" :degen "Vaults (LOL)"}
    :nav/earn {:default "Earn" :degen "Earn (Yield Farm)"}
    :nav/staking {:default "Staking" :degen "Staking (Zzz)"}
+   :nav/strategies {:default "Strategies" :degen "Strategies (Autopilot)"}
    :nav/referrals {:default "Referrals" :degen "Referrals (Spam)"}
    :nav/leaderboard {:default "Leaderboard" :degen "Leaderboard (Flex)"}
    :nav/api {:default "API" :degen "API (Nerds)"}

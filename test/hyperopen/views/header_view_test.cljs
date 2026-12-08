@@ -104,6 +104,25 @@
     (is (= [[:actions/open-spectate-mode-modal :event.currentTarget/bounds]]
            (get-in spectate-mode-button [1 :on :click])))))
 
+(deftest header-renders-the-strategies-mailbox-test
+  (let [dark (header-view/header-view {:wallet {:connected? false} :router {:path "/trade"}})
+        held-run {:id "r1" :sleeve-id "s1" :strategy-id :weekend-reversal :strategy-version 1 :provenance :paper
+                  :state :holding :cycle-start-ms 1 :held-step {:step-id :exit}
+                  :attention [{:id "r1/held-exit/2" :kind :held-exit :at-ms 2 :message "late"}]}
+        lit (header-view/header-view {:wallet {:connected? false} :router {:path "/trade"}
+                                      :header-ui {:strategies-inbox-open? true}
+                                      :strategies {:registry {:documents {}}
+                                                   :sleeves {"s1" {:id "s1" :strategy-id :weekend-reversal :strategy-version 1 :mode :paper
+                                                                   :account {:address "" :kind :main :vault-address nil}}}
+                                                   :runs {"r1" held-run}}})
+        button (find-node-by-role lit "header-inbox-button")]
+    (is (= "false" (get-in (find-node-by-role dark "header-inbox-button") [1 :data-lit])))
+    (is (nil? (find-node-by-role dark "header-inbox-panel")))
+    (is (= ["true" "true"] [(get-in button [1 :data-lit]) (get-in button [1 :data-needs-action])]))
+    (is (= "1" (last (find-node-by-role lit "header-inbox-count"))))
+    (is (some? (find-node-by-role lit "header-inbox-panel")))
+    (is (= [[:actions/strategies-confirm-resume "s1"]] (get-in (find-node-by-role lit "header-inbox-action") [1 :on :click])))))
+
 (deftest header-renders-mobile-menu-trigger-and-settings-button-test
   (let [view (header-view/header-view {:wallet {:connected? false}
                                        :router {:path "/trade"}})

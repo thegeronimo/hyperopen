@@ -17,6 +17,13 @@
 (s/def ::vol-range-report-args
   (s/tuple #{:load :backfill :start-tracking :marks :export} map?))
 
+(s/def ::strategies-io-args
+  (s/tuple #{:load-persisted :persist-sleeves :persist-documents
+             :execute-entry :execute-exit :read-fills :flatten
+             :read-step :commit-run :commit-runs :replay :download-text
+             :pick-document-file}
+           map?))
+
 (defn- confirm-api-submit-order-args?
   [args]
   (and (= 1 (count args))
@@ -397,6 +404,7 @@
    :effects/api-submit-order ::api-submit-order-args
    :effects/vol-range-execute ::vol-range-execute-args
    :effects/vol-range-report ::vol-range-report-args
+   :effects/strategies-io ::strategies-io-args
    :effects/confirm-api-submit-order ::confirm-api-submit-order-args
    :effects/api-cancel-order ::api-cancel-order-args
    :effects/api-submit-position-tpsl ::api-submit-position-tpsl-args

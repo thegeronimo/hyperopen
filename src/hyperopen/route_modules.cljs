@@ -9,6 +9,7 @@
             [hyperopen.referrals.actions :as referrals-actions]
             [hyperopen.router :as router]
             [hyperopen.staking.actions :as staking-actions]
+            [hyperopen.strategies.actions :as strategies-actions]
             [hyperopen.subaccounts.actions :as subaccounts-actions]
             [hyperopen.vaults.infrastructure.routes :as vault-routes]
             [shadow.loader :as loader]))
@@ -19,6 +20,7 @@
    :funding-comparison "funding_comparison_route"
    :referrals "referrals_route"
    :staking "staking_route"
+   :strategies "strategies_route"
    :earn "earn_route"
    :api-wallets "api_wallets_route"
    :subaccounts "subaccounts_route"
@@ -30,6 +32,7 @@
    :funding-comparison [["hyperopen" "views" "funding_comparison_view" "route_view"]]
    :referrals [["hyperopen" "views" "referrals_view" "route_view"]]
    :staking [["hyperopen" "views" "staking_view" "route_view"]]
+   :strategies [["hyperopen" "views" "strategies_view" "route_view"]]
    :earn [["hyperopen" "views" "earn_view" "route_view"]]
    :api-wallets [["hyperopen" "views" "api_wallets_view" "route_view"]]
    :subaccounts [["hyperopen" "views" "subaccounts_view" "route_view"]]
@@ -70,6 +73,7 @@
       (funding-comparison-actions/funding-comparison-route? route) :funding-comparison
       (referrals-actions/referrals-route? route) :referrals
       (staking-actions/staking-route? route) :staking
+      (strategies-actions/strategies-route? route) :strategies
       (borrow-lend-actions/earn-route? route) :earn
       (api-wallets-actions/api-wallet-route? route) :api-wallets
       (subaccounts-actions/subaccounts-route? route) :subaccounts

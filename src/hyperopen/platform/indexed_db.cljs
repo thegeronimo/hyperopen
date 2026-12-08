@@ -4,7 +4,7 @@
   "hyperopen-persistence")
 
 (def app-db-version
-  9)
+  10)
 
 (def asset-selector-markets-store
   "asset-selector-markets-cache")
@@ -42,6 +42,20 @@
   placement's journal load."
   "vol-range-ledger")
 
+(def strategies-sleeves-store
+  "Strategies sleeves: one record per sleeve (HO-SPEC-015 section 10)."
+  "strategies-sleeves")
+
+(def strategies-documents-store
+  "Imported strategy documents keyed by [id version] (HO-SPEC-015 section 13.3)."
+  "strategies-documents")
+
+(def strategies-journal-store
+  "Strategies runs, snapshots, intents, fills and results, one record per
+  run step (HO-SPEC-015 section 10). Written only through
+  `put-many-committed!`."
+  "strategies-journal")
+
 (def ^:private app-store-names
   [asset-selector-markets-store
    funding-history-store
@@ -52,7 +66,10 @@
    agent-locked-session-store
    portfolio-optimizer-store
    vol-range-journal-store
-   vol-range-ledger-store])
+   vol-range-ledger-store
+   strategies-sleeves-store
+   strategies-documents-store
+   strategies-journal-store])
 
 (defonce ^:private open-db-cache (atom {}))
 
