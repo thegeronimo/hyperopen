@@ -76,8 +76,8 @@
                 {:time-ms 3 :return -0.01}
                 {:time-ms 4 :return 1.5}
                 {:time-ms 5 :return nil}]]
-    (is (= {1 0.02 4 1.5} (calendar/point-return-map points))
-        "The implausible bar AND the one after it (which shares its suspect price) leave the shared calendar; extreme-but-real ones stay.")
+    (is (= {4 1.5} (calendar/point-return-map points))
+        "The implausible bar AND both neighbours (each shares a suspect price) leave the shared calendar; extreme-but-real ones stay.")
     (is (= [{:time-ms 2 :return 300.0}] (calendar/implausible-returns points)))
     (is (= [{:time-ms 4 :return 1.5}] (calendar/extreme-returns points))
         "A nil return is an ordinary gap, not an extreme move.")))
@@ -164,8 +164,8 @@
         series (calendar/returns-from-point-level by-id shared)
         lengths (mapv (comp count val) series)]
     (is (apply = lengths) "Every series must stay the same length.")
-    (is (= 3 (first lengths))
-        "The bad bar and the one after it leave the calendar for ALL members.")
+    (is (= 2 (first lengths))
+        "The bad bar and both neighbours leave the calendar for ALL members.")
     (is (not-any? #(some (fn [r] (>= (js/Math.abs r) 2.0)) %) (vals series)))
     (is (empty? (:warnings (risk/estimate-risk-model
                             {:risk-model {:kind :ledoit-wolf-dense}

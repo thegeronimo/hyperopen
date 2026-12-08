@@ -79,43 +79,75 @@
   (and (math/finite-number? value)
        (>= value implausible-volatility-bound)))
 
+(defn- chainable?
+  [value]
+  (and (math/finite-number? value) (> value -1)))
+
+(defn- off-level?
+  [relative-level]
+  (or (>= relative-level (+ 1 rejection-bound))
+      (<= relative-level (/ 1 (+ 1 rejection-bound)))))
+
+(defn- run-indices
+  "Indices of the steps a corrupt run spans, walking from the flagged step at
+  `idx` in direction `step` (1 forward, -1 backward) for as long as the chained
+  level stays off the level on the far side of the flagged step. Nil unless the
+  level comes back within the bound: an implausible jump that never reverts
+  leaves no evidence of which side is the bad one, so only the immediate
+  neighbours go."
+  [returns idx step]
+  (let [n (count returns)]
+    (loop [k (+ idx step)
+           level (if (pos? step) (+ 1 (nth returns idx)) (/ 1 (+ 1 (nth returns idx))))
+           acc []]
+      (cond
+        (not (off-level? level)) acc
+        (or (neg? k) (>= k n) (not (chainable? (nth returns k)))) nil
+        :else (recur (+ k step)
+                     (if (pos? step) (* level (+ 1 (nth returns k))) (/ level (+ 1 (nth returns k))))
+                     (conj acc k))))))
+
+(defn contaminated-indices
+  "Indices to discard from a sequence of returns in which consecutive returns
+  share a price: return i and return i+1 meet at one price, whether the
+  sequence is [previous current] price pairs or a served return series.
+
+  A single corrupt price produces TWO bad returns, not one: the move into it
+  and the move back out. Only one of them breaks the bound - a price jumping to
+  400x gives +40000% (rejected) and then -99.75% coming back, which is inside
+  any sane bound yet just as poisonous to a variance; a price collapsing to
+  near zero gives -99.99% first (kept on its own) and then +10000% (rejected).
+  We cannot tell which side of a rejected return holds the bad price, so every
+  return touching either side goes: i-1, i and i+1.
+
+  A corrupt print can last several bars. From each rejected return the chained
+  level is followed forward (a spike) and backward (a collapse) until it comes
+  back within the bound of the level on the other side of the jump, and every
+  return in between goes too. Nil, non-finite and total-loss values end a
+  chain."
+  [returns]
+  (let [returns (vec returns)]
+    (into #{}
+          (mapcat (fn [idx]
+                    (when (implausible-return? (nth returns idx))
+                      (concat [(dec idx) idx (inc idx)]
+                              (when (chainable? (nth returns idx))
+                                (concat (run-indices returns idx 1)
+                                        (run-indices returns idx -1)))))))
+          (range (count returns)))))
+
 (defn contaminated-return-indices
   "Indices to discard from a sequential return series in which the return at
-  index i was computed from the price at i and the price at i-1.
-
-  A single corrupt price produces TWO bad returns, not one: the spike and the
-  revert. Only the spike breaks the bound - a price jumping to 400x gives +40000%
-  (rejected) and then -99.75% coming back, which is inside any sane bound yet
-  just as poisonous to a variance. So an implausible return at i also condemns
-  the return at i+1, which shares the same suspect price.
-
-  This is symmetric in direction. A price collapsing to near zero gives -99.99%
-  first (bounded, kept on its own) and then +10000% (rejected), so condemning
-  i+1 alone would be wrong; the pass below also condemns the neighbour BEFORE a
-  rejected return via the two-sided sweep in `contaminated-pair-indices`. For a
-  flat return series the price at i is the shared one, so i and i+1 suffice."
+  index i was computed from the price at i and the price at i-1. See
+  `contaminated-indices`."
   [returns]
-  (into #{}
-        (mapcat (fn [idx]
-                  (when (implausible-return? (nth returns idx nil))
-                    [idx (inc idx)])))
-        (range (count returns))))
+  (contaminated-indices returns))
 
 (defn contaminated-pair-indices
   "Indices to discard from a sequence of [previous current] price pairs, where
-  pair i spans rows i and i+1.
-
-  An implausible pair implicates BOTH of its rows - we cannot tell which close
-  is the bad one, and the direction of the spike decides the answer - so every
-  pair touching either row goes: i-1, i and i+1. For a 423-observation series
-  one corrupt close therefore costs three returns instead of poisoning all of
-  them."
+  pair i spans rows i and i+1. See `contaminated-indices`."
   [pair-returns]
-  (into #{}
-        (mapcat (fn [idx]
-                  (when (implausible-return? (nth pair-returns idx nil))
-                    [(dec idx) idx (inc idx)])))
-        (range (count pair-returns))))
+  (contaminated-indices pair-returns))
 
 (defn rejected-observation-warning
   "Warning for one discarded observation. `time-ms` may be nil when the seam

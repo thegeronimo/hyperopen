@@ -443,6 +443,7 @@
             [hyperopen.portfolio.optimizer.domain.frontier-test]
             [hyperopen.portfolio.optimizer.domain.history-assumption-proxy-test]
             [hyperopen.portfolio.optimizer.domain.history-assumptions-test]
+            [hyperopen.portfolio.optimizer.domain.history-return-integrity-test]
             [hyperopen.portfolio.optimizer.domain.leverage-risk-test]
             [hyperopen.portfolio.optimizer.domain.math-test]
             [hyperopen.portfolio.optimizer.domain.objectives-test]
@@ -1632,6 +1633,7 @@
              'hyperopen.portfolio.optimizer.domain.frontier-test
              'hyperopen.portfolio.optimizer.domain.history-assumption-proxy-test
              'hyperopen.portfolio.optimizer.domain.history-assumptions-test
+             'hyperopen.portfolio.optimizer.domain.history-return-integrity-test
              'hyperopen.portfolio.optimizer.domain.leverage-risk-test
              'hyperopen.portfolio.optimizer.domain.math-test
              'hyperopen.portfolio.optimizer.domain.objectives-test

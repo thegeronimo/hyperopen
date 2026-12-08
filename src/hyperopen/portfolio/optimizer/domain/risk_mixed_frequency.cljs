@@ -75,6 +75,15 @@
                   [instrument-id (vec rows)])))
         instrument-ids))
 
+(defn- shared-pair-returns
+  "Per-member returns over the shared times, keeping a pair only when every
+  member has a usable return for it, so return k of each member spans the same
+  two timestamps."
+  [vectors-by-id]
+  (let [n (if (seq vectors-by-id) (apply min (map count (vals vectors-by-id))) 0)
+        kept (filterv (fn [k] (every? #(some? (nth % k)) (vals vectors-by-id))) (range n))]
+    (into {} (map (fn [[id values]] [id (mapv #(nth values %) kept)])) vectors-by-id)))
+
 (defn- dense-native-return-series-by-id
   [history instrument-ids]
   (let [rows-by-id (dense-price-rows-by-id history instrument-ids)
@@ -84,14 +93,13 @@
                        (common-row-times rows-by-id instrument-ids))
         series-by-id (if (seq missing-ids)
                        {}
-                       (into {}
-                             (map (fn [instrument-id]
-                                    [instrument-id
-                                     (history-series/simple-return-series
-                                      (rows-for-times
-                                       (get rows-by-id instrument-id)
-                                       common-times))]))
-                             instrument-ids))
+                       (shared-pair-returns
+                        (into {}
+                              (map (fn [instrument-id]
+                                     [instrument-id
+                                      (history-series/pair-return-vector
+                                       (rows-for-times (get rows-by-id instrument-id) common-times))]))
+                              instrument-ids)))
         sample-counts-by-id (into {}
                                   (map (fn [instrument-id]
                                          [instrument-id
