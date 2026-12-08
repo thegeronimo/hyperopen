@@ -194,20 +194,30 @@
     (update-sleeve state sleeve-id #(assoc % :account account))
     []))
 
-(defn set-sleeve-mode
-  "`:paper` or `:live`. Live is recorded only; placement stays behind the
-  Milestone 4 execution gate."
-  [state sleeve-id mode]
-  (let [mode* (if (string? mode) (keyword (str/lower-case (str/trim mode))) mode)]
-    (if (contains? contracts/sleeve-modes mode*)
-      (update-sleeve state sleeve-id #(assoc % :mode mode*))
-      [])))
-
 (defn- nested-write
   "A path-value that sets `[sleeve-id k]` inside the map at `map-path`. State
   paths hold keywords only, so sleeve ids never appear in a path."
   [state map-path sleeve-id k value]
   [map-path (assoc-in (get-in state map-path) [sleeve-id k] value)])
+
+(defn- mode-error-write
+  [state sleeve-id value]
+  (nested-write state errors-path sleeve-id :mode value))
+
+(defn set-sleeve-mode
+  "`:paper` or `:live`. Live on an imported document version is refused,
+  with a message under the mode control, until that version has one
+  completed paper run; placement itself stays behind the execution gate."
+  [state sleeve-id mode]
+  (let [mode* (if (string? mode) (keyword (str/lower-case (str/trim mode))) mode)
+        sleeve (sleeves/sleeve state sleeve-id)]
+    (cond
+      (or (nil? sleeve) (not (contains? contracts/sleeve-modes mode*))) []
+      (and (= :live mode*) (not (sleeves/live-eligible? state sleeve)))
+      [[:effects/save-many [(mode-error-write state sleeve-id sleeves/live-needs-paper-run-message)]]]
+      :else
+      (into [[:effects/save-many [(mode-error-write state sleeve-id nil)]]]
+            (update-sleeve state sleeve-id #(assoc % :mode mode*))))))
 
 (defn- error-write [state sleeve-id k value] (nested-write state errors-path sleeve-id k value))
 (defn- draft-write [state sleeve-id k value] (nested-write state drafts-path sleeve-id k value))

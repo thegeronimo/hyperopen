@@ -44,8 +44,10 @@
   [contracts/runs-path (assoc (runs state) (:id run) run)])
 
 (defn provenance-for
-  [sleeve]
-  (if (= :live (:mode sleeve)) :live :paper))
+  "`:live` only for a live sleeve whose document version may place live
+  orders (HO-SPEC-015 section 13.3); every other run is paper."
+  [state sleeve]
+  (if (and (= :live (:mode sleeve)) (sleeves/live-eligible? state sleeve)) :live :paper))
 
 (defn- active?
   "Only armed sleeves with capital run cycles."
@@ -56,7 +58,7 @@
   "A scheduled run for the cycle at `anchor-ms`, or nil when that cycle's run
   already exists (a finished run is never re-run)."
   [state document sleeve anchor-ms]
-  (let [candidate (cycle/new-run document sleeve anchor-ms (provenance-for sleeve))]
+  (let [candidate (cycle/new-run document sleeve anchor-ms (provenance-for state sleeve))]
     (when-not (contains? (runs state) (:id candidate))
       candidate)))
 

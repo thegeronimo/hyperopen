@@ -193,6 +193,28 @@
                 (or (not= :live (:mode sleeve))
                     (not (str/blank? (get-in sleeve [:account :address])))))))
 
+(defn paper-run-completed?
+  "True when some reconciled paper run exists for the exact document version
+  the sleeve runs."
+  [state sleeve]
+  (boolean (some #(and (= (:strategy-id sleeve) (:strategy-id %))
+                       (= (:strategy-version sleeve) (:strategy-version %))
+                       (= :paper (:provenance %))
+                       (= :reconciled (:state %)))
+                 (vals (get-in state contracts/runs-path)))))
+
+(defn live-eligible?
+  "A sleeve may place live orders on a shipped document at once; on an
+  imported or edited document only after one completed paper run of that
+  version (HO-SPEC-015 section 13.3)."
+  [state sleeve]
+  (let [document (document-for-sleeve state sleeve)]
+    (or (= :shipped (:origin document))
+        (paper-run-completed? state sleeve))))
+
+(def live-needs-paper-run-message
+  "Live needs one completed paper run of this imported document version first.")
+
 (defn sleeves-for-strategy
   "Sleeves of `strategy-id`, oldest first."
   [state strategy-id]

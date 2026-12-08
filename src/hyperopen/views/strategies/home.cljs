@@ -2,6 +2,7 @@
   "The Strategies home screen: every strategy with its sleeves."
   (:require [hyperopen.strategies.actions :as actions]
             [hyperopen.strategies.application.view-model :as vm]
+            [hyperopen.views.strategies.editor :as editor]
             [hyperopen.views.strategies.shared :as shared]))
 
 (defn- next-step-text
@@ -37,7 +38,7 @@
                              [:actions/navigate (actions/strategy-path strategy-id)]]})]])
 
 (defn- strategy-card
-  [{:keys [id name version description sleeves]}]
+  [{:keys [id name version origin description sleeves]}]
   (into
    [:section {:class ["rounded-lg" "border" "border-ho-surface" "bg-ho-bg" "p-4" "space-y-3"]
               :replicant/key (str id)
@@ -45,7 +46,16 @@
     [:div {:class ["flex" "flex-wrap" "items-center" "gap-2"]}
      [:h2 {:class ["text-lg" "text-ho-text"]} name]
      (shared/chip {:label (str "v" version) :tone :neutral :data-role "strategies-version-chip"})
-     [:div {:class ["ml-auto"]}
+     (shared/chip {:label (if (= :imported origin) "Imported" "Shipped")
+                   :tone (if (= :imported origin) :warn :neutral)
+                   :data-role "strategies-origin-chip"})
+     [:div {:class ["ml-auto" "flex" "flex-wrap" "gap-2"]}
+      (shared/button {:label "Export"
+                      :data-role "strategies-export-document"
+                      :action [[:actions/strategies-export-document id]]})
+      (shared/button {:label "Edit"
+                      :data-role "strategies-open-editor"
+                      :action [[:actions/strategies-open-editor id]]})
       (shared/button {:label "Add sleeve"
                       :primary? true
                       :data-role "strategies-add-sleeve"
@@ -57,7 +67,7 @@
        "No sleeves yet. Add one to see this strategy's next steps."]])))
 
 (defn home-view
-  [{:keys [strategies load-error]}]
+  [{:keys [strategies load-error editor]}]
   (into
    [:div {:class ["mx-auto" "w-full" "max-w-[1100px]" "space-y-4" "p-4"]
           :data-role "strategies-home"}
@@ -65,9 +75,12 @@
      [:h1 {:class ["text-xl" "text-ho-text"]} "Strategies"]
      [:div {:class ["ml-auto"]}
       (shared/button {:label "Import strategy"
-                      :disabled? true
-                      :title "Import arrives in a later release"
-                      :data-role "strategies-import"})]]
+                      :title "Read a strategy document (EDN) from a file on this computer"
+                      :data-role "strategies-import"
+                      :action [[:actions/strategies-import-document]]})]]
+    (if editor
+      (editor/editor-panel editor)
+      [:div {:class ["hidden"]}])
     (shared/banner {:tone :info
                     :data-role "strategies-paper-note"
                     :text "Strategies run in paper mode. Nothing is sent to the exchange."})

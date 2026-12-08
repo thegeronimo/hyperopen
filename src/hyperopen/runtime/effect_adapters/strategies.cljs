@@ -133,6 +133,28 @@
           (.catch (fn [e]
                     (nxr/dispatch store nil [[:actions/strategies-execution-failed sleeve-id (error-text e)]])))))))
 
+(defn- read-file-text!
+  [file on-text]
+  (let [reader (js/FileReader.)]
+    (set! (.-onload reader) (fn [_] (on-text (.-result reader))))
+    (set! (.-onerror reader) (fn [_] (on-text nil)))
+    (.readAsText reader file)))
+
+(defn- pick-document-file!
+  [store]
+  (when (exists? js/document)
+    (let [input (.createElement js/document "input")]
+      (set! (.-type input) "file")
+      (set! (.-accept input) ".edn,text/plain,application/edn")
+      (set! (.-onchange input)
+            (fn [_]
+              (when-let [file (some-> input .-files (aget 0))]
+                (read-file-text! file
+                                 (fn [text]
+                                   (nxr/dispatch store nil [[:actions/strategies-document-picked text]]))))))
+      (.click input)))
+  (js/Promise.resolve nil))
+
 (defn- download-text!
   [{:keys [filename text mime]}]
   (when (and (exists? js/document) (exists? js/URL))
@@ -153,7 +175,9 @@
   {:documents {[id version] document}}, :read-step, :commit-run, :commit-runs,
   :replay (run journal and read/replay ops), :execute-entry, :execute-exit,
   :read-fills, :flatten (executor ops), :download-text {:filename :text
-  :mime} (a browser download of text built in the action)."
+  :mime} (a browser download of text built in the action),
+  :pick-document-file {} (a file picker whose text comes back through
+  `:actions/strategies-document-picked`)."
   [_ctx store op params]
   (case op
     :load-persisted (load-persisted! store)
@@ -168,4 +192,5 @@
     :read-fills (read-fills! store params)
     :flatten (flatten! store params)
     :download-text (download-text! params)
+    :pick-document-file (pick-document-file! store)
     (js/Promise.resolve nil)))

@@ -34,13 +34,16 @@
                options)))
 
 (defn- mode-field
-  [sleeve-id mode]
+  [sleeve-id mode mode-error]
   (field "Mode"
          [:div {:class ["flex" "gap-2"]}
           (shared/button {:label "Paper" :active? (= :paper mode) :data-role "strategies-mode-paper"
                           :action [[:actions/strategies-set-sleeve-mode sleeve-id :paper]]})
           (shared/button {:label "Live" :active? (= :live mode) :data-role "strategies-mode-live"
-                          :action [[:actions/strategies-set-sleeve-mode sleeve-id :live]]})]))
+                          :action [[:actions/strategies-set-sleeve-mode sleeve-id :live]]})]
+         (if mode-error
+           [:p {:class ["text-xs" "text-ho-sell-hi"] :role "alert" :data-role "strategies-mode-error"} mode-error]
+           [:div {:class ["hidden"]}])))
 
 (defn- allocated-field
   [sleeve-id allocated-usd allocated-error]
@@ -142,7 +145,7 @@
      (error-line error)]))
 
 (defn settings-panel
-  [{:keys [sleeve account-options parameters allocated-usd allocated-error mode armed? can-arm?
+  [{:keys [sleeve account-options parameters allocated-usd allocated-error mode mode-error armed? can-arm?
            gate-status can-flatten?]}]
   (let [sleeve-id (:id sleeve)]
     [:aside {:class ["w-full" "shrink-0" "space-y-4" "rounded-lg" "border" "border-ho-surface" "bg-ho-bg" "p-4" "lg:w-[360px]"]
@@ -154,7 +157,7 @@
                        :data-role "strategies-close-settings"
                        :action [[:actions/strategies-set-settings-open false]]})]]
      (account-field sleeve-id (get-in sleeve [:account :address]) account-options)
-     (mode-field sleeve-id mode)
+     (mode-field sleeve-id mode mode-error)
      (allocated-field sleeve-id allocated-usd allocated-error)
      (gate-field gate-status)
      (arm-field sleeve-id armed? can-arm?)

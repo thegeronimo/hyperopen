@@ -44,6 +44,13 @@
    [:actions/strategies-set-portfolio-view :strategies-set-portfolio-view]
    [:actions/strategies-select-report-group :strategies-select-report-group]
    [:actions/strategies-set-review-rule :strategies-set-review-rule]
-   [:actions/strategies-export-report :strategies-export-report]])
+   [:actions/strategies-export-report :strategies-export-report]
+   [:actions/strategies-import-document :strategies-import-document]
+   [:actions/strategies-document-picked :strategies-document-picked]
+   [:actions/strategies-open-editor :strategies-open-editor]
+   [:actions/strategies-set-editor-text :strategies-set-editor-text]
+   [:actions/strategies-close-editor :strategies-close-editor]
+   [:actions/strategies-save-editor :strategies-save-editor]
+   [:actions/strategies-export-document :strategies-export-document]])
 
 (def effect-order-policy-required-action-ids #{})

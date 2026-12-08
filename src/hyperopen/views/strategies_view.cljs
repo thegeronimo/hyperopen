@@ -3,6 +3,7 @@
   settings beside it, and a run's page."
   (:require [hyperopen.platform :as platform]
             [hyperopen.strategies.actions :as actions]
+            [hyperopen.strategies.application.editor-model :as editor-model]
             [hyperopen.strategies.application.run-detail-model :as run-detail-model]
             [hyperopen.strategies.application.sleeves :as sleeves]
             [hyperopen.strategies.infrastructure.execution-gate :as execution-gate]
@@ -46,7 +47,8 @@
     (case kind
       :strategy (shell (sleeve-screen state (strategy-sleeve-id state strategy-id) now-ms {} strategy-id))
       :run (shell (run-detail/run-detail-view (run-detail-model/run-detail-model state run-id)))
-      (shell (home/home-view (vm/home-model state now-ms))))))
+      (shell (home/home-view (assoc (vm/home-model state now-ms)
+                                    :editor (editor-model/editor-model state)))))))
 
 (defn ^:export route-view
   [state]

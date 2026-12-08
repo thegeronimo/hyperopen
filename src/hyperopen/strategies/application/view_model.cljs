@@ -397,6 +397,7 @@
        :allocated-usd (:allocated-usd sleeve)
        :allocated-error (get errors :allocated-usd)
        :mode (:mode sleeve)
+       :mode-error (get-in state (conj contracts/ui-path :parameter-errors sleeve-id :mode))
        :armed? (:armed? sleeve)
        :can-arm? (sleeves/can-arm? sleeve)
        :gate {:placement-built? (not= :off-in-build gate-status)

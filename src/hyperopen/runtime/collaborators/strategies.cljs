@@ -1,5 +1,6 @@
 (ns hyperopen.runtime.collaborators.strategies
   (:require [hyperopen.strategies.actions :as strategies-actions]
+            [hyperopen.strategies.document-actions :as document-actions]
             [hyperopen.strategies.evaluation-actions :as evaluation-actions]
             [hyperopen.strategies.live-run-actions :as live-run-actions]
             [hyperopen.strategies.run-actions :as run-actions]))
@@ -45,4 +46,11 @@
    :strategies-set-portfolio-view evaluation-actions/set-portfolio-view
    :strategies-select-report-group evaluation-actions/select-report-group
    :strategies-set-review-rule evaluation-actions/set-review-rule
-   :strategies-export-report evaluation-actions/export-report})
+   :strategies-export-report evaluation-actions/export-report
+   :strategies-import-document document-actions/import-document
+   :strategies-document-picked document-actions/document-picked
+   :strategies-open-editor document-actions/open-editor
+   :strategies-set-editor-text document-actions/set-editor-text
+   :strategies-close-editor document-actions/close-editor
+   :strategies-save-editor document-actions/save-editor
+   :strategies-export-document document-actions/export-document})

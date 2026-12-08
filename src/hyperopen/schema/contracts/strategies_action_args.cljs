@@ -73,4 +73,11 @@
    :actions/strategies-set-portfolio-view ::portfolio-view-args
    :actions/strategies-select-report-group (s/tuple ::text)
    :actions/strategies-set-review-rule ::review-rule-args
-   :actions/strategies-export-report ::common/no-args})
+   :actions/strategies-export-report ::common/no-args
+   :actions/strategies-import-document ::common/no-args
+   :actions/strategies-document-picked (s/tuple (s/nilable string?))
+   :actions/strategies-open-editor ::strategy-id-args
+   :actions/strategies-set-editor-text (s/tuple ::text)
+   :actions/strategies-close-editor ::common/no-args
+   :actions/strategies-save-editor ::common/no-args
+   :actions/strategies-export-document ::strategy-id-args})

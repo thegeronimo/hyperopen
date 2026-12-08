@@ -619,6 +619,7 @@
             [hyperopen.strategies.application.snapshots-test]
             [hyperopen.strategies.application.view-model-test]
             [hyperopen.strategies.contracts-test]
+            [hyperopen.strategies.document-actions-test]
             [hyperopen.strategies.domain.cycle-test]
             [hyperopen.strategies.domain.evaluation-test]
             [hyperopen.strategies.domain.expressions-test]
@@ -1819,6 +1820,7 @@
              'hyperopen.strategies.application.snapshots-test
              'hyperopen.strategies.application.view-model-test
              'hyperopen.strategies.contracts-test
+             'hyperopen.strategies.document-actions-test
              'hyperopen.strategies.domain.cycle-test
              'hyperopen.strategies.domain.evaluation-test
              'hyperopen.strategies.domain.expressions-test
