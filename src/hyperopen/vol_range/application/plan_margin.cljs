@@ -57,22 +57,52 @@
                [#{} []])
        second))
 
+(defn opening-quantity
+  "How much of `new` same-side quantity opens or adds to the opposite
+  position. Resting `existing` orders on that side close the `closable`
+  position first; any of them beyond it already holds its own margin, so only
+  the increment `new` adds is counted."
+  [closable existing new]
+  (let [c (precision/dec-max zero closable)
+        existing (or existing zero)]
+    (precision/sub (precision/dec-max zero (precision/sub (precision/add existing new) c))
+                   (precision/dec-max zero (precision/sub existing c)))))
+
+(defn- opening-required
+  [legs total opening reserve]
+  (precision/add (precision/divide (precision/mul (sum-by legs :notional) opening) total 8 :ceil)
+                 (if (= :quote (:token reserve)) (d (:amount reserve)) zero)))
+
 (defn sell-margin-errors
   "The base-unit sell capacity is priced at the mid, but sells rest above
   it. Check the quote notional of the sell quantity that opens or adds to a
-  short (prorated by quantity; closing a long needs no margin), plus the
-  quote fee bound, against the margin notional capacity."
-  [{:keys [q sell-legs sell-total reserve margin]}]
-  (when (and margin (precision/pos-dec? sell-total))
+  short (prorated by quantity; closing a long needs no margin, and resting
+  sells `s-existing` close it first), plus the quote fee bound, against the
+  margin notional capacity."
+  [{:keys [q s-existing sell-legs sell-total reserve margin]}]
+  (when (and margin q (precision/pos-dec? sell-total))
     (let [capacity (d (:notional-capacity margin))
-          opening (precision/dec-max zero (precision/sub sell-total (precision/dec-max zero q)))
-          notional (precision/divide (precision/mul (sum-by sell-legs :notional) opening) sell-total 8 :ceil)
-          fee (if (= :quote (:token reserve)) (d (:amount reserve)) zero)
-          required (precision/add notional fee)]
+          opening (opening-quantity q s-existing sell-total)
+          required (opening-required sell-legs sell-total opening reserve)]
       (when (and (precision/pos-dec? opening) (pos? (precision/cmp required capacity)))
         [(contracts/error :plan/insufficient-base
                           (cond-> {:required (ds required) :available (ds capacity) :unit :quote}
-                            (precision/pos-dec? q) (assoc :flip {:closing (ds q) :opening (ds opening)})))]))))
+                            (precision/pos-dec? q)
+                            (assoc :flip {:closing (ds (precision/sub sell-total opening)) :opening (ds opening)})))]))))
+
+(defn buy-margin-errors
+  "The buy mirror of `sell-margin-errors`: the quote notional of the buy
+  quantity that opens or adds to a long, after resting buys `b-existing` have
+  closed the short, plus the quote fee bound, against the margin notional
+  capacity."
+  [{:keys [q b-existing buy-legs buy-total reserve margin]}]
+  (when (and margin q (precision/pos-dec? buy-total))
+    (let [capacity (d (:notional-capacity margin))
+          opening (opening-quantity (precision/neg q) b-existing buy-total)
+          required (opening-required buy-legs buy-total opening reserve)]
+      (when (and (precision/pos-dec? opening) (pos? (precision/cmp required capacity)))
+        [(contracts/error :plan/insufficient-usdc
+                          {:required (ds required) :available (ds capacity) :unit :quote})]))))
 
 (defn sell-room
   "Base quantity a perp can sell, for the percent shortcuts: the long (closing
@@ -81,9 +111,9 @@
   always passes the rung-priced margin check; the snapshot's base capacity is
   priced at the mid, which sells normally rest above. Without rung prices only
   the long counts; nil when there is neither."
-  [{:keys [q margin sell-prices fee-f]}]
+  [{:keys [q s-existing margin sell-prices fee-f]}]
   (when q
-    (let [long-q (precision/dec-max zero q)
+    (let [long-q (precision/dec-max zero (precision/sub q (or s-existing zero)))
           short-room (when (and margin (seq sell-prices))
                        (let [top (reduce precision/dec-max sell-prices)
                              fee (precision/dec-max zero (or fee-f zero))

@@ -23,6 +23,7 @@
   Everything here is pure; the effect adapter supplies the awaited reads."
   (:require [hyperopen.domain.trading.precision :as precision]
             [hyperopen.vol-range.application.lifecycle :as lifecycle]
+            [hyperopen.vol-range.application.plan-margin :as plan-margin]
             [hyperopen.vol-range.contracts :as contracts]
             [hyperopen.vol-range.domain.admission :as admission]
             [hyperopen.vol-range.domain.fees :as fees]
@@ -147,6 +148,7 @@
                 :available-usdc (get-in available [:quote :available])
                 :buy-exposure (exposure :buy)
                 :sell-exposure (exposure :sell)}
+         (:margin account) (assoc :margin (:margin account))
          pending (assoc :venue-available-usdc (get-in account [:quote :available])
                         :venue-available-base (get-in account [:base :available])))))))
 
@@ -186,6 +188,24 @@
 
 (def ^:private funds-codes #{:repair/insufficient-usdc :repair/insufficient-base})
 
+(defn- margin-codes
+  "A perp's rung-priced margin check, as the planner runs it: the repair legs
+  that open or add to a position, after the survivors' resting orders have
+  closed what they can, against the margin notional capacity."
+  [{:keys [account legs fees]} {:keys [q b-existing s-existing]}]
+  (when-let [margin (:margin account)]
+    (let [legs (map with-notional legs)
+          buy-legs (filter #(= :buy (:side %)) legs)
+          sell-legs (filter #(= :sell (:side %)) legs)
+          reserves (fees/fee-reserves {:buy-legs buy-legs :sell-legs sell-legs :capability fees})]
+      (map bound-code
+           (concat (plan-margin/sell-margin-errors
+                    {:q q :s-existing s-existing :sell-legs sell-legs :reserve (:sell reserves)
+                     :sell-total (sum (map (comp d :size) sell-legs)) :margin margin})
+                   (plan-margin/buy-margin-errors
+                    {:q q :b-existing b-existing :buy-legs buy-legs :reserve (:buy reserves)
+                     :buy-total (sum (map (comp d :size) buy-legs)) :margin margin}))))))
+
 (defn funds-code
   "`code` when `need` exceeds the `venue` available balance too, else
   `:repair/funds-pending`: only pending reservations of earlier operations
@@ -214,7 +234,8 @@
                                     :available-base (d (:venue-available-base account)))))))]
       (vec (distinct (concat (when (not= :ok (:status fees)) [:guard/fees-unavailable])
                              (map #(if (and venue (funds-codes %) (not (venue %))) :repair/funds-pending %)
-                                  codes)))))
+                                  codes)
+                             (margin-codes args input)))))
     [:guard/account-unavailable]))
 
 (defn inventory-outcomes

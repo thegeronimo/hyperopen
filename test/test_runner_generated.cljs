@@ -1093,6 +1093,7 @@
             [hyperopen.vol-range.infrastructure.report-watcher-test]
             [hyperopen.vol-range.journal-and-cloid-test]
             [hyperopen.vol-range.perp-markets-test]
+            [hyperopen.vol-range.perp-resting-orders-margin-test]
             [hyperopen.vol-range.preview-gate-test]
             [hyperopen.vol-range.registration-test]
             [hyperopen.vol-range.repair-actions-test]
@@ -2279,6 +2280,7 @@
              'hyperopen.vol-range.infrastructure.report-watcher-test
              'hyperopen.vol-range.journal-and-cloid-test
              'hyperopen.vol-range.perp-markets-test
+             'hyperopen.vol-range.perp-resting-orders-margin-test
              'hyperopen.vol-range.preview-gate-test
              'hyperopen.vol-range.registration-test
              'hyperopen.vol-range.repair-actions-test
