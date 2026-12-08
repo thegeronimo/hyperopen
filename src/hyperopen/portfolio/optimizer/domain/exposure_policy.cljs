@@ -30,6 +30,7 @@
 (def net-axis-floor (:net-extent (first axis-levels)))
 (def target-snap 0.05)
 (def band-eps 1e-6)
+(def ^:private fit-eps 2e-4)
 (def max-band 0.5)
 (def max-net-band-pct 1.0)
 (def net-band-pct-slider-max 0.5)
@@ -85,12 +86,13 @@
 (defn fit-level
   "Index of the smallest zoom level whose paired axes contain the policy band and the current
   exposure, or nil when even the largest level cannot (the overflow case). No headroom: a target
-  dragged exactly to the visible max still fits its own level, so dragging can never re-fit."
+  dragged exactly to the visible max still fits its own level, so dragging can never re-fit. The
+  stored policy is rounded to four decimals, so a need within that rounding of the axis fits."
   [inputs]
   (let [{:keys [gross net]} (axis-needs inputs)]
     (->> (map-indexed vector axis-levels)
          (some (fn [[i {:keys [gross-max net-extent]}]]
-                 (when (and (<= gross (+ gross-max band-eps)) (<= net (+ net-extent band-eps))) i))))))
+                 (when (and (<= gross (+ gross-max fit-eps)) (<= net (+ net-extent fit-eps))) i))))))
 
 (defn render-axis
   "Resolve the pad's display scale from the policy (+ current exposure) and the trader's stored
