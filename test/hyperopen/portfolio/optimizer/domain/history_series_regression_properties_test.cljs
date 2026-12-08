@@ -118,7 +118,8 @@
                          (not-any? touches? kept-rows)
                          (every? kept-rows
                                  (filter #(and (not (touches? %))
-                                               (not (touches? (dec %))))
+                                               (not (touches? (dec %)))
+                                               (not (touches? (inc %))))
                                          (range 1 (count closes))))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 

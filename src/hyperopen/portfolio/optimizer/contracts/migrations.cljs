@@ -48,14 +48,15 @@
   doubled shape leaked into persisted drafts (universe entries, history-assumption
   keys) and scenario configs, where they match neither the market catalog key nor
   the live holdings id, so current-position joins silently miss. Any other value
-  passes through unchanged; idempotent."
+  passes through unchanged. A prefix repeated more than twice collapses all the
+  way, so the result is a fixed point."
   [id]
   (if (string? id)
     (let [parts (str/split id #":")]
       (if (and (<= 4 (count parts))
                (contains? #{"perp" "spot"} (first parts))
                (= (nth parts 1) (nth parts 2)))
-        (str/join ":" (into [(first parts) (second parts)] (drop 3 parts)))
+        (recur (str/join ":" (into [(first parts) (second parts)] (drop 3 parts))))
         id))
     id))
 
@@ -133,10 +134,10 @@
   (if (map? by-id)
     (reduce-kv (fn [acc id entry]
                  (let [id* (canonical-doubled-dex-id id)]
-                   (if (contains? acc id*)
+                   (if (contains? by-id id*)
                      acc
                      (assoc acc id* entry))))
-               {}
+               (into {} (filter (fn [[id _]] (= id (canonical-doubled-dex-id id)))) by-id)
                by-id)
     by-id))
 

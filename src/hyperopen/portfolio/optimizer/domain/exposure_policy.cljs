@@ -45,6 +45,10 @@
   (when (finite-number? x)
     (/ (js/Math.round (* x 10000)) 10000)))
 
+(defn- floor4
+  [x]
+  (/ (js/Math.floor (+ (* x 10000) 1e-6)) 10000))
+
 (defn- clamp
   [x lo hi]
   (max lo (min hi x)))
@@ -86,7 +90,7 @@
   (let [{:keys [gross net]} (axis-needs inputs)]
     (->> (map-indexed vector axis-levels)
          (some (fn [[i {:keys [gross-max net-extent]}]]
-                 (when (and (<= gross gross-max) (<= net net-extent)) i))))))
+                 (when (and (<= gross (+ gross-max band-eps)) (<= net (+ net-extent band-eps))) i))))))
 
 (defn render-axis
   "Resolve the pad's display scale from the policy (+ current exposure) and the trader's stored
@@ -273,7 +277,9 @@
   current fixed scale (baked into the dispatch) so the pointer maps to exactly the values the
   axis shows. They default to the floor scale. `gross-band`/`net-band` (default 0) shrink the
   reachable range so the WHOLE band box stays inside the view: `target + band ≤ axis max` is the
-  fixpoint that keeps a drag from ever forcing a re-fit of the scale mid-gesture."
+  fixpoint that keeps a drag from ever forcing a re-fit of the scale mid-gesture. A percentage
+  net band widens with gross, so it caps gross too, and both reaches round DOWN to the stored
+  precision so rounding cannot step past them."
   [{:keys [client-x client-y bounds buttons gross-axis-max net-axis-extent
            gross-band net-band-pct]}]
   (let [{:keys [left top width height]} bounds
@@ -289,11 +295,12 @@
                (pos? width) (pos? height))
       (let [fx (clamp (/ (- client-x left) width) 0.0 1.0)
             fy (clamp (/ (- client-y top) height) 0.0 1.0)
-            gross-reach (max 0.0 (- g-max g-band))
+            gross-fit (if (and (pos? n-pct) (pos? n-ext)) (min g-max (/ n-ext n-pct)) g-max)
+            gross-reach (floor4 (max 0.0 (- gross-fit g-band)))
             gross-target (min (snap (* g-max (- 1.0 fy))) gross-reach)
-            net-reach (max 0.0 (min (- n-ext (* n-pct (+ gross-target g-band)))
-                                    (/ (- n-ext (* n-pct g-band)) (+ 1.0 n-pct))
-                                    gross-reach))
+            net-reach (floor4 (max 0.0 (min (- n-ext (* n-pct (+ gross-target g-band)))
+                                            (/ (- n-ext (* n-pct g-band)) (+ 1.0 n-pct))
+                                            gross-reach)))
             net-target (clamp (snap (+ (- n-ext) (* fx (* 2 n-ext))))
                               (- net-reach) net-reach)
             gross-target* (max gross-target (js/Math.abs net-target))]

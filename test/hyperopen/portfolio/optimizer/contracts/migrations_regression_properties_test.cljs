@@ -169,12 +169,12 @@
                  {:seen #{} :tags []}
                  universe)))
 
-(defn- first-entry-per-canonical-id
+(defn- canonical-entry-per-id
   [by-id]
   (reduce (fn [acc [id entry]]
             (let [canonical (reference-canonical id)]
-              (if (contains? acc canonical)
-                acc
+              (if (contains? by-id canonical)
+                (assoc acc canonical (get by-id canonical))
                 (assoc acc canonical entry))))
           {}
           (seq by-id)))
@@ -185,14 +185,14 @@
           (mapv :instrument-id (:universe migrated)))
        (= (first-tag-per-canonical-id (:universe draft))
           (mapv :tag (:universe migrated)))
-       (= (first-entry-per-canonical-id (:history-assumptions draft))
+       (= (canonical-entry-per-id (:history-assumptions draft))
           (:history-assumptions migrated))
        (every? (fn [k]
                  (= (vec (distinct (map reference-canonical (get-in draft [:constraints k]))))
                     (get-in migrated [:constraints k])))
                constraint-id-vector-keys)
        (every? (fn [k]
-                 (= (first-entry-per-canonical-id (get-in draft [:constraints k]))
+                 (= (canonical-entry-per-id (get-in draft [:constraints k]))
                     (get-in migrated [:constraints k])))
                constraint-id-map-keys)))
 

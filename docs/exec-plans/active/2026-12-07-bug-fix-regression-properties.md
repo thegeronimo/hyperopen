@@ -58,6 +58,7 @@ A property that fails at HEAD is a live bug. It is recorded as a finding and lef
 - [x] (2026-12-08) Ledger complete: 642 rows.
 - [x] (2026-12-08) Made `npm test` hermetic against real network requests (see Decision Log).
 - [x] (2026-12-08) Required gates: `npm run gates` 34/34 PASS (11,315 tests); full `npm test` passed 3 more times with real network access (10,402 tests, 0 failures); `npm run test:vol-range` passed (1,825 tests); `npm run lint:test` passed. Under `TZ=UTC`, the main suite (also with `HYPEROPEN_OPTIMIZER_WORKER_SOLVER=quadprog`, as CI coverage runs it), `vol-range-test` and `ws-test` passed. Not run: CI's Node 22 (only Node 24 is installed locally) and `coverage:check`.
+- [x] Fix live defects L1 and L3 to L8 in source, each with a failing-first property. (2026-12-08)
 - [ ] Second repair round for the 65 partial commits, pending the user's decision.
 
 ## Surprises & Discoveries
@@ -76,6 +77,7 @@ A property that fails at HEAD is a live bug. It is recorded as a finding and lef
 
 - Property tests per source namespace, not per commit: keeps ~270 files instead of ~400 and keeps related invariants together. (2026-12-07)
 - Live bugs found at HEAD are reported, not fixed here, so this change stays test-only. (2026-12-07)
+- Superseded on 2026-12-08: the user asked for quick fixes to the live defects. L1 and L3 to L8 are fixed in source in a follow-up commit, each with a property that failed before the fix. L2 stays open: nothing in the app produces alias ids, and an honest fix needs one alias rule shared by the constraint encoder, the display frontier and the engine context. `sell-room` was tightened instead of loosening `sell-margin-errors`, so no plan that was refused is now accepted. (2026-12-08)
 - A view fix counts as testable when the bug shows in the returned hiccup data (text, structure, attributes, a class token chosen by a rule); pure CSS or literal styling does not. (2026-12-07)
 - Properties a verifier rejected for partial coverage stay in the suite: they pass at HEAD and catch the parts they cover. The ledger marks such a commit `partial` and does not count it as covered. (2026-12-08)
 - Deftests that were not properties (a fixed example list, one fixed scenario, or an assertion the bug could not change) were removed rather than counted. (2026-12-08)
@@ -92,11 +94,13 @@ Of 642 candidate commits, 412 were judged testable.
 
 The change adds 310 test namespaces and one support namespace, and takes `npm test` from 8,624 to 10,402 tests. The new namespaces take about 105 s of the full run's 144 s.
 
-What remains: a second repair round for the 65 partial commits, and fixing the eight live defects below. Each needs its own change, because this one is test-only.
+What remains: a second repair round for the 65 partial commits, and live defect L2. The other seven live defects were fixed on 2026-12-08.
 
 ## Live defects found at HEAD
 
-Each was reproduced at HEAD 0e0554cfc with a concrete input, outside the agent that first reported it. None is fixed here.
+Each was reproduced at HEAD 0e0554cfc with a concrete input, outside the agent that first reported it. L1 and L3 to L8 were fixed on 2026-12-08; the text below describes the behaviour before the fix. L2 is still live. The fixes are pinned by `domain.trading.market-live-defect-regression-properties-test`, `portfolio.optimizer.domain.live-defect-regression-properties-test` and the two `vol-range.application.plan-margin*` regression namespaces.
+
+How each was fixed: L1, `floor-scaled` snaps to the nearest integer only when the value is within float noise of it, and floors otherwise. L3, the id collapse repeats to a fixed point and the canonical entry wins whatever the key order. L4, a percentage net band now caps the gross reach, both reaches round down to four decimals, and `fit-level` tolerates 1e-6. L5, an implausible return condemns the return before it as well as the one after. L6, a percent size that truncates to zero lots clears the size. L7, a blank dex name reads as the plain perps account. L8, `sell-room` budgets the quote fee on the whole sell, so the shortcut is slightly smaller and always plans.
 
 - L1. Integer order prices go out above the input. `hyperopen.domain.trading.market/floor-scaled` (market.cljs:216-220) adds |scaled|·1e-12 before flooring. Once price·10^decimals reaches about 1e12, that pushes the floor up one unit. Integer inputs skip the sig-fig pass, so `canonical-order-price-string` returns "1000000.000001" for a perp with szDecimals 0 at 1000000, "999939.000001" at 999939, and "10000.00000001" for a spot market with szDecimals 0 at 10000. The exchange rejects such a price: more than 5 significant figures, above the user's limit. Only very high prices on low-szDecimals markets reach it.
 - L2. Optimizer allowlist ignores alias ids. `domain/constraints.cljs:75` and `application/display_frontier.cljs:6-16` match `:instrument-id` exactly, while `engine/context.cljs` is alias-aware. Universe [hl:perp:BTC, hl:perp:ETH] with allowlist ["hl:perp:BTC"] encodes no instruments and ends in `:constraint-presolve`. Universe [hl:perp:BTC, perp:ETH] with allowlist ["perp:BTC"] throws "No item 0 in vector of length 0" from objectives via display_frontier.cljs:129. Latent: no app flow found puts "hl:" ids into `:instrument-id`; only fixtures do.
@@ -208,7 +212,7 @@ All 642 candidate commits, oldest first. Test namespaces are given without the `
 | 2026-02-23 | `c834d30490` | Fix Open Orders column layout and enforce left alignment | not testable |  | css-or-visual-only: Changes grid template and text-left/text-right alignment classes; only visual. |
 | 2026-02-24 | `011b1ceacb` | Fix market order execution parity and submit-status handling | partial | `domain.trading.market` | some behavioural parts of the fix are not caught |
 | 2026-02-24 | `2ecb0cfea8` | fix(startup): normalize stage-b dex payloads for account bootstrap | covered | `account.surface-service` |  |
-| 2026-02-24 | `396038cd6e` | Fix position TP/SL exchange payload semantics and price canonicalization | covered | `api.gateway.orders.commands` | verifier caught every part by hand edit; separate live price-precision defect found (L1) |
+| 2026-02-24 | `396038cd6e` | Fix position TP/SL exchange payload semantics and price canonicalization | covered | `api.gateway.orders.commands` | verifier caught every part by hand edit; separate price-precision defect found and fixed 2026-12-08 (L1) |
 | 2026-02-24 | `3fc9e8db50` | Fix TP/SL input parity and custom unit dropdown styling | covered | `trading.order-form-tpsl-policy` |  |
 | 2026-02-24 | `5c07123e2b` | Fix TP/SL position display and keep TP/SL cell on one line | covered | `views.account-info.vm` |  |
 | 2026-02-24 | `6c40865d4d` | Fix chart viewport defaults on asset switch | covered | `views.trading-chart.utils.chart-interop.visible-range-persistence` |  |
@@ -543,7 +547,7 @@ All 642 candidate commits, oldest first. Test namespaces are given without the `
 | 2026-06-12 | `cc18ad019e` | Fix optimizer HIP-3 icon rendering | covered | `views.asset-icon-optimizer` |  |
 | 2026-06-12 | `dcae62754a` | Reuse in-memory optimizer history across runs; fix progress step order | covered | `portfolio.optimizer.application.setup-readiness-current-history` |  |
 | 2026-06-15 | `0a24b72109` | fix(perf): make main.js bundle budget a soft advisory, not a build gate | not testable |  | tooling-build-ci-docs: Changes a JS tooling script, a budget JSON value and a CI workflow. It is not ClojureScript logic, and the budget value is a... |
-| 2026-06-15 | `53c4831e71` | Fix false spot "Not enough USDC" by re-projecting size on book ticks | covered | `trading.order-form-context-sync` | verifier caught both parts by hand edit (quote sizing); separate live percent-sizing defect found (L6) |
+| 2026-06-15 | `53c4831e71` | Fix false spot "Not enough USDC" by re-projecting size on book ticks | covered | `trading.order-form-context-sync` | verifier caught both parts by hand edit (quote sizing); separate percent-sizing defect found and fixed 2026-12-08 (L6) |
 | 2026-06-15 | `81654b69e0` | Fix spectate watchlist prefilter | covered | `account.spectate-mode-actions` |  |
 | 2026-06-15 | `db7ee904c1` | fix(perf): re-ratchet main.js bundle budget and gate it in PR CI | not testable |  | tooling-build-ci-docs: Raises a bundle-size ceiling constant in a JSON file and adds a CI workflow step. |
 | 2026-06-15 | `dff8855545` | Fix spectate start prefill flag | covered | `account.spectate-mode-actions` |  |
@@ -571,8 +575,8 @@ All 642 candidate commits, oldest first. Test namespaces are given without the `
 | 2026-06-30 | `8b5ce53f4e` | fix(optimizer): harden execution — block stale recommendations + reflect live fi | covered | `portfolio.optimizer.actions.execution` |  |
 | 2026-06-30 | `b92840b26c` | fix(optimizer): show the deciphered exchange error in the execution Detail, not  | covered | `portfolio.optimizer.application.execution-workflow` |  |
 | 2026-07-01 | `47112e579e` | fix(ci): unstick namespace and websocket gates | not testable |  | test-only-change: Only changes websocket runtime_test.cljs to make a timing-based coalescing test deterministic with a manual scheduler; no src cha... |
-| 2026-07-01 | `9c3adc60dd` | fix(optimizer): compact constraints panel with fixed-scale exposure pad + sticky | partial | `portfolio.optimizer.domain.exposure-policy` | same patch as a39f8c9de0; percent net bands are a live ratchet (L4) |
-| 2026-07-01 | `a39f8c9de0` | fix(optimizer): compact constraints panel with fixed-scale exposure pad + sticky | partial | `portfolio.optimizer.domain.exposure-policy` | absolute net bands covered (writer-proven); percent net bands are a live ratchet (L4) |
+| 2026-07-01 | `9c3adc60dd` | fix(optimizer): compact constraints panel with fixed-scale exposure pad + sticky | partial | `portfolio.optimizer.domain.exposure-policy` | same patch as a39f8c9de0; percent net bands fixed 2026-12-08 (L4) |
+| 2026-07-01 | `a39f8c9de0` | fix(optimizer): compact constraints panel with fixed-scale exposure pad + sticky | partial | `portfolio.optimizer.domain.exposure-policy` | absolute net bands covered (writer-proven); percent net bands fixed 2026-12-08 (L4) |
 | 2026-07-01 | `a3e9c8f851` | fix(optimizer): keep policy pickers visible for Black-Litterman + refresh Playwr | code gone |  | The branch that replaced the whole pane with the BL workspace was removed; policy-pane at HEAD always renders objective/constraints/model sections... |
 | 2026-07-01 | `ffbffb1164` | fix(vaults): tolerate unavailable index cache storage | covered | `vaults.infrastructure.list-cache` |  |
 | 2026-07-02 | `053a6dc36f` | fix(optimizer): declutter universe rows, clarify return-view confidence | not testable |  | css-or-visual-only: Removes per-row chips, resizes buttons and relabels a control; correctness is presentational with no generalisable rule. |
@@ -630,7 +634,7 @@ All 642 candidate commits, oldest first. Test namespaces are given without the `
 | 2026-07-05 | `cddccdf472` | fix(optimizer): price market orders to cross + surface row rejections | covered | `portfolio.optimizer.application.execution` |  |
 | 2026-07-05 | `cea7a67941` | fix(optimizer): recompute alignment calendars poisoned by the fetch superset | covered | `portfolio.optimizer.application.history-loader.api-v2.alignment` |  |
 | 2026-07-05 | `e7f01a2d40` | fix(optimizer): give proxy picker its own row, drop BETA chip | not testable |  | css-or-visual-only: Layout move of a dropdown (clipped width) and removal of a chip; correctness is visual. |
-| 2026-07-05 | `f7770d15d1` | fix(optimizer): stop doubling the dex prefix on named-DEX position ids | covered | `portfolio.optimizer.application.current-portfolio` | writer-proven only (verifier did not mutate); separate live id-migration defects found (L3) |
+| 2026-07-05 | `f7770d15d1` | fix(optimizer): stop doubling the dex prefix on named-DEX position ids | covered | `portfolio.optimizer.application.current-portfolio` | writer-proven only (verifier did not mutate); separate id-migration defects found and fixed 2026-12-08 (L3) |
 | 2026-07-06 | `221186547d` | fix(optimizer): render workspace runs of saved scenarios on the draft alias | covered | `portfolio.optimizer.application.view-model.scenario` |  |
 | 2026-07-06 | `64e2faf708` | fix(optimizer): make the Modeled/Conservative chip tooltip appear instantly | not testable |  | css-or-visual-only: Replaces native title with CSS hover-card; timing and group-hover are visual/browser behaviour. |
 | 2026-07-06 | `67b2dadf1a` | fix(optimizer): make the Modeled/Conservative chip tooltip appear instantly | not testable |  | css-or-visual-only: Replaces native title with a group-hover CSS card; the fix is about hover timing/transition, only observable in a browser. |
@@ -698,7 +702,7 @@ All 642 candidate commits, oldest first. Test namespaces are given without the `
 | 2026-08-22 | `85736c4e51` | feat(portfolio): break Account Activity into sub-tabs and fix transfer direction | covered | `domain.account-ledger` |  |
 | 2026-08-22 | `cfbd3cbca1` | fix(trade): group the share card's on-by-default toggles above the opt-in ones | not a bug |  | Cosmetic reordering of a fixed list of toggles; no behavioural defect to generalise over inputs. |
 | 2026-08-23 | `6681b97b8b` | fix(optimizer): vendor osqp with its per-solve heap leak fixed | not testable |  | external-api-or-wasm-runtime: WASM heap leak inside a vendored Emscripten package; only observable by running real solves against a 16 MiB heap, no... |
-| 2026-08-23 | `841ce8853d` | fix(portfolio): reject impossible returns and stop the covariance collapsing sil | partial | `portfolio.optimizer.domain.history-series` | upward spikes covered (writer-proven); downward spikes are live (L5) |
+| 2026-08-23 | `841ce8853d` | fix(portfolio): reject impossible returns and stop the covariance collapsing sil | partial | `portfolio.optimizer.domain.history-series` | upward spikes covered (writer-proven); downward spikes fixed 2026-12-08 (L5) |
 | 2026-08-23 | `91972686aa` | fix(optimizer): unblock the bundled WASM solver and surface its fallback | not testable |  | external-api-or-wasm-runtime: Bug is a CSP header string in tools/release-assets/security_headers.mjs blocking WebAssembly in a real browser; the s... |
 | 2026-08-24 | `99c18e36d4` | fix(optimizer): fix the four defects found while doing the perf work | covered | `portfolio.optimizer.domain.closed-form-support` |  |
 | 2026-08-25 | `17f762d213` | fix(optimizer): admit long-but-sparse vaults natively via an off-calendar lane | partial | `portfolio.optimizer.application.history-loader.api-v2.sparse-lane` | flaky or slow |
@@ -750,8 +754,8 @@ All 642 candidate commits, oldest first. Test namespaces are given without the `
 | 2026-11-12 | `3d0ae96512` | fix: say why a volatility range placement is waiting, and label perp reviews | covered | `vol-range.application.monitoring-copy` |  |
 | 2026-11-12 | `5c245af7f9` | fix: never ask the venue for fills from a negative start time | covered | `vol-range.infrastructure.executor` |  |
 | 2026-11-12 | `7cc7afebe3` | fix: show a HIP-3 ladder's orders in Open Orders without a reload | covered | `runtime.effect-adapters.vol-range-execution` |  |
-| 2026-11-12 | `c70216f269` | fix: name the dex account that lacks margin in the volatility range refusal | partial | `vol-range.application.plan-margin` | three parts not caught; whitespace-only dex is live (L7) |
-| 2026-11-14 | `ac8ff89a3b` | fix: size perp vol-range sell shortcuts from the long, not short capacity | partial | `vol-range.application.plan-margin-sell-room` | plan_core wiring and four smaller parts not caught; cored-long sell shortcut is live (L8) |
+| 2026-11-12 | `c70216f269` | fix: name the dex account that lacks margin in the volatility range refusal | partial | `vol-range.application.plan-margin` | three parts not caught; whitespace-only dex fixed 2026-12-08 (L7) |
+| 2026-11-14 | `ac8ff89a3b` | fix: size perp vol-range sell shortcuts from the long, not short capacity | partial | `vol-range.application.plan-margin-sell-room` | plan_core wiring and four smaller parts not caught; cored-long sell shortcut fixed 2026-12-08 (L8) |
 | 2026-11-25 | `4d13a6be51` | fix(trade): keep the market selector reachable on laptop viewports | covered | `views.trade-view.layout-state` |  |
 | 2026-12-04 | `2932ed1301` | fix(pnl-share): make the dollar P&L opt-in on share cards | covered | `views.pnl-share.card-data` |  |
 | 2026-12-04 | `55021d5904` | fix: rename the eval local so the release build compiles again | not testable |  | tooling-build-ci-docs: A local binding named eval is rejected only by the Closure release compiler in strict mode; the behaviour is identical in no... |

@@ -212,6 +212,7 @@
             [hyperopen.domain.trading.indicators.structure-test]
             [hyperopen.domain.trading.indicators.trend-family-coverage-test]
             [hyperopen.domain.trading.indicators.volatility-family-coverage-test]
+            [hyperopen.domain.trading.market-live-defect-regression-properties-test]
             [hyperopen.domain.trading.market-order-entry-regression-properties-test]
             [hyperopen.domain.trading.market-regression-properties-test]
             [hyperopen.domain.trading.order-values-test]
@@ -570,6 +571,7 @@
             [hyperopen.portfolio.optimizer.domain.history-assumptions-test]
             [hyperopen.portfolio.optimizer.domain.history-series-regression-properties-test]
             [hyperopen.portfolio.optimizer.domain.leverage-risk-test]
+            [hyperopen.portfolio.optimizer.domain.live-defect-regression-properties-test]
             [hyperopen.portfolio.optimizer.domain.math-test]
             [hyperopen.portfolio.optimizer.domain.objectives-regression-properties-test]
             [hyperopen.portfolio.optimizer.domain.objectives-test]
@@ -1697,6 +1699,7 @@
              'hyperopen.domain.trading.indicators.structure-test
              'hyperopen.domain.trading.indicators.trend-family-coverage-test
              'hyperopen.domain.trading.indicators.volatility-family-coverage-test
+             'hyperopen.domain.trading.market-live-defect-regression-properties-test
              'hyperopen.domain.trading.market-order-entry-regression-properties-test
              'hyperopen.domain.trading.market-regression-properties-test
              'hyperopen.domain.trading.order-values-test
@@ -2055,6 +2058,7 @@
              'hyperopen.portfolio.optimizer.domain.history-assumptions-test
              'hyperopen.portfolio.optimizer.domain.history-series-regression-properties-test
              'hyperopen.portfolio.optimizer.domain.leverage-risk-test
+             'hyperopen.portfolio.optimizer.domain.live-defect-regression-properties-test
              'hyperopen.portfolio.optimizer.domain.math-test
              'hyperopen.portfolio.optimizer.domain.objectives-regression-properties-test
              'hyperopen.portfolio.optimizer.domain.objectives-test
