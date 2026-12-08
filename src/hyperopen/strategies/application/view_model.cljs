@@ -257,7 +257,9 @@
                        :short-usd (sum-by #(when (neg? %) (- %)) targets)
                        :projected-margin-usd (or (:projected-margin-usd run)
                                                  (when (seq margins) (reduce + 0 margins)))
-                       :gross-usd (sleeves/gross-usd sleeve)
+                       :gross-usd (if (seq targets)
+                                    (sum-by #(js/Math.abs %) targets)
+                                    (sleeves/gross-usd sleeve))
                        :runner-health (or (:runner-health run) :not-started)
                        :paper-only-warning? true
                        :next-step step}

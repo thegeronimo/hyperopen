@@ -33,8 +33,11 @@
   (and (number? x) (js/isFinite x)))
 
 (defn run-id
-  [sleeve-id cycle-id]
-  (str "run-" sleeve-id "-" cycle-id))
+  "Deterministic run id. Replay runs carry their own prefix so a replay of a
+  week never overwrites, or blocks, the paper or live run of that week."
+  ([sleeve-id cycle-id] (run-id sleeve-id cycle-id :paper))
+  ([sleeve-id cycle-id provenance]
+   (str (if (= :replay provenance) "replay-" "run-") sleeve-id "-" cycle-id)))
 
 (defn resolved-parameters
   "Every declared parameter at the sleeve's value, else the document default."
@@ -76,7 +79,7 @@
   `week-anchor-ms`, with `provenance` `:paper`, `:live` or `:replay`."
   [document sleeve week-anchor-ms provenance]
   (let [cycle-id (:cycle-id (schedule/step-at (:schedule document) (+ week-anchor-ms minute-ms)))]
-    {:id (run-id (:id sleeve) cycle-id)
+    {:id (run-id (:id sleeve) cycle-id provenance)
      :sleeve-id (:id sleeve)
      :strategy-id (:id document)
      :strategy-version (:version document)

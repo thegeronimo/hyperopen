@@ -38,6 +38,9 @@
 (deftest new-run-is-deterministic-and-valid-test
   (let [run (cycle/new-run fx/document sleeve anchor :paper)]
     (is (= "run-sleeve-1-2027-W02" (:id run)))
+    (is (= "run-sleeve-1-2027-W02" (:id (cycle/new-run fx/document sleeve anchor :live))))
+    (is (= "replay-sleeve-1-2027-W02" (:id (cycle/new-run fx/document sleeve anchor :replay)))
+        "a replay never shares the week's paper or live run id")
     (is (= :scheduled (:state run)))
     (is (= anchor (:cycle-start-ms run)))
     (is (s/valid? ::contracts/run run) (s/explain-str ::contracts/run run))
