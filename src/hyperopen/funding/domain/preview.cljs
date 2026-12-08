@@ -111,8 +111,10 @@
                           :toPerp to-perp?}}})))
 
 (defn send-preview
-  [_state modal]
+  [state modal]
   (let [token (amounts/non-blank-text (:send-token modal))
+        wire-token (when token
+                     (spot-tokens/wire-token-id state {:coin token :token token}))
         symbol (or (amounts/non-blank-text (:send-symbol modal))
                    token
                    "Asset")
@@ -153,13 +155,17 @@
       {:ok? false
        :display-message "Amount exceeds available balance."}
 
+      (nil? wire-token)
+      {:ok? false
+       :display-message (str "Token data for " symbol " is still loading. Try again in a moment.")}
+
       :else
       {:ok? true
        :request {:action {:type "sendAsset"
                           :destination destination
                           :sourceDex "spot"
                           :destinationDex "spot"
-                          :token token
+                          :token wire-token
                           :amount (amounts/amount->text amount)
                           :fromSubAccount ""}}})))
 
@@ -204,12 +210,20 @@
 
       :else nil)))
 
+(defn withdraw-wire-token
+  "Wire token id the Hyperunit withdrawal's `sendAsset` must name: the asset's
+   Hyperliquid spot coin (`UBTC` for Bitcoin) resolved through spot metadata.
+   Nil when the asset has no spot coin or spot metadata has not loaded."
+  [state selected-asset]
+  (when-let [spot-coin (amounts/non-blank-text (:spot-coin selected-asset))]
+    (spot-tokens/wire-token-id state {:coin spot-coin})))
+
 (defn withdraw-request-action
-  [selected-asset amount destination destination-chain]
+  [selected-asset amount destination destination-chain wire-token]
   (if (= :hyperunit-address (:flow-kind selected-asset))
     {:type "hyperunitSendAssetWithdraw"
      :asset (name (:key selected-asset))
-     :token (or (:symbol selected-asset) "Asset")
+     :token wire-token
      :amount (amounts/amount->text amount)
      :destination destination
      :destinationChain destination-chain
@@ -227,20 +241,30 @@
         destination (withdraw-destination flow-kind (:destination-input modal))
         max-amount (availability/withdraw-max-amount state selected-asset)
         min-amount (assets-domain/withdraw-minimum-amount selected-asset)
+        wire-token (withdraw-wire-token state selected-asset)
         display-message (withdraw-preview-error {:selected-asset selected-asset
                                                  :destination destination
                                                  :destination-chain destination-chain
                                                  :max-amount max-amount
                                                  :amount amount
                                                  :min-amount min-amount})]
-    (if (seq display-message)
+    (cond
+      (seq display-message)
       {:ok? false
        :display-message display-message}
+
+      (and (= flow-kind :hyperunit-address) (nil? wire-token))
+      {:ok? false
+       :display-message (str "Token data for " (or (:symbol selected-asset) "this asset")
+                             " is still loading. Try again in a moment.")}
+
+      :else
       {:ok? true
        :request {:action (withdraw-request-action selected-asset
                                                   amount
                                                   destination
-                                                  destination-chain)}})))
+                                                  destination-chain
+                                                  wire-token)}})))
 
 (defn deposit-preview
   [state modal]

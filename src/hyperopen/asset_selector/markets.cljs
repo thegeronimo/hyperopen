@@ -234,6 +234,17 @@
              (some->> (market-index/base-coin-token coin*) (get base-index) :market)
              (spot-market-by-base-token market-by-key coin*)))))))
 
+(defn resolve-perp-market-by-coin
+  "Resolve a PERP market for a coin, never a spot pair or outcome. A position's
+   close, margin and TP/SL actions must target the perp asset; when the perp is
+   missing from the catalog, `resolve-market-by-coin` falls through to a spot
+   pair with the same base token, and an action signed against that asset id
+   would trade the user's spot balance instead. Returns nil in that case."
+  [market-by-key coin]
+  (let [market (resolve-market-by-coin market-by-key coin)]
+    (when (= :perp (:market-type market))
+      market)))
+
 (defn bare-spot-token-market
   "The spot market a bare spot-token name stands for, when the name is not a
    market coin itself. Spot balances name tokens (\"KHYPE\") while the venue only

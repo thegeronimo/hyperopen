@@ -429,3 +429,11 @@
                               :coin "BTC"
                               :base "BTC"}}
                  "BTC"))))))
+
+(deftest resolve-perp-market-by-coin-never-returns-a-spot-pair-test
+  (let [spot {:key "spot:HYPE/USDC" :coin "HYPE/USDC" :base "HYPE" :quote "USDC" :market-type :spot}
+        perp {:key "perp:HYPE" :coin "HYPE" :market-type :perp}]
+    (is (nil? (markets/resolve-perp-market-by-coin {"spot:HYPE/USDC" spot} "HYPE")))
+    (is (= "perp:HYPE"
+           (:key (markets/resolve-perp-market-by-coin {"spot:HYPE/USDC" spot "perp:HYPE" perp} "HYPE"))))
+    (is (nil? (markets/resolve-perp-market-by-coin {} "HYPE")))))

@@ -57,3 +57,18 @@
     (is (= "2.5" (:amount-input updated)))
     (is (true? (:ok? submit)))
     (is (= 2500000 (get-in submit [:request :action :ntli])))))
+
+(deftest position-margin-never-targets-a-same-base-spot-pair-when-the-perp-is-missing-test
+  (let [row (fixtures/sample-position-row "HYPE" 10 "0.500")
+        state {:asset-selector {:market-by-key {"spot:HYPE/USDC" {:key "spot:HYPE/USDC"
+                                                                  :coin "HYPE/USDC"
+                                                                  :base "HYPE"
+                                                                  :quote "USDC"
+                                                                  :market-type :spot
+                                                                  :asset-id 10107}}}}
+        modal (-> (position-margin/from-position-row state row)
+                  (assoc :available-to-add 10)
+                  (position-margin/set-modal-field [:amount-input] "2"))
+        submit (position-margin/prepare-submit state modal)]
+    (is (false? (:ok? submit)))
+    (is (nil? (:request submit)))))

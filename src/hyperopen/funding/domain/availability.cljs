@@ -128,7 +128,7 @@
     (withdrawable-usdc state)
 
     :else
-    (or (spot-asset-available state (:symbol asset))
+    (or (spot-asset-available state (or (:spot-coin asset) (:symbol asset)))
         0)))
 
 (defn withdraw-available-list-display

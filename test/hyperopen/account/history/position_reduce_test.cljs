@@ -176,3 +176,38 @@
     (is (= "50.5" (:size-percent-input popover)))
     (is (= 50.5 (position-reduce/configured-size-percent popover)))
     (is (= "2.525" (submitted-size popover)))))
+
+(def ^:private spot-pair-sharing-the-perp-base
+  {"spot:HYPE/USDC" {:key "spot:HYPE/USDC"
+                     :coin "HYPE/USDC"
+                     :base "HYPE"
+                     :quote "USDC"
+                     :market-type :spot
+                     :asset-id 10107
+                     :szDecimals 2
+                     :mark 25}})
+
+(deftest position-reduce-never-closes-a-perp-against-a-same-base-spot-pair-test
+  (let [row {:key "HYPE"
+             :position {:coin "HYPE"
+                        :szi "10"
+                        :entryPx "25"
+                        :markPx 25}
+             :mark-price "25"}
+        popover (position-reduce/from-position-row row)
+        missing-perp (position-reduce/prepare-submit
+                      {:asset-selector {:market-by-key spot-pair-sharing-the-perp-base}}
+                      popover)
+        with-perp (position-reduce/prepare-submit
+                   {:asset-selector {:market-by-key (assoc spot-pair-sharing-the-perp-base
+                                                           "perp:HYPE" {:key "perp:HYPE"
+                                                                        :coin "HYPE"
+                                                                        :market-type :perp
+                                                                        :asset-id 159
+                                                                        :szDecimals 2
+                                                                        :mark 25})}}
+                   popover)]
+    (is (false? (:ok? missing-perp)))
+    (is (nil? (:request missing-perp)))
+    (is (= {:a 159 :b false :r true}
+           (select-keys (get-in with-perp [:request :action :orders 0]) [:a :b :r])))))

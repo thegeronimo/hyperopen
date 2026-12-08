@@ -188,7 +188,7 @@
   (let [state (-> (base-state)
                   (assoc-in [:spot :clearinghouse-state :balances]
                             [{:coin "USDC" :available "12.5" :total "12.5" :hold "0"}
-                             {:coin "BTC" :available "1.25" :total "1.25" :hold "0"}])
+                             {:coin "UBTC" :available "1.25" :total "1.25" :hold "0"}])
                   (assoc-in [:funding-ui :modal]
                             {:open? true
                              :mode :withdraw
@@ -324,7 +324,7 @@
                   (assoc :account {:mode :unified})
                   (assoc-in [:spot :clearinghouse-state :balances]
                             [{:coin "USDC" :available "360.793551" :total "360.793551" :hold "0"}
-                             {:coin "BTC" :available "1.25" :total "1.25" :hold "0"}])
+                             {:coin "UBTC" :available "1.25" :total "1.25" :hold "0"}])
                   (assoc-in [:webdata2 :clearinghouseState]
                             {:availableToWithdraw "0"
                              :marginSummary {:accountValue "0"

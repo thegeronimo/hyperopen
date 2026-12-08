@@ -315,7 +315,7 @@
           dex (:dex popover)]
       (let [markets* (vals (or market-by-key {}))
             exact (some #(when (candidate-market? % coin dex) %) markets*)
-            fallback (markets/resolve-market-by-coin market-by-key coin)]
+            fallback (markets/resolve-perp-market-by-coin market-by-key coin)]
         (or exact fallback)))))
 
 (defn- resolve-market-asset-id

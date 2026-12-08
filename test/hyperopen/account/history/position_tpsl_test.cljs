@@ -374,3 +374,17 @@
     (is (= "100,25" (:tp-price resized)))
     (is (= "97" (:sl-price resized)))
     (is (= {:tp-trigger 100.25 :sl-trigger 97} (trigger-prices resized)))))
+
+(deftest prepare-submit-never-targets-a-same-base-spot-pair-when-the-perp-is-missing-test
+  (let [modal (-> (position-tpsl/from-position-row
+                   (fixtures/sample-position-row "HYPE" 10 "0.500"))
+                  (assoc :tp-price "11"))
+        state {:asset-selector {:market-by-key {"spot:HYPE/USDC" {:key "spot:HYPE/USDC"
+                                                                  :coin "HYPE/USDC"
+                                                                  :base "HYPE"
+                                                                  :quote "USDC"
+                                                                  :market-type :spot
+                                                                  :asset-id 10107}}}}
+        result (position-tpsl/prepare-submit state modal)]
+    (is (false? (:ok? result)))
+    (is (nil? (:request result)))))
