@@ -212,6 +212,7 @@
   (is (nil? (executor/exit-guard {:run {:state :exit-submitted}})))
   (is (= :run/stale (executor/exit-guard {:run {:state :holding}})))
   (is (= :run/missing (executor/exit-guard {:run nil})))
+  (is (= :run/held (executor/exit-guard {:run {:state :exit-submitted :held-step {:step-id :exit}}})) "a held run sends no closes until confirmed")
   (is (nil? (executor/flatten-guard {:run {:state :holding :flatten-requested-at-ms 1}})))
   (is (= :run/not-requested (executor/flatten-guard {:run {:state :holding}})))
   (is (= :run/ended (executor/flatten-guard {:run {:state :aborted :flatten-requested-at-ms 1}}))))

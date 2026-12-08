@@ -25,6 +25,17 @@
     (is (= :entry (get-in sleeve [:next-step :id])))
     (is (true? (:removable? sleeve)))))
 
+(deftest pending-action-reaches-the-sleeve-screens-test
+  (let [held (assoc-in (with-sleeve) [:strategies :runs "r1"]
+                       {:id "r1" :sleeve-id sleeve-id :strategy-id :weekend-reversal :strategy-version 1 :provenance :paper
+                        :state :holding :cycle-start-ms 1 :held-step {:step-id :exit}
+                        :attention [{:id "r1/held-exit/2" :kind :held-exit :at-ms 2 :message "The exit is late."}]})
+        model (vm/current-run-model held sleeve-id saturday-11 false)]
+    (is (= {:kind :held-exit :label "Confirm and close now" :action [[:actions/strategies-confirm-resume sleeve-id]] :message "The exit is late."}
+           (:pending-action model)))
+    (is (true? (-> (vm/home-model held saturday-11) :strategies first :sleeves first :needs-action?)))
+    (is (nil? (:pending-action (vm/current-run-model (with-sleeve) sleeve-id saturday-11 false))))))
+
 (deftest home-sleeve-removable-test
   (let [home-sleeve (fn [state] (-> (vm/home-model state saturday-11) :strategies first :sleeves first))
         armed (assoc-in (with-sleeve) [:strategies :sleeves sleeve-id :armed?] true)

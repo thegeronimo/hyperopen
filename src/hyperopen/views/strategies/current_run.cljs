@@ -218,6 +218,15 @@
                      :action [[:actions/strategies-set-dev-clock nil] [:actions/strategies-tick]]})]
     [:div {:class ["hidden"]}]))
 
+(defn- pending-action-banner
+  [{:keys [kind label action message]}]
+  [:div {:class ["flex" "flex-wrap" "items-center" "gap-3" "rounded-lg" "border" "border-ho-border-sell" "bg-ho-sell-soft-deep" "p-3"]
+         :data-role "strategies-pending-action"
+         :data-kind (name kind)}
+   [:span {:class ["text-sm" "text-ho-text"]} (or message "This run needs you.")]
+   [:div {:class ["ml-auto"]}
+    (shared/button {:label label :primary? true :data-role "strategies-pending-action-button" :action action})]])
+
 (defn- approval-panel
   [sleeve-id {:keys [state orders-count long-usd short-usd projected-margin-usd window-end-clock answered total]}]
   [:div {:class ["space-y-2" "rounded-lg" "border" "border-ho-warn" "bg-ho-bg" "p-3"]
@@ -257,11 +266,12 @@
 
 (defn current-run-view
   [{:keys [header table empty-reason strategy-name sleeve-id result replay dev-clock step-log
-           approval show-orders? residual-count run-detail-path] :as model}
+           approval show-orders? residual-count run-detail-path pending-action] :as model}
    _opts]
   [:div {:class ["min-w-0" "flex-1" "space-y-4"] :data-role "strategies-current-run"}
    [:h1 {:class ["text-xl" "text-ho-text"]} (or strategy-name "This weekend")]
    (header-strip header model)
+   (if pending-action (pending-action-banner pending-action) [:div {:class ["hidden"]}])
    (residual-alert residual-count)
    (if approval (approval-panel sleeve-id approval) [:div {:class ["hidden"]}])
    (signal-table table empty-reason show-orders?)

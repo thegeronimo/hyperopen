@@ -20,6 +20,7 @@
 (def ^:private watcher-path [:strategies :watcher])
 (def ^:private persisted-path (conj contracts/ui-path :persisted?))
 (def ^:private tick-action [[:actions/strategies-tick]])
+(def ^:private load-action [[:actions/strategies-ensure-loaded]])
 
 (defonce ^:private interval-id (atom nil))
 (defonce ^:private visibility-listener (atom nil))
@@ -39,11 +40,15 @@
        (reset! tick-scheduled? false)
        (tick! ctx)))))
 
+(defn- held-run-ids [state]
+  (into #{} (comp (filter :held-step) (map :id)) (vals (get-in state contracts/runs-path))))
+
 (defn- wake-inputs-changed? [old-state new-state]
   (or (and (true? (get-in new-state persisted-path))
            (not (true? (get-in old-state persisted-path))))
       (not= (get-in old-state contracts/dev-clock-path)
-            (get-in new-state contracts/dev-clock-path))))
+            (get-in new-state contracts/dev-clock-path))
+      (seq (remove (held-run-ids new-state) (held-run-ids old-state)))))
 
 (defn- install-visibility-listener! [{:keys [document] :as ctx}]
   (when-let [{:keys [doc f]} @visibility-listener]
@@ -72,4 +77,5 @@
     (install-visibility-listener! ctx)
     (when-let [id @interval-id] (platform/clear-interval! id))
     (reset! interval-id (platform/set-interval! #(tick! ctx) tick-interval-ms))
+    (dispatch! store nil load-action)
     store))

@@ -163,6 +163,19 @@
       (is (= :live (get-in state [:strategies :sleeves sleeve-id :mode])))
       (is (= [] (actions/set-sleeve-mode state sleeve-id :bogus))))))
 
+(deftest dismiss-attention-test
+  (let [{:keys [state sleeve-id]} (with-sleeve)
+        {:keys [effects state]} (run-action state actions/dismiss-attention sleeve-id "r1/late-exit/5")]
+    (is (= #{"r1/late-exit/5"} (get-in state (conj contracts/sleeves-path sleeve-id :attention-read-ids))))
+    (let [kept (assoc-in state (conj contracts/runs-path "r1") {:id "r1"})
+          {:keys [state]} (run-action kept actions/dismiss-attention sleeve-id "r2/x/1")]
+      (is (= #{"r1/late-exit/5" "r2/x/1"} (get-in state (conj contracts/sleeves-path sleeve-id :attention-read-ids))) "marks of runs still stored are kept")
+      (let [{:keys [state]} (run-action state actions/dismiss-attention sleeve-id "r1/y/2")]
+        (is (= #{"r1/late-exit/5" "r1/y/2"} (get-in state (conj contracts/sleeves-path sleeve-id :attention-read-ids))) "a mark of a run no longer stored is pruned")))
+    (is (= 1 (count (io-effects effects))) "the mark is persisted with the sleeve")
+    (is (= [] (actions/dismiss-attention state "missing" "x"))))
+  (is (= [[:effects/save [:header-ui :strategies-inbox-open?] true]] (actions/set-inbox-open {} true))))
+
 (deftest remove-sleeve-test
   (let [{:keys [state sleeve-id]} (with-sleeve)
         {:keys [effects state]} (run-action state actions/remove-sleeve sleeve-id)]

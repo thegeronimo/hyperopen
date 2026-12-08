@@ -92,6 +92,7 @@
   (cond
     (nil? run) :run/missing
     (not= :exit-submitted (:state run)) :run/stale
+    (some? (:held-step run)) :run/held
     :else nil))
 
 (defn flatten-guard

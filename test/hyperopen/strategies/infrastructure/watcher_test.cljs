@@ -52,12 +52,15 @@
 (defn- new-store []
   (atom {:strategies {:ui {:persisted? false} :dev {:clock-ms nil} :watcher {:last-tick-ms nil}}}))
 
+(def ^:private tick [:actions/strategies-tick])
+(def ^:private load [:actions/strategies-ensure-loaded])
+
 (defn- install! [store doc]
   (watcher/install-strategies-watcher!
    {:store store :document doc :now-ms-fn (constantly 0)
-    :dispatch! (fn [_ _ actions] (swap! dispatched into actions))}))
-
-(def ^:private tick [:actions/strategies-tick])
+    :dispatch! (fn [_ _ actions] (swap! dispatched into actions))})
+  (is (= [load] (take-last 1 @dispatched)) "installing asks for the stored runs, on every route")
+  (reset! dispatched []))
 
 (deftest install-writes-the-watcher-state-test
   (let [store (new-store)]
@@ -65,6 +68,16 @@
     (is (= {:last-tick-ms nil :installed? true :interval-ms 20000} (get-in @store [:strategies :watcher])))
     (is (= 20000 @interval-ms))
     (is (= [] @dispatched) "installing alone does not tick")))
+
+(deftest a-lifted-hold-ticks-once-test
+  (let [store (new-store)]
+    (install! store (:doc (fake-document false)))
+    (swap! store assoc-in [:strategies :runs "r1"] {:id "r1" :held-step {:step-id :exit}})
+    (flush!)
+    (is (= [] @dispatched) "holding does not tick")
+    (swap! store update-in [:strategies :runs "r1"] dissoc :held-step)
+    (flush!)
+    (is (= [tick] @dispatched) "a confirmed hold wakes the tick")))
 
 (deftest interval-ticks-visible-or-hidden-test
   (let [store (new-store)

@@ -186,6 +186,19 @@
     (save-sleeve-effects state (f sleeve))
     []))
 
+(defn dismiss-attention
+  "Mark one mailbox entry of the sleeve's runs as read; the marks live on the
+  sleeve so a finished run is never committed again for it."
+  [state sleeve-id entry-id]
+  (let [run-ids (set (keys (get-in state contracts/runs-path)))
+        of-a-run? (fn [id] (some #(str/starts-with? id (str % "/")) run-ids))]
+    (update-sleeve state sleeve-id
+                   #(assoc % :attention-read-ids (into #{(str entry-id)} (filter of-a-run?) (:attention-read-ids %))))))
+
+(defn set-inbox-open
+  [_state open?]
+  [[:effects/save [:header-ui :strategies-inbox-open?] (true? open?)]])
+
 (defn set-sleeve-account
   "Move the sleeve to the owner's main account or one of its subaccounts.
   Any other address is ignored."

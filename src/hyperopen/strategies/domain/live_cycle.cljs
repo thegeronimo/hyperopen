@@ -15,6 +15,7 @@
   `:orders` holds one record per intent cloid with the send outcome; `:fills`
   holds filled sizes at their average price."
   (:require [hyperopen.strategies.contracts :as contracts]
+            [hyperopen.strategies.domain.attention :as attention]
             [hyperopen.strategies.domain.cycle :as cycle]
             [hyperopen.strategies.domain.orders :as orders]))
 
@@ -340,6 +341,7 @@
   (if (contracts/terminal-run-state? (:state run))
     run
     (-> run
+        (dissoc :held-step)
         (assoc :state :aborted :abort-reason note)
         (cycle/log-step :flatten :aborted now-ms note))))
 
@@ -382,6 +384,7 @@
           (assoc :positions {} :flatten-requested? false :runner-health :ok :runner-note nil)
           (abort now-ms note))
       (-> run*
+          (cond-> (>= passes flatten-pass-limit) (attention/note-flatten-exhausted now-ms flatten-pass-limit))
           (assoc :flatten-requested? (< passes flatten-pass-limit)
                  :runner-health (cond refused :send-refused error :send-error read :ok :else :read-error)
                  :runner-note (cond refused (str "flatten: refused (" (name refused) ")")

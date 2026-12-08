@@ -69,6 +69,9 @@
    :actions/strategies-execution-failed ::sleeve-message-args
    :actions/strategies-flatten ::sleeve-id-args
    :actions/strategies-flattened ::sleeve-map-args
+   :actions/strategies-confirm-resume ::sleeve-id-args
+   :actions/strategies-dismiss-attention ::sleeve-text-args
+   :actions/strategies-set-inbox-open ::common/boolean-args
    :actions/strategies-ensure-loaded ::common/no-args
    :actions/strategies-set-portfolio-view ::portfolio-view-args
    :actions/strategies-select-report-group (s/tuple ::text)

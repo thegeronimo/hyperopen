@@ -1,5 +1,6 @@
 (ns hyperopen.views.header-view
-  (:require [hyperopen.views.header.navigation :as navigation]
+  (:require [hyperopen.views.header.inbox :as inbox]
+            [hyperopen.views.header.navigation :as navigation]
             [hyperopen.views.header.settings :as settings]
             [hyperopen.views.header.spectate :as spectate]
             [hyperopen.views.header.vm :as vm]
@@ -37,7 +38,7 @@
 
 (defn header-view
   [state]
-  (let [{:keys [account-selector brand desktop-nav-items mobile-menu-open? mobile-nav more-nav settings spectate wallet]}
+  (let [{:keys [account-selector brand desktop-nav-items inbox mobile-menu-open? mobile-nav more-nav settings spectate wallet]}
         (vm/header-vm state)]
     [:div {:class ["contents"]
            :data-role "header-shell"}
@@ -71,6 +72,8 @@
          (wallet/render (assoc wallet :account-selector account-selector))
          [:div {:class ["relative" "flex" "items-center" "gap-1.5" "sm:gap-2"]
                 :data-role "header-settings-toolbar"}
+          (inbox/render-trigger inbox)
+          (inbox/render-shell inbox)
           (settings/render-trigger settings)
           (settings/render-shell settings)]]]]]
      (active-subaccount-banner (:active-subaccount account-selector))]))

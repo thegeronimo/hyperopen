@@ -11,6 +11,7 @@
   (:require [clojure.string :as str]
             [hyperopen.router :as router]
             [hyperopen.strategies.actions :as actions]
+            [hyperopen.strategies.application.inbox-model :as inbox-model]
             [hyperopen.strategies.application.replay :as replay]
             [hyperopen.strategies.application.sleeves :as sleeves]
             [hyperopen.strategies.contracts :as contracts]
@@ -110,6 +111,7 @@
    :last-run-summary (last-run-summary state (:id sleeve))
    :run-state (:state (sleeves/current-run state (:id sleeve)))
    :removable? (removable-sleeve? state sleeve)
+   :needs-action? (inbox-model/run-needs-action? (sleeves/current-run state (:id sleeve)))
    :next-step (next-step (or (sleeves/document-for-sleeve state sleeve) document) now-ms)})
 
 (defn- latest-documents
@@ -347,6 +349,9 @@
                                                :projected-margin-usd (or (:projected-margin-usd run)
                                                                          (when (seq margins) (reduce + 0 margins)))})
        :residual-count (residual-count run)
+       :pending-action (when-let [pending (and run (not (contracts/terminal-run-state? (:state run))) (inbox-model/pending-action run))]
+                         (assoc pending :message (or (:message (last (filter #(= (:kind pending) (:kind %)) (:attention run))))
+                                                     (:runner-note run))))
        :run-detail-path (when (and run (contracts/terminal-run-state? (:state run)))
                           (actions/run-path (:strategy-id sleeve) (:id run)))
        :replay (replay-model state sleeve-id)

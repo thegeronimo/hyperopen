@@ -15,6 +15,7 @@
   handler re-reads the sleeve, document and run from the current state."
   (:require [hyperopen.strategies.application.sleeves :as sleeves]
             [hyperopen.strategies.contracts :as contracts]
+            [hyperopen.strategies.domain.attention :as attention]
             [hyperopen.strategies.domain.cycle :as cycle]
             [hyperopen.strategies.domain.live-cycle :as live-cycle]
             [hyperopen.strategies.domain.schedule :as schedule]
@@ -73,8 +74,9 @@
   or nil once that week's run has finished."
   [state document sleeve now-ms]
   (or (sleeves/current-run state (:id sleeve))
-      (new-run-unless-finished state document sleeve
-                               (schedule/week-anchor-ms (get-in document [:schedule :zone]) now-ms))))
+      (some-> (new-run-unless-finished state document sleeve
+                                       (schedule/week-anchor-ms (get-in document [:schedule :zone]) now-ms))
+              (assoc :created-at-ms now-ms))))
 
 (defn universe-coins
   "Coins the document's universe may draw from: the `:universe-coins`
@@ -118,8 +120,8 @@
   [document sleeve run {:keys [status step]} now-ms]
   (let [resolution (if (= :missed status) (cycle/missed-resolution step) :live)]
     (case resolution
-      :skip (commit-effect (cycle/skip-run run step now-ms
-                                          (str "The " (name (:id step)) " window was missed."))
+      :skip (commit-effect (cond-> (cycle/skip-run run step now-ms (str "The " (name (:id step)) " window was missed."))
+                             (< (or (:created-at-ms run) 0) (:window-end-ms step)) (attention/note-missed-entry step now-ms))
                            (:id step))
       :reconstruct (read-effect document run step :reconstruct now-ms)
       (if (cycle/needs-read? step)
@@ -161,7 +163,9 @@
 
       :exit
       (cond
-        (= :holding run-state) (commit-effect (live-cycle/begin-exit run step now-ms) :exit)
+        (= :holding run-state) (commit-effect (-> (live-cycle/begin-exit run step now-ms)
+                                                  (attention/note-late-exit step now-ms))
+                                              :exit)
         (= :exit-submitted run-state) [:effects/strategies-io :execute-exit
                                        (assoc params :document document :run run :now-ms now-ms)]
         :else (paper-work document sleeve run due now-ms))
@@ -192,11 +196,19 @@
   scheduled step."
   [state document sleeve now-ms]
   (when-let [run (open-or-new-run state document sleeve now-ms)]
-    (if (flatten-pending? run)
-      (flatten-effect document sleeve run now-ms)
-      (when-let [due (cycle/due-step document run now-ms)]
-        (if (live-cycle/live-run? run)
+    (cond
+      (flatten-pending? run) (flatten-effect document sleeve run now-ms)
+      (attention/held? run) nil
+      :else
+      (when-let [{:keys [step status] :as due} (cycle/due-step document run now-ms)]
+        (cond
+          (attention/needs-hold? run step status now-ms)
+          (commit-effect (attention/hold-for-confirmation run step now-ms) (:id step))
+
+          (live-cycle/live-run? run)
           (live-work document sleeve run due now-ms)
+
+          :else
           (paper-work document sleeve run due now-ms))))))
 
 (defn tick
@@ -242,9 +254,10 @@
         now-ms (actions/now-ms state (:read-at-ms payload))]
     (if (or (nil? sleeve) (nil? step) (contains? (:steps-done run) step-id))
       [[:effects/save-many [(busy-write state disj sleeve-id)]]]
-      (let [advanced (cycle/apply-step document sleeve run step
-                                       (select-keys payload [:markets :snapshots :provenance :read-at-ms])
-                                       now-ms)]
+      (let [advanced (cond-> (cycle/apply-step document sleeve run step
+                                               (select-keys payload [:markets :snapshots :provenance :read-at-ms])
+                                               now-ms)
+                       (= :exit (:kind step)) (attention/note-late-exit step now-ms))]
         [(commit-effect advanced step-id)]))))
 
 (defn read-failed
@@ -256,6 +269,16 @@
                            run (conj (runs-write state (assoc run
                                                               :runner-health :read-error
                                                               :runner-note (str (name step-id) ": " message)))))]]))
+
+(defn confirm-resume
+  "The user confirmed the late closes of a held run: lift the hold and
+  commit; the watcher ticks once the commit lands."
+  [state sleeve-id]
+  (let [run (sleeves/current-run state sleeve-id)]
+    (if (and run (attention/held? run) (not (contains? (busy state) sleeve-id)))
+      [[:effects/save-many [(busy-write state conj sleeve-id)]]
+       (commit-effect (attention/confirm-resume run (actions/now-ms state)) (get-in run [:held-step :step-id]))]
+      [])))
 
 (defn run-committed
   "The journal accepted `run`: publish it to the projection and release its sleeve."

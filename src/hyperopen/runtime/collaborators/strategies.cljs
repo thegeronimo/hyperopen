@@ -42,6 +42,9 @@
    :strategies-execution-failed live-run-actions/execution-failed
    :strategies-flatten live-run-actions/flatten-sleeve
    :strategies-flattened live-run-actions/flattened
+   :strategies-confirm-resume run-actions/confirm-resume
+   :strategies-dismiss-attention strategies-actions/dismiss-attention
+   :strategies-set-inbox-open strategies-actions/set-inbox-open
    :strategies-ensure-loaded evaluation-actions/ensure-loaded
    :strategies-set-portfolio-view evaluation-actions/set-portfolio-view
    :strategies-select-report-group evaluation-actions/select-report-group

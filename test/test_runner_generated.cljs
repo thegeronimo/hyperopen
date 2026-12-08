@@ -613,6 +613,7 @@
             [hyperopen.state.trading.validation-and-scale-test]
             [hyperopen.strategies.actions-test]
             [hyperopen.strategies.application.evaluation-model-test]
+            [hyperopen.strategies.application.inbox-model-test]
             [hyperopen.strategies.application.replay-test]
             [hyperopen.strategies.application.run-detail-model-test]
             [hyperopen.strategies.application.sleeves-test]
@@ -620,6 +621,7 @@
             [hyperopen.strategies.application.view-model-test]
             [hyperopen.strategies.contracts-test]
             [hyperopen.strategies.document-actions-test]
+            [hyperopen.strategies.domain.attention-test]
             [hyperopen.strategies.domain.cycle-test]
             [hyperopen.strategies.domain.evaluation-test]
             [hyperopen.strategies.domain.expressions-test]
@@ -1814,6 +1816,7 @@
              'hyperopen.state.trading.validation-and-scale-test
              'hyperopen.strategies.actions-test
              'hyperopen.strategies.application.evaluation-model-test
+             'hyperopen.strategies.application.inbox-model-test
              'hyperopen.strategies.application.replay-test
              'hyperopen.strategies.application.run-detail-model-test
              'hyperopen.strategies.application.sleeves-test
@@ -1821,6 +1824,7 @@
              'hyperopen.strategies.application.view-model-test
              'hyperopen.strategies.contracts-test
              'hyperopen.strategies.document-actions-test
+             'hyperopen.strategies.domain.attention-test
              'hyperopen.strategies.domain.cycle-test
              'hyperopen.strategies.domain.evaluation-test
              'hyperopen.strategies.domain.expressions-test

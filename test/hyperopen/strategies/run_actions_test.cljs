@@ -3,6 +3,7 @@
             [hyperopen.schema.contracts.assertions :as assertions]
             [hyperopen.strategies.actions :as actions]
             [hyperopen.strategies.contracts :as contracts]
+            [hyperopen.strategies.domain.attention :as attention]
             [hyperopen.strategies.domain.cycle :as cycle]
             [hyperopen.strategies.fixtures :as fx]
             [hyperopen.strategies.registry :as registry]
@@ -163,6 +164,71 @@
           [[_ op params]] (io-effects effects)]
       (is (= :read-step op))
       (is (= [:exit :live] [(:step-id params) (:mode params)]) "the exit step resumes rather than skipping"))))
+
+(def ^:private exit-window-end (+ (:sunday-20-00 fx/january) (* 10 60000)))
+
+(deftest tick-holds-an-exit-past-the-resume-window-test
+  (let [run (run-at [:reference :signal :entry :hold])
+        state (base-state {:runs {(:id run) run}})
+        late (+ exit-window-end (* 2 3600000))
+        too-late (+ exit-window-end attention/resume-ttl-ms 60000)
+        week-later (+ too-late (* 7 86400000))
+        [[_ late-op late-params]] (io-effects (:effects (run-action state run-actions/tick late)))
+        [[_ hold-op {held :run hold-step :step-id}]] (io-effects (:effects (run-action state run-actions/tick too-late)))
+        held-state (base-state {:runs {(:id held) held}})
+        [[_ confirm-op {confirmed :run confirm-step :step-id}]] (io-effects (:effects (run-action held-state run-actions/confirm-resume sleeve-id)))
+        after (base-state {:runs {(:id confirmed) confirmed}})
+        [[_ after-op after-params]] (io-effects (:effects (run-action after run-actions/tick week-later)))]
+    (is (= [:read-step :exit] [late-op (:step-id late-params)]) "two hours late still resumes")
+    (is (= [:commit-run :exit :holding] [hold-op hold-step (:state held)]) "past 24 hours the run holds and nothing is read")
+    (is (attention/held? held))
+    (is (= [:held-exit] (mapv :kind (:attention held))))
+    (is (empty? (io-effects (:effects (run-action held-state run-actions/tick too-late)))) "a held run is left alone")
+    (is (empty? (io-effects (:effects (run-action held-state run-actions/tick week-later)))) "a week later too")
+    (is (dispatchable [:actions/strategies-confirm-resume sleeve-id]))
+    (is (= [:commit-run :exit] [confirm-op confirm-step]) "confirming commits the lifted hold")
+    (is (not (attention/held? confirmed)))
+    (is (= #{:exit} (:confirmed-steps confirmed)))
+    (is (= [:read-step :exit] [after-op (:step-id after-params)]) "the next tick reads the exit")
+    (is (empty? (io-effects (:effects (run-action (base-state) run-actions/confirm-resume sleeve-id)))) "nothing to confirm without a run")))
+
+(deftest tick-notes-a-missed-entry-for-the-mailbox-test
+  (let [run (run-at [:reference :signal])
+        state (base-state {:runs {(:id run) run}})
+        [[_ _ {:keys [run]}]] (io-effects (:effects (run-action state run-actions/tick (+ (:saturday-12-00 fx/january) (* 11 60000)))))]
+    (is (= [:missed-entry] (mapv :kind (:attention run))))
+    (is (re-find #"nothing was entered" (:message (first (:attention run)))))))
+
+(deftest a-sleeve-armed-after-the-entry-window-skips-without-a-note-test
+  (let [late (+ (:saturday-12-00 fx/january) (* 11 60000))
+        run (assoc (run-at [:reference :signal]) :created-at-ms late)
+        [[_ op {:keys [run]}]] (io-effects (:effects (run-action (base-state {:runs {(:id run) run}}) run-actions/tick late)))]
+    (is (= :commit-run op))
+    (is (= :skipped (:state run)))
+    (is (nil? (:attention run)) "the run was created after the window closed, so nothing was missed while away")))
+
+(deftest confirm-resume-marks-the-sleeve-busy-test
+  (let [run (-> (run-at [:reference :signal :entry :hold]) (assoc :held-step {:step-id :exit}))
+        state (base-state {:runs {(:id run) run}})
+        {:keys [effects]} (run-action state run-actions/confirm-resume sleeve-id)]
+    (is (= #{sleeve-id} (-> effects first second first second)))
+    (is (empty? (run-actions/confirm-resume (base-state {:runs {(:id run) run} :busy #{sleeve-id}}) sleeve-id)) "a second press while the commit is in flight does nothing")))
+
+(deftest apply-read-notes-a-late-exit-test
+  (let [run (run-at [:reference :signal :entry :hold])
+        late (+ exit-window-end (* 3 3600000))
+        coins (keys (:markets run))
+        payload {:cycle-start-ms anchor
+                 :markets (:markets run)
+                 :snapshots (into {} (map (fn [coin] [coin {:mid 100 :last-trade-age-ms 5}])) coins)
+                 :provenance :live
+                 :read-at-ms late}
+        state (-> (base-state {:runs {(:id run) run}}) (assoc-in run-actions/busy-path #{sleeve-id}))
+        [[_ op {committed :run}]] (io-effects (:effects (run-action state run-actions/apply-read sleeve-id :exit payload)))]
+    (is (= :commit-run op))
+    (is (= :flat (:state committed)))
+    (is (= [:late-exit] (mapv :kind (:attention committed))))
+    (is (re-find #"ran 3h 0m late" (:message (first (:attention committed)))))))
 
 (deftest apply-read-advances-and-commits-test
   (let [payload {:cycle-start-ms anchor

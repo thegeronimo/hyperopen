@@ -327,3 +327,6 @@
         (is (= :send-refused (:runner-health refused)))
         (is (= "flatten: refused (agent-not-ready)" (:runner-note refused)))
         (is (true? (:flatten-requested? refused)))))))
+
+(deftest abort-drops-the-hold-test
+  (is (nil? (:held-step (live-cycle/abort {:id "r" :state :holding :held-step {:step-id :exit}} 1 "Flattened by the user")))))

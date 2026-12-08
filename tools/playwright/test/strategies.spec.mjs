@@ -91,6 +91,90 @@ test.describe("Strategies section @smoke", () => {
     expect(sectionErrors).toEqual([]);
   });
 
+  async function seedHoldingRunTwoWeeksAgo(page) {
+    await page.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open("hyperopen-persistence");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const utcMondayOfTwoWeeksAgo = (() => {
+        const d = new Date(Date.now() - 14 * 86400000);
+        d.setUTCHours(5, 0, 0, 0);
+        while (d.getUTCDay() !== 1) d.setUTCDate(d.getUTCDate() - 1);
+        return d.getTime();
+      })();
+      const sleeveId = "sleeve-seeded";
+      const runId = `${sleeveId}/seeded/paper`;
+      const sleeveEdn =
+        `{:id "${sleeveId}" :strategy-id :weekend-reversal :strategy-version 1 ` +
+        `:account {:address "" :kind :main :vault-address nil} :mode :paper :armed? true ` +
+        `:allocated-usd 1000 :parameters {:universe-coins ["xyz:AAPL"]} :created-at-ms 1}`;
+      const runEdn =
+        `{:id "${runId}" :sleeve-id "${sleeveId}" :strategy-id :weekend-reversal :strategy-version 1 ` +
+        `:provenance :paper :state :holding :cycle-id "seeded" :cycle-start-ms ${utcMondayOfTwoWeeksAgo} ` +
+        `:allocated-usd 1000 :parameters {:universe-coins ["xyz:AAPL"]} :markets {} :positions {} :snapshots {} ` +
+        `:steps-done #{:reference :signal :entry :hold} :step-log [] :runner-health :ok :revision 1}`;
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(["strategies-sleeves", "strategies-journal"], "readwrite");
+        tx.objectStore("strategies-sleeves").put(
+          { "record-id": sleeveId, "schema-version": 1, "saved-at-ms": 1, edn: sleeveEdn },
+          sleeveId
+        );
+        tx.objectStore("strategies-journal").put(
+          { "record-id": runId, "schema-version": 1, "saved-at-ms": 1, kind: "run", "run-id": runId, edn: runEdn },
+          runId
+        );
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    });
+  }
+
+  test("holds an exit found weeks late, lights the mailbox on any route, and closes on confirmation", async ({ page }) => {
+    await visitRoute(page, "/strategies");
+    await clearStrategiesStores(page);
+    await seedHoldingRunTwoWeeksAgo(page);
+
+    await visitRoute(page, "/trade");
+    const inboxButton = page.locator("[data-role='header-inbox-button']");
+    await expect(inboxButton).toHaveAttribute("data-needs-action", "true", { timeout: 30_000 });
+    await expect(page.locator("[data-role='header-inbox-count']")).toHaveText("1");
+
+    await inboxButton.click();
+    const panel = page.locator("[data-role='header-inbox-panel']");
+    await expect(panel).toBeVisible();
+    const entries = panel.locator("[data-role='header-inbox-entry']");
+    await expect(entries).toHaveCount(1);
+    await expect(entries.first()).toContainText("past the 1d 0h automatic resume");
+    await panel.locator("[data-role='header-inbox-open-sleeve']").click();
+    await expect(page).toHaveURL(/\/strategies\/weekend-reversal$/);
+    await expect(page.locator("[data-role='strategies-sleeve-needs-action'], [data-role='strategies-pending-action']").first()).toBeVisible({ timeout: 30_000 });
+    const banner = page.locator("[data-role='strategies-pending-action']");
+    await expect(banner).toHaveAttribute("data-kind", "held-exit");
+    const runState = page.locator("[data-role='strategies-run-state']");
+    await expect(runState).toHaveText("Holding");
+
+    await banner.locator("[data-role='strategies-pending-action-button']").click();
+    await expect(banner).toHaveCount(0, { timeout: 30_000 });
+    await expect(runState).toHaveText("Reconciled", { timeout: 90_000 });
+    await expect(inboxButton).toHaveAttribute("data-needs-action", "false");
+    await expect(inboxButton).toHaveAttribute("data-lit", "true");
+
+    await inboxButton.click();
+    await expect(entries).toHaveCount(2);
+    await expect(panel).toContainText("late; the positions were closed when the browser came back");
+    await panel.locator("[data-role='header-inbox-dismiss']").first().click();
+    await panel.locator("[data-role='header-inbox-dismiss']").first().click();
+    await waitForIdle(page);
+    await expect(inboxButton).toHaveAttribute("data-lit", "false");
+
+    await page.goto("/strategies");
+    await expect(page.locator("[data-role='strategies-sleeve-row']")).toHaveCount(1, { timeout: 30_000 });
+    await expect(inboxButton).toHaveAttribute("data-lit", "false");
+  });
+
   test("exports the shipped document, imports an edited copy as a new version and shows it in the Portfolio tab", async ({ page }) => {
     await visitRoute(page, "/strategies");
     await clearStrategiesStores(page);
