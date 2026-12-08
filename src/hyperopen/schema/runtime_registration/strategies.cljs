@@ -23,6 +23,15 @@
    [:actions/strategies-toggle-sleeve-parameter :strategies-toggle-sleeve-parameter]
    [:actions/strategies-set-dev-clock :strategies-set-dev-clock]
    [:actions/strategies-apply-persisted :strategies-apply-persisted]
-   [:actions/strategies-apply-persisted-error :strategies-apply-persisted-error]])
+   [:actions/strategies-apply-persisted-error :strategies-apply-persisted-error]
+   [:actions/strategies-tick :strategies-tick]
+   [:actions/strategies-apply-read :strategies-apply-read]
+   [:actions/strategies-read-failed :strategies-read-failed]
+   [:actions/strategies-run-committed :strategies-run-committed]
+   [:actions/strategies-commit-failed :strategies-commit-failed]
+   [:actions/strategies-start-replay :strategies-start-replay]
+   [:actions/strategies-apply-replay :strategies-apply-replay]
+   [:actions/strategies-runs-committed :strategies-runs-committed]
+   [:actions/strategies-replay-failed :strategies-replay-failed]])
 
 (def effect-order-policy-required-action-ids #{})

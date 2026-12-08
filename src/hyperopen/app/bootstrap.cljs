@@ -17,6 +17,7 @@
             [hyperopen.vol-range.infrastructure.execution-watcher :as vol-range-execution-watcher]
             [hyperopen.vol-range.infrastructure.live-ingress :as vol-range-live-ingress]
             [hyperopen.vol-range.infrastructure.report-watcher :as vol-range-report-watcher]
+            [hyperopen.strategies.infrastructure.watcher :as strategies-watcher]
             [hyperopen.order.effects :as order-effects]
             [hyperopen.portfolio.optimizer.contracts :as optimizer-contracts]
             [hyperopen.portfolio.optimizer.infrastructure.draft-autosave :as optimizer-draft-autosave]
@@ -102,7 +103,9 @@
                                              (vol-range-freshness-watcher/install-vol-range-freshness-watcher! deps)
                                              (vol-range-execution-watcher/install-vol-range-execution-watcher! deps)
                                              (vol-range-live-ingress/install! deps)
-                                             (vol-range-report-watcher/install-vol-range-report-watcher! deps))
+                                             (vol-range-report-watcher/install-vol-range-report-watcher! deps)
+                                             (when (exists? js/document)
+                                               (strategies-watcher/install-strategies-watcher! deps)))
      :vol-range-freshness-watcher-deps
      {:store store
       :dispatch! nxr/dispatch}

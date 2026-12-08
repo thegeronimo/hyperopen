@@ -52,6 +52,56 @@
       (is (nil? (:empty-reason model)))
       (is (every? string? (map :trade-href (:table model)))))))
 
+(deftest current-run-model-run-fields-test
+  (let [reconciled {:id "r1" :sleeve-id sleeve-id :state :reconciled :cycle-id "2026-W01" :cycle-start-ms 1
+                    :runner-health :ok :runner-note "all good"
+                    :step-log [{:step-id :reference :at-ms (:friday-16-00 fx/january) :outcome :live :note "taken"}
+                               {:step-id :reconcile :at-ms (:sunday-20-30 fx/january) :outcome :reconciled}]
+                    :result {:net-return-bps 12.5 :gross-return-bps 15 :cost-bps 2.5 :result-usd 125}}
+        model (vm/current-run-model (assoc-in (with-sleeve) [:strategies :runs "r1"] reconciled) sleeve-id saturday-11 true)]
+    (is (= [:reconciled "2026-W01" "all good"] ((juxt :run-state :cycle-id :runner-note) model)))
+    (is (= :ok (get-in model [:header :runner-health])))
+    (is (= [12.5 15 2.5 125] ((juxt :net-bps :gross-bps :cost-bps :result-usd) (:result model))))
+    (is (= 2 (count (:step-log model))))
+    (is (= ["Reference" "live" "taken"] ((juxt :step-label :outcome :note) (first (:step-log model)))))
+    (is (every? string? (map :zone-clock (:step-log model))))
+    (is (every? string? (map :local-clock (:step-log model)))))
+  (let [skipped {:id "r2" :sleeve-id sleeve-id :state :skipped :skip-reason "Too few markets" :cycle-start-ms 1}
+        model (vm/current-run-model (assoc-in (with-sleeve) [:strategies :runs "r2"] skipped) sleeve-id saturday-11 false)]
+    (is (= [:skipped "Too few markets" nil] ((juxt :run-state :skip-reason :result) model)))
+    (is (false? (get-in model [:dev-clock :enabled?]))))
+  (testing "no run"
+    (let [model (vm/current-run-model (with-sleeve) sleeve-id saturday-11 true)]
+      (is (nil? (:run-state model)))
+      (is (= [] (:step-log model)))
+      (is (= {:enabled? true :clock-ms nil :label "system" :next-at-ms (:saturday-12-00 fx/january)}
+             (:dev-clock model)))
+      (is (= {:status nil :rows []} (select-keys (:replay model) [:status :rows])))))
+  (testing "the dev clock drives the countdown"
+    (let [state (assoc-in (with-sleeve) [:strategies :dev :clock-ms] (+ saturday-11 (quot fx/hour-ms 2)))
+          model (vm/current-run-model state sleeve-id saturday-11 true)]
+      (is (= (+ saturday-11 (quot fx/hour-ms 2)) (get-in model [:dev-clock :clock-ms])))
+      (is (not= "01:00:00" (get-in model [:header :countdown-label])))))
+  (testing "replay status and rows"
+    (let [replayed (fn [id start net] {:id id :sleeve-id sleeve-id :state :reconciled :provenance :replay
+                                       :cycle-id id :cycle-start-ms start :signal {:eligible-count 6}
+                                       :result {:net-return-bps net :result-usd (* 10 net)}})
+          state (-> (with-sleeve)
+                    (assoc-in [:strategies :runs "a"] (replayed "a" 1 5))
+                    (assoc-in [:strategies :runs "b"] (replayed "b" 2 7))
+                    (assoc-in [:strategies :replay sleeve-id] {:status :done :count 2}))
+          replay (:replay (vm/current-run-model state sleeve-id saturday-11 false))]
+      (is (= ["b" "a"] (mapv :id (:rows replay))))
+      (is (= [6 7 70] ((juxt :eligible-count :net-bps :result-usd) (first (:rows replay)))))
+      (is (= "2 replay runs" (:label replay)))
+      (is (false? (:busy? replay)))
+      (is (nil? (:result (vm/current-run-model state sleeve-id saturday-11 false))))
+      (is (true? (:busy? (:replay (vm/current-run-model (assoc-in state [:strategies :replay sleeve-id :status] :running)
+                                                         sleeve-id saturday-11 false)))))
+      (is (= "Replay failed: boom"
+             (:label (:replay (vm/current-run-model (assoc-in state [:strategies :replay sleeve-id] {:status :error :message "boom"})
+                                                    sleeve-id saturday-11 false))))))))
+
 (deftest settings-model-test
   (let [model (vm/settings-model (with-sleeve) sleeve-id)
         params (:parameters model)]

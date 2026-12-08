@@ -308,13 +308,14 @@
   created before the load, and mark storage as loaded. Sleeves created before
   the load are persisted now. Unreadable stored records are reported as the
   load error."
-  [state {:keys [sleeves documents unreadable]}]
+  [state {:keys [sleeves documents runs unreadable]}]
   (let [current (sleeves/sleeves state)
         merged (merge (or sleeves {}) current)
         unsaved? (seq (remove #(contains? (or sleeves {}) %) (keys current)))]
     (cond-> [[:effects/save-many
               [[registry-documents-path (merge (get-in state registry-documents-path) documents)]
                [contracts/sleeves-path merged]
+               [contracts/runs-path (merge (or runs {}) (get-in state contracts/runs-path))]
                [persisted-path true]
                [load-error-path (when (seq unreadable)
                                   (str (count unreadable) " stored Strategies record(s) could not be read."))]]]]

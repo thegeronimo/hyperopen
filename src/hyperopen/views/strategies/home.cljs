@@ -12,12 +12,15 @@
            (str " in " (vm/countdown-label countdown-ms))))))
 
 (defn- sleeve-row
-  [strategy-id {:keys [id mode armed? allocated-usd account-label next-step]}]
+  [strategy-id {:keys [id mode armed? allocated-usd account-label next-step run-state]}]
   [:div {:class ["flex" "flex-wrap" "items-center" "gap-3" "rounded-lg" "border" "border-ho-surface" "px-3" "py-2"]
          :replicant/key id
          :data-role "strategies-sleeve-row"}
    (shared/mode-badge mode)
    (shared/armed-badge armed?)
+   (if run-state
+     (shared/run-state-chip run-state "strategies-sleeve-run-state")
+     [:span {:class ["hidden"]}])
    [:span {:class ["text-sm" "text-ho-text" "num"]} (shared/format-usd allocated-usd)]
    [:span {:class ["text-xs" "text-ho-text-secondary"]} account-label]
    [:span {:class ["text-xs" "text-ho-text-secondary"] :data-role "strategies-sleeve-next-step"}

@@ -17,5 +17,8 @@
   {:registry {:documents (registry/registry-index (registry/shipped-documents))}
    :sleeves {}
    :runs {}
+   :busy #{}
+   :replay {}
+   :watcher {:last-tick-ms nil}
    :ui (ui-state)
    :dev {:clock-ms nil}})

@@ -20,6 +20,15 @@
 (s/def ::dev-clock-args (s/tuple (s/nilable number?)))
 (s/def ::persisted-args (s/tuple map?))
 (s/def ::persisted-error-args (s/tuple any?))
+(s/def ::step-id (s/or :keyword keyword? :string ::common/non-empty-string))
+(s/def ::tick-args (s/or :none (s/and vector? empty?) :now (s/tuple (s/nilable number?))))
+(s/def ::apply-read-args (s/tuple ::sleeve-id ::step-id map?))
+(s/def ::read-failed-args (s/tuple ::sleeve-id ::step-id any?))
+(s/def ::run-committed-args (s/tuple map?))
+(s/def ::sleeve-message-args (s/tuple ::sleeve-id any?))
+(s/def ::start-replay-args (s/or :sleeve (s/tuple ::sleeve-id) :sleeve-weeks (s/tuple ::sleeve-id number?)))
+(s/def ::apply-replay-args (s/tuple ::sleeve-id map?))
+(s/def ::runs-committed-args (s/tuple ::sleeve-id sequential?))
 
 (def strategies-action-args-spec-by-id
   {:actions/load-strategies-route ::common/path-args
@@ -37,4 +46,13 @@
    :actions/strategies-toggle-sleeve-parameter ::sleeve-parameter-args
    :actions/strategies-set-dev-clock ::dev-clock-args
    :actions/strategies-apply-persisted ::persisted-args
-   :actions/strategies-apply-persisted-error ::persisted-error-args})
+   :actions/strategies-apply-persisted-error ::persisted-error-args
+   :actions/strategies-tick ::tick-args
+   :actions/strategies-apply-read ::apply-read-args
+   :actions/strategies-read-failed ::read-failed-args
+   :actions/strategies-run-committed ::run-committed-args
+   :actions/strategies-commit-failed ::sleeve-message-args
+   :actions/strategies-start-replay ::start-replay-args
+   :actions/strategies-apply-replay ::apply-replay-args
+   :actions/strategies-runs-committed ::runs-committed-args
+   :actions/strategies-replay-failed ::sleeve-message-args})

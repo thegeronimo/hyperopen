@@ -1,0 +1,223 @@
+(ns hyperopen.strategies.run-actions
+  "Run-cycle action handlers (HO-SPEC-015 sections 7 and 10, Milestone 3).
+
+  The watcher dispatches `strategies-tick` on an interval, on visibility
+  changes, after the stored runs load and after the development clock moves.
+  The tick is pure: for every armed sleeve not already busy it asks the cycle
+  state machine which step is due and emits one io effect per sleeve, either
+  a venue read (`:read-step`) or a journal commit (`:commit-run`) of the run
+  advanced by a step that needs no read. The sleeve is marked busy until the
+  commit (or failure) comes back, so a second tick, tab or reload cannot run
+  the same step twice. The journal is written before the projection: the
+  `:runs` map only changes in `run-committed`.
+
+  Async adapters dispatch back only what they read or were given; every
+  handler re-reads the sleeve, document and run from the current state."
+  (:require [hyperopen.strategies.application.sleeves :as sleeves]
+            [hyperopen.strategies.contracts :as contracts]
+            [hyperopen.strategies.domain.cycle :as cycle]
+            [hyperopen.strategies.domain.schedule :as schedule]
+            [hyperopen.strategies.actions :as actions]))
+
+(def busy-path (conj contracts/state-path :busy))
+(def replay-path (conj contracts/state-path :replay))
+(def watcher-path (conj contracts/state-path :watcher))
+(def ^:private persisted-path (conj contracts/ui-path :persisted?))
+
+(def default-replay-weeks 8)
+
+(defn- busy
+  [state]
+  (or (get-in state busy-path) #{}))
+
+(defn- busy-write
+  [state f sleeve-id]
+  [busy-path (f (busy state) sleeve-id)])
+
+(defn- runs
+  [state]
+  (or (get-in state contracts/runs-path) {}))
+
+(defn- runs-write
+  [state run]
+  [contracts/runs-path (assoc (runs state) (:id run) run)])
+
+(defn provenance-for
+  [sleeve]
+  (if (= :live (:mode sleeve)) :live :paper))
+
+(defn- active?
+  "Only armed sleeves with capital run cycles. A live sleeve runs only its
+  paper shadow until Milestone 4's gate exists."
+  [sleeve]
+  (and (:armed? sleeve) (pos? (or (:allocated-usd sleeve) 0))))
+
+(defn- new-run-unless-finished
+  "A scheduled run for the cycle at `anchor-ms`, or nil when that cycle's run
+  already exists (a finished run is never re-run)."
+  [state document sleeve anchor-ms]
+  (let [candidate (cycle/new-run document sleeve anchor-ms (provenance-for sleeve))]
+    (when-not (contains? (runs state) (:id candidate))
+      candidate)))
+
+(defn open-or-new-run
+  "The sleeve's open run, else a scheduled run for the zone week of `now-ms`,
+  or nil once that week's run has finished."
+  [state document sleeve now-ms]
+  (or (sleeves/current-run state (:id sleeve))
+      (new-run-unless-finished state document sleeve
+                               (schedule/week-anchor-ms (get-in document [:schedule :zone]) now-ms))))
+
+(defn universe-coins
+  "Coins the document's universe may draw from: the `:universe-coins`
+  parameter when the document declares one, else nil (the read then takes
+  every market of the dex)."
+  [run]
+  (let [coins (get-in run [:parameters :universe-coins])]
+    (when (sequential? coins) (vec coins))))
+
+(defn- read-effect
+  [document run step mode now-ms]
+  [:effects/strategies-io :read-step
+   {:sleeve-id (:sleeve-id run)
+    :run-id (:id run)
+    :cycle-start-ms (:cycle-start-ms run)
+    :step-id (:id step)
+    :kind (:kind step)
+    :at-ms (:at-ms step)
+    :mode mode
+    :dex (get-in document [:universe :dex])
+    :coins (universe-coins run)
+    :depth-window-bps (or (:depth-window-bps (cycle/resolved-policy document (:parameters run))) 10)
+    :now-ms now-ms}])
+
+(defn- commit-effect
+  [run step-id]
+  [:effects/strategies-io :commit-run {:run run :step-id step-id}])
+
+(defn- sleeve-work
+  "Effects for one sleeve at `now-ms`, or nil when nothing is due."
+  [state document sleeve now-ms]
+  (when-let [run (open-or-new-run state document sleeve now-ms)]
+    (when-let [{:keys [status step]} (cycle/due-step document run now-ms)]
+      (let [resolution (if (= :missed status) (cycle/missed-resolution step) :live)]
+        (case resolution
+          :skip (commit-effect (cycle/skip-run run step now-ms
+                                              (str "The " (name (:id step)) " window was missed."))
+                               (:id step))
+          :reconstruct (read-effect document run step :reconstruct now-ms)
+          (if (cycle/needs-read? step)
+            (read-effect document run step :live now-ms)
+            (commit-effect (cycle/apply-step document sleeve run step nil now-ms) (:id step))))))))
+
+(defn tick
+  "Advance every armed, idle sleeve whose next step is due at the Strategies
+  clock. Nothing happens before the stored runs have loaded."
+  ([state] (tick state nil))
+  ([state fallback-ms]
+   (if-not (true? (get-in state persisted-path))
+     []
+     (let [now-ms (actions/now-ms state fallback-ms)
+           idle (remove #(contains? (busy state) (:id %)) (vals (sleeves/sleeves state)))
+           work (keep (fn [sleeve]
+                        (when (active? sleeve)
+                          (when-let [document (sleeves/document-for-sleeve state sleeve)]
+                            (when-let [effect (sleeve-work state document sleeve now-ms)]
+                              [(:id sleeve) effect]))))
+                      idle)]
+       (if (empty? work)
+         [[:effects/save (conj watcher-path :last-tick-ms) now-ms]]
+         (into [[:effects/save-many [[busy-path (into (busy state) (map first) work)]
+                                     [(conj watcher-path :last-tick-ms) now-ms]]]]
+               (map second work)))))))
+
+(defn- expected-step
+  [document run step-id]
+  (some #(when (= step-id (:id %)) %)
+        (cycle/timed-steps (:schedule document) (:cycle-start-ms run))))
+
+(defn apply-read
+  "A venue read for `step-id` came back. Advance the run from the current
+  state (re-created for its cycle when it is not open yet) and commit it. A
+  read for a step already done, or for a sleeve no longer present, releases
+  the sleeve and changes nothing."
+  [state sleeve-id step-id {:keys [cycle-start-ms] :as payload}]
+  (let [sleeve (sleeves/sleeve state sleeve-id)
+        document (sleeves/document-for-sleeve state sleeve)
+        run (or (sleeves/current-run state sleeve-id)
+                (when (and document cycle-start-ms)
+                  (new-run-unless-finished state document sleeve cycle-start-ms)))
+        step (when run (expected-step document run step-id))
+        now-ms (actions/now-ms state (:read-at-ms payload))]
+    (if (or (nil? sleeve) (nil? step) (contains? (:steps-done run) step-id))
+      [[:effects/save-many [(busy-write state disj sleeve-id)]]]
+      (let [advanced (cycle/apply-step document sleeve run step
+                                       (select-keys payload [:markets :snapshots :provenance :read-at-ms])
+                                       now-ms)]
+        [(commit-effect advanced step-id)]))))
+
+(defn read-failed
+  "A venue read failed: release the sleeve and record the failure on the
+  open run's health so the screen says why nothing moved."
+  [state sleeve-id step-id message]
+  (let [run (sleeves/current-run state sleeve-id)]
+    [[:effects/save-many (cond-> [(busy-write state disj sleeve-id)]
+                           run (conj (runs-write state (assoc run
+                                                              :runner-health :read-error
+                                                              :runner-note (str (name step-id) ": " message)))))]]))
+
+(defn run-committed
+  "The journal accepted `run`: publish it to the projection and release its sleeve."
+  [state run]
+  [[:effects/save-many [(runs-write state run)
+                        (busy-write state disj (:sleeve-id run))]]])
+
+(defn commit-failed
+  "The journal rejected a run: release the sleeve and keep the failure visible
+  on the open run. The projection is not advanced, so the step is retried."
+  [state sleeve-id message]
+  (let [run (sleeves/current-run state sleeve-id)]
+    [[:effects/save-many (cond-> [(busy-write state disj sleeve-id)]
+                           run (conj (runs-write state (assoc run
+                                                              :runner-health :journal-error
+                                                              :runner-note (str message)))))]]))
+
+(defn start-replay
+  "Replay the sleeve's document over the last `weeks` zone weeks from hourly
+  candles. Runs arrive through `apply-replay` with provenance `:replay`."
+  ([state sleeve-id] (start-replay state sleeve-id default-replay-weeks))
+  ([state sleeve-id weeks]
+   (let [sleeve (sleeves/sleeve state sleeve-id)
+         document (sleeves/document-for-sleeve state sleeve)
+         weeks* (if (and (number? weeks) (pos? weeks)) (js/Math.floor weeks) default-replay-weeks)]
+     (if-not (and sleeve document (not= :running (get-in state (conj replay-path sleeve-id :status))))
+       []
+       [[:effects/save-many [[replay-path (assoc (get-in state replay-path)
+                                                 sleeve-id {:status :running :weeks weeks*})]]]
+        [:effects/strategies-io :replay
+         {:sleeve-id sleeve-id
+          :weeks weeks*
+          :now-ms (actions/now-ms state)
+          :dex (get-in document [:universe :dex])
+          :coins (universe-coins {:parameters (cycle/resolved-parameters document sleeve)})}]]))))
+
+(defn apply-replay
+  "Commit the replayed runs for `sleeve-id`."
+  [state sleeve-id {:keys [runs]}]
+  (if-not (sleeves/sleeve state sleeve-id)
+    []
+    [[:effects/save-many [[replay-path (assoc (get-in state replay-path)
+                                              sleeve-id {:status :committing :count (count runs)})]]]
+     [:effects/strategies-io :commit-runs {:sleeve-id sleeve-id :runs (vec runs)}]]))
+
+(defn runs-committed
+  "Replayed runs are in the journal: publish them and finish the replay."
+  [state sleeve-id committed]
+  [[:effects/save-many [[contracts/runs-path (into (runs state) (map (juxt :id identity)) committed)]
+                        [replay-path (assoc (get-in state replay-path)
+                                            sleeve-id {:status :done :count (count committed)})]]]])
+
+(defn replay-failed
+  [state sleeve-id message]
+  [[:effects/save-many [[replay-path (assoc (get-in state replay-path)
+                                            sleeve-id {:status :error :message (str message)})]]]])

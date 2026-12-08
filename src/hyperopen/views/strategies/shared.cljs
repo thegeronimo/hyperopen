@@ -97,6 +97,14 @@
       (str (cond (pos? rounded) "+" (neg? rounded) "-" :else "") "$" (with-grouping (rounded-abs n 0))))
     "-"))
 
+(defn humanize-reason
+  "An exclusion keyword as words: `:below-minimum` reads \"below minimum\"."
+  [reason]
+  (cond
+    (keyword? reason) (str/replace (name reason) "-" " ")
+    (string? reason) reason
+    :else "Excluded"))
+
 (defn format-bps
   "One decimal with a sign: \"+12.3\", \"-4.0\"."
   [n]
@@ -119,3 +127,13 @@
 (defn format-size
   [n]
   (if (number? n) (format-mid n) "-"))
+
+(def ^:private run-state-tones
+  {:reconciled :good :skipped :warn :failed :bad :error :bad})
+
+(defn run-state-chip
+  "A chip for a run's state keyword; \"No run yet\" when nil."
+  [state data-role]
+  (chip {:label (if state (str/capitalize (str/replace (name state) "-" " ")) "No run yet")
+         :tone (get run-state-tones state :neutral)
+         :data-role data-role}))

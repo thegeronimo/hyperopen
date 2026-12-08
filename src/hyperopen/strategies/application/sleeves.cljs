@@ -186,10 +186,12 @@
   (contracts/sleeve-gross-usd sleeve (effective-equity sleeve)))
 
 (defn can-arm?
-  "A sleeve arms only with capital allocated and an account address."
+  "A sleeve arms only with capital allocated; a live sleeve also needs an
+  account address. Paper runs read public data only."
   [sleeve]
   (boolean (and (pos? (or (:allocated-usd sleeve) 0))
-                (not (str/blank? (get-in sleeve [:account :address]))))))
+                (or (not= :live (:mode sleeve))
+                    (not (str/blank? (get-in sleeve [:account :address])))))))
 
 (defn sleeves-for-strategy
   "Sleeves of `strategy-id`, oldest first."

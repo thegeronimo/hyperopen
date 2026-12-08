@@ -18,7 +18,9 @@
   (s/tuple #{:load :backfill :start-tracking :marks :export} map?))
 
 (s/def ::strategies-io-args
-  (s/tuple #{:load-persisted :persist-sleeves :persist-documents} map?))
+  (s/tuple #{:load-persisted :persist-sleeves :persist-documents
+             :read-step :commit-run :commit-runs :replay}
+           map?))
 
 (defn- confirm-api-submit-order-args?
   [args]

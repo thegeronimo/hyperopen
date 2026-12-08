@@ -40,6 +40,8 @@
     (is (= 10000 (sleeves/effective-equity sleeve)))
     (is (= 20000 (sleeves/gross-usd sleeve)))
     (is (sleeves/can-arm? sleeve))
-    (testing "no address or no capital cannot arm"
-      (is (not (sleeves/can-arm? (assoc-in sleeve [:account :address] ""))))
+    (testing "a paper sleeve arms without an address; a live one does not"
+      (is (sleeves/can-arm? (assoc-in sleeve [:account :address] "")))
+      (is (not (sleeves/can-arm? (-> sleeve (assoc :mode :live) (assoc-in [:account :address] ""))))))
+    (testing "no capital cannot arm"
       (is (not (sleeves/can-arm? (assoc sleeve :allocated-usd 0)))))))

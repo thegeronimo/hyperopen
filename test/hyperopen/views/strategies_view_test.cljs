@@ -79,6 +79,53 @@
       (is (str/includes? text "Thin book"))
       (is (str/includes? text "100.1235")))))
 
+(def full-run-model
+  (assoc run-model
+         :sleeve-id "s1" :run-state :reconciled :cycle-id "2026-W01" :runner-note "journal slow"
+         :step-log [{:step-label "Reference snapshot" :outcome "live" :note "ok" :zone-clock "Fri 16:00 ET" :local-clock "Fri 21:00 local"}
+                    {:step-label "Reconcile" :outcome "reconciled" :zone-clock "Sun 20:30 ET" :local-clock "x"}]
+         :result {:net-bps 12.5 :gross-bps 15 :cost-bps 2.5 :result-usd 125}
+         :replay {:status :done :label "2 replay runs" :busy? false
+                  :rows [{:id "a" :cycle-id "a" :eligible-count 6 :net-bps 5 :result-usd 50}]}
+         :dev-clock {:enabled? true :label "system" :next-at-ms 42}))
+
+(deftest current-run-renders-run-detail
+  (let [view (current-run/current-run-view full-run-model {})]
+    (is (= 1 (count (nodes-with-role view "strategies-run-state"))))
+    (is (= 1 (count (nodes-with-role view "strategies-runner-health"))))
+    (is (= 1 (count (nodes-with-role view "strategies-step-log"))))
+    (is (= 2 (count (nodes-with-role view "strategies-step-log-row"))))
+    (is (= 1 (count (nodes-with-role view "strategies-run-result"))))
+    (is (= 1 (count (nodes-with-role view "strategies-replay"))))
+    (is (= 1 (count (nodes-with-role view "strategies-replay-status"))))
+    (is (= 1 (count (nodes-with-role view "strategies-replay-row"))))
+    (is (str/includes? (text-of view) "journal slow"))
+    (is (str/includes? (text-of view) "+$125"))
+    (is (= [[:actions/strategies-start-replay "s1" 8]]
+           (get-in (first (nodes-with-role view "strategies-replay-start")) [1 :on :click])))
+    (is (false? (:disabled (second (first (nodes-with-role view "strategies-replay-start"))))))))
+
+(deftest replay-button-disabled-while-busy
+  (let [view (current-run/current-run-view (assoc-in full-run-model [:replay :busy?] true) {})]
+    (is (true? (:disabled (second (first (nodes-with-role view "strategies-replay-start"))))))))
+
+(deftest dev-clock-panel-only-when-enabled
+  (let [view (current-run/current-run-view full-run-model {})]
+    (is (= 1 (count (nodes-with-role view "strategies-dev-clock"))))
+    (is (= [[:actions/strategies-set-dev-clock 42] [:actions/strategies-tick]]
+           (get-in (first (nodes-with-role view "strategies-dev-jump")) [1 :on :click])))
+    (is (= [[:actions/strategies-tick]]
+           (get-in (first (nodes-with-role view "strategies-dev-tick")) [1 :on :click])))
+    (is (= [[:actions/strategies-set-dev-clock nil] [:actions/strategies-tick]]
+           (get-in (first (nodes-with-role view "strategies-dev-system")) [1 :on :click]))))
+  (is (empty? (nodes-with-role (current-run/current-run-view (assoc-in full-run-model [:dev-clock :enabled?] false) {})
+                               "strategies-dev-clock"))))
+
+(deftest home-sleeve-run-state-chip
+  (let [with-state (assoc-in home-model [:strategies 0 :sleeves 0 :run-state] :signal-taken)]
+    (is (= 1 (count (nodes-with-role (home/home-view with-state) "strategies-sleeve-run-state"))))
+    (is (empty? (nodes-with-role (home/home-view home-model) "strategies-sleeve-run-state")))))
+
 (deftest current-run-empty-table-shows-reason
   (let [view (current-run/current-run-view (assoc run-model :table [] :empty-reason "No snapshot yet") {})]
     (is (= 1 (count (nodes-with-role view "strategies-empty-reason"))))

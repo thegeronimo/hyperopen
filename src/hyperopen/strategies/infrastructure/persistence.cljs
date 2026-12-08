@@ -12,7 +12,8 @@
             [cljs.spec.alpha :as s]
             [hyperopen.platform.indexed-db :as idb]
             [hyperopen.strategies.contracts :as contracts]
-            [hyperopen.strategies.domain.validate :as validate]))
+            [hyperopen.strategies.domain.validate :as validate]
+            [hyperopen.strategies.infrastructure.journal :as journal]))
 
 (defn- print-edn [value]
   (binding [*print-length* nil *print-level* nil *print-meta* false]
@@ -55,19 +56,24 @@
 
 (defn load-all!
   "Promise of `{:sleeves {id sleeve} :documents {[id version] document}
-  :unreadable [record-id ...]}`. Rejects when either store cannot be read,
+  :runs {run-id run} :unreadable [record-id ...]}`. Rejects when either store cannot be read,
   so an unreadable store is never mistaken for an empty one."
   ([] (load-all! {}))
   ([opts]
    (-> (js/Promise.all
         #js [(idb/get-all-json-strict! idb/strategies-sleeves-store opts)
-             (idb/get-all-json-strict! idb/strategies-documents-store opts)])
+             (idb/get-all-json-strict! idb/strategies-documents-store opts)
+             (journal/load-runs! opts)])
        (.then (fn [results]
                 (let [sleeves (decode-rows (aget results 0) valid-sleeve? :id)
-                      documents (decode-rows (aget results 1) valid-document? contracts/document-key)]
+                      documents (decode-rows (aget results 1) valid-document? contracts/document-key)
+                      runs (aget results 2)]
                   {:sleeves (:values sleeves)
                    :documents (:values documents)
-                   :unreadable (into (:unreadable sleeves) (:unreadable documents))}))))))
+                   :runs (:runs runs)
+                   :unreadable (-> (:unreadable sleeves)
+                                   (into (:unreadable documents))
+                                   (into (:unreadable runs)))}))))))
 
 (defn- delete-stale!
   "Delete every row of `store` whose key is not in `keep-ids`."

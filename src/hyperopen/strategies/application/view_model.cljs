@@ -13,6 +13,7 @@
             [hyperopen.strategies.actions :as actions]
             [hyperopen.strategies.application.sleeves :as sleeves]
             [hyperopen.strategies.contracts :as contracts]
+            [hyperopen.strategies.run-actions :as run-actions]
             [hyperopen.strategies.domain.schedule :as schedule]))
 
 (def ^:private day-ms 86400000)
@@ -97,6 +98,7 @@
    :allocated-usd (:allocated-usd sleeve)
    :account-label (sleeves/account-label state sleeve)
    :last-run-summary (last-run-summary state (:id sleeve))
+   :run-state (:state (sleeves/current-run state (:id sleeve)))
    :next-step (next-step (or (sleeves/document-for-sleeve state sleeve) document) now-ms)})
 
 (defn- latest-documents
@@ -147,13 +149,87 @@
      :zone-clock (format-zone-clock (:schedule document) (:at-ms step))
      :local-clock (format-local-clock (:at-ms step))}))
 
+(defn- shown-run
+  "The sleeve's open run, else its latest finished non-replay run."
+  [state sleeve-id]
+  (or (sleeves/current-run state sleeve-id)
+      (->> (vals (get-in state contracts/runs-path))
+           (filter #(and (= sleeve-id (:sleeve-id %))
+                         (contracts/terminal-run-state? (:state %))
+                         (not= :replay (:provenance %))))
+           (sort-by (juxt :cycle-start-ms :id))
+           last)))
+
+(defn- step-log-rows
+  [document run]
+  (mapv (fn [{:keys [step-id at-ms outcome note]}]
+          {:step-label (step-label {:id (or step-id :step)})
+           :outcome (when outcome (str/replace (name outcome) "-" " "))
+           :note note
+           :zone-clock (format-zone-clock (:schedule document) at-ms)
+           :local-clock (format-local-clock at-ms)})
+        (:step-log run)))
+
+(defn- replay-label
+  [{:keys [status message count]}]
+  (case status
+    :running "Replaying…"
+    :committing "Saving replay runs…"
+    :done (str (or count 0) " replay runs")
+    :error (str "Replay failed: " message)
+    nil))
+
+(defn- replay-rows
+  [state sleeve-id]
+  (->> (vals (get-in state contracts/runs-path))
+       (filter #(and (= sleeve-id (:sleeve-id %))
+                     (= :reconciled (:state %))
+                     (= :replay (:provenance %))))
+       (sort-by (juxt :cycle-start-ms :id))
+       reverse
+       (mapv (fn [run]
+               {:id (:id run)
+                :cycle-id (or (:cycle-id run) (:id run))
+                :eligible-count (:eligible-count (:signal run))
+                :net-bps (:net-return-bps (:result run))
+                :result-usd (or (:result-usd run) (:result-usd (:result run)))}))))
+
+(defn- replay-model
+  [state sleeve-id]
+  (let [m (get-in state (conj run-actions/replay-path sleeve-id))]
+    {:status (:status m)
+     :message (:message m)
+     :count (:count m)
+     :label (replay-label m)
+     :busy? (contains? #{:running :committing} (:status m))
+     :rows (replay-rows state sleeve-id)}))
+
+(defn- result-model
+  [run]
+  (when (and (= :reconciled (:state run)) (:result run))
+    (let [result (:result run)]
+      {:net-bps (:net-return-bps result)
+       :gross-bps (:gross-return-bps result)
+       :cost-bps (:cost-bps result)
+       :result-usd (:result-usd result)})))
+
+(declare current-run-model*)
+
 (defn current-run-model
-  "The This weekend screen for `sleeve-id`: header and signal table. Until
-  snapshots exist the table is empty with `:empty-reason`."
-  [state sleeve-id now-ms]
+  "The This weekend screen for `sleeve-id`: header, signal table, step log,
+  result and replay. Until snapshots exist the table is empty with
+  `:empty-reason`. `debug?` (default `goog.DEBUG`) enables the development
+  clock panel."
+  ([state sleeve-id now-ms] (current-run-model state sleeve-id now-ms ^boolean goog.DEBUG))
+  ([state sleeve-id now-ms debug?]
+   (current-run-model* state sleeve-id (actions/now-ms state now-ms) debug?)))
+
+(defn- current-run-model*
+  [state sleeve-id now-ms debug?]
   (when-let [sleeve (sleeves/sleeve state sleeve-id)]
     (let [document (sleeves/document-for-sleeve state sleeve)
-          run (sleeves/current-run state sleeve-id)
+          run (shown-run state sleeve-id)
+          clock-ms (get-in state contracts/dev-clock-path)
           rows (mapv table-row (or (:signal-table run) []))
           targets (keep :target-usd rows)
           margins (keep :margin-usd rows)
@@ -163,6 +239,16 @@
        :strategy-name (:name document)
        :run-id (:id run)
        :run-state (:state run)
+       :cycle-id (:cycle-id run)
+       :skip-reason (:skip-reason run)
+       :runner-note (:runner-note run)
+       :step-log (step-log-rows document run)
+       :result (result-model run)
+       :replay (replay-model state sleeve-id)
+       :dev-clock {:enabled? (boolean debug?)
+                   :clock-ms clock-ms
+                   :label (if clock-ms (format-zone-clock (:schedule document) clock-ms) "system")
+                   :next-at-ms (:at-ms step)}
        :header (merge {:account-label (sleeves/account-label state sleeve)
                        :mode (:mode sleeve)
                        :armed? (:armed? sleeve)

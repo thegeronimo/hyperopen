@@ -1,0 +1,46 @@
+(ns hyperopen.strategies.infrastructure.journal-test
+  (:require [cljs.reader :as reader]
+            [cljs.test :refer-macros [deftest is testing]]
+            [hyperopen.strategies.infrastructure.journal :as journal]))
+
+(def run
+  {:id "r-1"
+   :sleeve-id "s-1"
+   :strategy-id :relative-reversal
+   :strategy-version 1
+   :provenance :paper
+   :state :signal-taken
+   :cycle-start-ms 1000
+   :step-log [{:step :a} {:step :b}]})
+
+(defn- stored [[_ row]]
+  (js->clj (clj->js row) :keywordize-keys true))
+
+(deftest run-row-test
+  (let [[record-id row] (journal/run-row run 5)]
+    (is (= "r-1" record-id))
+    (is (= {:record-id "r-1" :saved-at-ms 5 :kind :run :run-id "r-1"}
+           (select-keys row [:record-id :saved-at-ms :kind :run-id])))
+    (is (= run (reader/read-string (:edn row))))))
+
+(deftest step-row-test
+  (let [[record-id row] (journal/step-row run :signal 7)
+        step (reader/read-string (:edn row))]
+    (is (= "r-1/signal/7" record-id))
+    (is (= :step (:kind row)))
+    (is (= {:run-id "r-1" :step-id :signal :state :signal-taken :at-ms 7 :log {:step :b}}
+           step))))
+
+(deftest decode-run-rows-test
+  (testing "round trip through the stored JSON shape"
+    (let [rows [(stored (journal/run-row run 5))
+                (stored (journal/step-row run :signal 5))]]
+      (is (= {:runs {"r-1" run} :unreadable []}
+             (journal/decode-run-rows rows)))))
+  (testing "unreadable and invalid run rows are reported"
+    (let [good (stored (journal/run-row run 5))
+          bad-edn (assoc good :record-id "bad" :edn "{:id")
+          invalid (assoc good :record-id "invalid" :edn (pr-str (dissoc run :state)))
+          result (journal/decode-run-rows [good bad-edn invalid])]
+      (is (= {"r-1" run} (:runs result)))
+      (is (= ["bad" "invalid"] (:unreadable result))))))

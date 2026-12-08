@@ -4,15 +4,19 @@
 
 (def ^:private health-labels
   {:not-started "Runner not started"
-   :healthy "Runner healthy"
-   :degraded "Runner degraded"
-   :stalled "Runner stalled"})
+   :ok "Runner ok"
+   :read-error "Runner read error"
+   :journal-error "Runner journal error"})
 
-(defn- health-chip
-  [health]
-  (shared/chip {:label (get health-labels health (name (or health :not-started)))
-                :tone (case health :healthy :good (:degraded :stalled) :bad :neutral)
-                :data-role "strategies-runner-health"}))
+(defn- health-line
+  [health note]
+  [:div {:class ["flex" "flex-wrap" "items-center" "gap-2"] :data-role "strategies-runner-health"}
+   (shared/chip {:label (get health-labels health (name (or health :not-started)))
+                 :tone (case health :ok :good (:read-error :journal-error) :bad :neutral)
+                 :data-role "strategies-runner-health-chip"})
+   (if note
+     [:span {:class ["text-xs" "text-ho-text-secondary"] :data-role "strategies-runner-note"} note]
+     [:span {:class ["hidden"]}])])
 
 (defn- next-step-card
   [{:keys [next-step countdown-label zone-clock local-clock]}]
@@ -28,13 +32,21 @@
 
 (defn- header-strip
   [{:keys [account-label mode armed? long-usd short-usd gross-usd projected-margin-usd
-           runner-health paper-only-warning?] :as header}]
+           runner-health paper-only-warning?] :as header}
+   {:keys [run-state cycle-id skip-reason runner-note]}]
   [:div {:class ["space-y-3"]}
    [:div {:class ["flex" "flex-wrap" "items-center" "gap-2"]}
     [:span {:class ["text-sm" "text-ho-text"] :data-role "strategies-account-label"} account-label]
     (shared/mode-badge mode)
     (shared/armed-badge armed?)
-    (health-chip runner-health)
+    (shared/run-state-chip run-state "strategies-run-state")
+    (if cycle-id
+      [:span {:class ["text-xs" "text-ho-text-secondary" "num"] :data-role "strategies-cycle-id"} cycle-id]
+      [:span {:class ["hidden"]}])
+    (if (and (= :skipped run-state) skip-reason)
+      [:span {:class ["text-xs" "text-ho-warn"] :data-role "strategies-skip-reason"} skip-reason]
+      [:span {:class ["hidden"]}])
+    (health-line runner-health runner-note)
     [:div {:class ["ml-auto"]}
      (shared/button {:label "Settings"
                      :data-role "strategies-open-settings"
@@ -78,7 +90,7 @@
    (cell (shared/format-size executable-size))
    [:td {:class (into ["px-3" "py-2" "text-left" "text-xs"]
                       (if eligible? ["text-ho-text"] ["text-ho-text-secondary"]))}
-    (if eligible? "Eligible" (or exclusion-reason "Excluded"))]])
+    (if eligible? "Eligible" (shared/humanize-reason exclusion-reason))]])
 
 (defn- empty-row
   [reason]
@@ -105,17 +117,96 @@
             (map table-row rows)
             [(empty-row empty-reason)]))]])
 
+(defn- step-log-row
+  [i {:keys [step-label outcome note zone-clock local-clock]}]
+  [:li {:class ["flex" "flex-wrap" "gap-x-3" "text-xs" "text-ho-text-secondary"]
+        :replicant/key (str i)
+        :data-role "strategies-step-log-row"}
+   [:span {:class ["text-ho-text"]} step-label]
+   [:span outcome]
+   [:span note]
+   [:span {:class ["num"]} zone-clock]
+   [:span {:class ["num"]} local-clock]])
+
+(defn- step-log-list
+  [rows]
+  (into [:ul {:class ["space-y-1" "rounded-lg" "border" "border-ho-surface" "bg-ho-bg" "p-3"]
+              :data-role "strategies-step-log"}]
+        (if (seq rows)
+          (map-indexed step-log-row rows)
+          [[:li {:class ["text-xs" "text-ho-text-secondary"] :replicant/key "none"} "No steps run yet"]])))
+
+(defn- result-line
+  [{:keys [net-bps gross-bps cost-bps result-usd]}]
+  [:div {:class ["flex" "flex-wrap" "gap-4" "text-sm" "text-ho-text" "num"]
+         :data-role "strategies-run-result"}
+   [:span (str "Net " (shared/format-bps net-bps) " bps")]
+   [:span (str "Gross " (shared/format-bps gross-bps) " bps")]
+   [:span (str "Cost " (shared/format-bps cost-bps) " bps")]
+   [:span (str "Result " (shared/format-signed-usd result-usd))]])
+
+(defn- replay-row
+  [{:keys [id cycle-id eligible-count net-bps result-usd]}]
+  [:tr {:class ["border-t" "border-ho-surface"] :replicant/key (str id) :data-role "strategies-replay-row"}
+   [:td {:class ["px-3" "py-1" "text-left"]} cycle-id]
+   [:td {:class ["px-3" "py-1" "text-right" "num"]} (if (number? eligible-count) (str eligible-count) "-")]
+   [:td {:class ["px-3" "py-1" "text-right" "num"]} (shared/format-bps net-bps)]
+   [:td {:class ["px-3" "py-1" "text-right" "num"]} (shared/format-signed-usd result-usd)]])
+
+(defn- replay-section
+  [sleeve-id {:keys [label busy? rows]}]
+  [:div {:class ["space-y-2"] :data-role "strategies-replay"}
+   [:div {:class ["flex" "flex-wrap" "items-center" "gap-3"]}
+    (shared/button {:label "Replay last 8 weekends"
+                    :data-role "strategies-replay-start"
+                    :disabled? busy?
+                    :action [[:actions/strategies-start-replay sleeve-id 8]]})
+    [:span {:class ["text-xs" "text-ho-text-secondary"] :data-role "strategies-replay-status"} (or label "")]]
+   (if (seq rows)
+     [:table {:class ["w-full" "text-xs" "text-ho-text"] :data-role "strategies-replay-table"}
+      [:thead
+       [:tr {:class ["uppercase" "text-ho-text-secondary"]}
+        [:th {:class ["px-3" "py-1" "text-left"] :scope "col"} "Cycle"]
+        [:th {:class ["px-3" "py-1" "text-right"] :scope "col"} "Eligible"]
+        [:th {:class ["px-3" "py-1" "text-right"] :scope "col"} "Net bps"]
+        [:th {:class ["px-3" "py-1" "text-right"] :scope "col"} "Result"]]]
+      (into [:tbody] (map replay-row) rows)]
+     [:span {:class ["hidden"]}])])
+
+(defn- dev-clock-panel
+  [{:keys [enabled? label next-at-ms]}]
+  (if enabled?
+    [:div {:class ["flex" "flex-wrap" "items-center" "gap-3" "rounded-lg" "border" "border-ho-surface" "p-3"]
+           :data-role "strategies-dev-clock"}
+     [:span {:class ["text-xs" "text-ho-text-secondary"]} (str "Development clock: " label)]
+     (shared/button {:label "Jump to next step"
+                     :data-role "strategies-dev-jump"
+                     :disabled? (nil? next-at-ms)
+                     :action [[:actions/strategies-set-dev-clock next-at-ms] [:actions/strategies-tick]]})
+     (shared/button {:label "Tick now"
+                     :data-role "strategies-dev-tick"
+                     :action [[:actions/strategies-tick]]})
+     (shared/button {:label "Use system clock"
+                     :data-role "strategies-dev-system"
+                     :action [[:actions/strategies-set-dev-clock nil] [:actions/strategies-tick]]})]
+    [:div {:class ["hidden"]}]))
+
 (defn current-run-view
-  [{:keys [header table empty-reason strategy-name]} {:keys [run-note?]}]
+  [{:keys [header table empty-reason strategy-name sleeve-id result replay dev-clock step-log] :as model}
+   {:keys [run-note?]}]
   [:div {:class ["min-w-0" "flex-1" "space-y-4"] :data-role "strategies-current-run"}
    [:h1 {:class ["text-xl" "text-ho-text"]} (or strategy-name "This weekend")]
-   (header-strip header)
+   (header-strip header model)
    (if run-note?
      (shared/banner {:tone :info
                      :data-role "strategies-run-detail-note"
                      :text "Run detail arrives with execution."})
      [:div {:class ["hidden"]}])
-   (signal-table table empty-reason)])
+   (signal-table table empty-reason)
+   (step-log-list step-log)
+   (if result (result-line result) [:div {:class ["hidden"]}])
+   (replay-section sleeve-id replay)
+   (dev-clock-panel dev-clock)])
 
 (defn no-sleeve-view
   [strategy-id]

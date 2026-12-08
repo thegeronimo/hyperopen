@@ -1,5 +1,6 @@
 (ns hyperopen.runtime.collaborators.strategies
-  (:require [hyperopen.strategies.actions :as strategies-actions]))
+  (:require [hyperopen.strategies.actions :as strategies-actions]
+            [hyperopen.strategies.run-actions :as run-actions]))
 
 (defn- add-sleeve
   [state strategy-id]
@@ -21,4 +22,13 @@
    :strategies-toggle-sleeve-parameter strategies-actions/toggle-sleeve-parameter
    :strategies-set-dev-clock strategies-actions/set-dev-clock
    :strategies-apply-persisted strategies-actions/apply-persisted
-   :strategies-apply-persisted-error strategies-actions/apply-persisted-error})
+   :strategies-apply-persisted-error strategies-actions/apply-persisted-error
+   :strategies-tick run-actions/tick
+   :strategies-apply-read run-actions/apply-read
+   :strategies-read-failed run-actions/read-failed
+   :strategies-run-committed run-actions/run-committed
+   :strategies-commit-failed run-actions/commit-failed
+   :strategies-start-replay run-actions/start-replay
+   :strategies-apply-replay run-actions/apply-replay
+   :strategies-runs-committed run-actions/runs-committed
+   :strategies-replay-failed run-actions/replay-failed})
