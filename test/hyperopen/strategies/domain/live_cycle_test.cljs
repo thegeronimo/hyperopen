@@ -165,8 +165,11 @@
     (is (= 4 (count (live-cycle/due-intents approved :entry saturday-12-00))))
     (is (empty? (live-cycle/due-intents approved :entry after-window)) "no entry child is sent once the window has closed")
     (is (live-cycle/entry-complete? approved after-window))
-    (is (empty? (live-cycle/due-intents (assoc approved :flatten-requested? true) :entry saturday-12-00))
+    (is (empty? (live-cycle/due-intents (live-cycle/request-flatten approved saturday-12-00) :entry saturday-12-00))
         "a requested flatten stops every entry send")
+    (is (empty? (live-cycle/due-intents (assoc (live-cycle/request-flatten approved saturday-12-00) :flatten-requested? false)
+                                        :entry saturday-12-00))
+        "the latch outlives the automatic passes")
     (testing "an unsent trim is dropped after its deadline and the basket is held as filled"
       (let [intents (get-in approved [:intents :entry])
             outcomes (mapv (fn [{:keys [cloid size coin side]}]
@@ -179,6 +182,7 @@
             trims (get-in trimming [:intents :trim])
             deadline (+ (:scheduled-at-ms (first trims)) live-cycle/trim-deadline-ms)]
         (is (seq trims))
+        (is (= after-window (:scheduled-at-ms (first trims))) "trims are scheduled at the instant they were built")
         (is (seq (live-cycle/due-intents trimming :trim deadline)))
         (is (empty? (live-cycle/due-intents trimming :trim (inc deadline))))
         (is (= trimming (live-cycle/finish-entry fx/document trimming (:entry steps) (snapshots signal-mids) deadline))
@@ -209,14 +213,18 @@
            (mapv (juxt :cloid :usd) (live-cycle/own-fills run fills))))))
 
 (deftest flatten-ends-the-run-only-when-the-venue-is-flat-test
-  (let [run (holding-run)
+  (let [run (live-cycle/request-flatten (holding-run) 1)
         residual (live-cycle/apply-flatten run {:intents [] :outcomes []
                                                 :read {:positions {"xyz:A" 1.0} :open-orders []}}
                                            1 "Flattened by the user")]
     (is (= :holding (:state residual)) "a residual keeps the run open")
     (is (true? (:flatten-requested? residual)))
     (is (= 1 (:flatten-passes residual)))
+    (is (= 1 (:flatten-requested-at-ms residual)))
     (is (empty? (live-cycle/due-intents (assoc residual :state :entering) :entry 0)))
+    (is (= (assoc residual :state :aborted) (live-cycle/request-flatten (assoc residual :state :aborted) 9)) "a terminal run takes no request")
+    (is (= [0 1] ((juxt :flatten-passes :flatten-requested-at-ms) (live-cycle/request-flatten residual 9)))
+        "pressing Flatten again restarts the passes and keeps the first latch")
     (testing "a failed read after the sends never ends the run"
       (let [unread (live-cycle/apply-flatten run {:intents [] :outcomes [] :read nil} 1 "Flattened by the user")]
         (is (= :holding (:state unread)))
@@ -243,3 +251,61 @@
   (is (= :before-handover (live-cycle/oracle-session 1000000 1200000)))
   (is (= :after-handover (live-cycle/oracle-session 1000000 1300001)))
   (is (nil? (live-cycle/oracle-session nil 5))))
+
+(deftest reconcile-commit-test
+  (let [run (holding-run)
+        now 7]
+    (is (= {:run (assoc run :revision 1)} (live-cycle/reconcile-commit nil run now)) "an empty journal takes the run at revision 1")
+    (is (= {:refused :run/ended} (live-cycle/reconcile-commit (assoc run :state :aborted) run now))
+        "an ended run is never revived")
+    (is (= {:refused :run/ended} (live-cycle/reconcile-commit (assoc run :state :aborted) (assoc run :state :skipped) now))
+        "nor overwritten by another ending")
+    (is (= {:refused :run/stale} (live-cycle/reconcile-commit run (assoc run :state :entry-approved) now))
+        "a stale copy never moves the run backwards")
+    (is (= {:refused :run/stale} (live-cycle/reconcile-commit (assoc run :revision 4 :exit-attempt 2) (assoc run :revision 3 :exit-attempt 0) now))
+        "a same-state commit from an older revision is refused")
+    (is (= 5 (get-in (live-cycle/reconcile-commit (assoc run :revision 4) (assoc run :revision 4) now) [:run :revision]))
+        "an accepted commit takes the next revision")
+    (is (= 2 (get-in (live-cycle/reconcile-commit (assoc run :flatten-passes 2) (assoc run :flatten-passes 0) now) [:run :flatten-passes]))
+        "the pass count never goes backwards")
+    (testing "a flatten pressed on a stale copy is applied to the journal's run"
+      (let [stale (live-cycle/request-flatten (assoc run :state :entry-approved) now)
+            {:keys [run] :as result} (live-cycle/reconcile-commit run stale now)]
+        (is (nil? (:refused result)))
+        (is (= :holding (:state run)))
+        (is (= now (:flatten-requested-at-ms run)))))
+    (testing "the latch and the journal's order records are carried forward"
+      (let [journaled (-> run (live-cycle/request-flatten 3) (assoc-in [:orders "0xnew"] {:cloid "0xnew" :status :unknown}))
+            {:keys [run]} (live-cycle/reconcile-commit journaled (assoc run :state :exit-submitted) now)]
+        (is (= 3 (:flatten-requested-at-ms run)))
+        (is (true? (:flatten-requested? run)))
+        (is (contains? (:orders run) "0xnew"))
+        (is (= :exit-submitted (:state run)))))
+    (testing "a terminal incoming run does not get the request flag back"
+      (let [{:keys [run]} (live-cycle/reconcile-commit (live-cycle/request-flatten run 3) (assoc run :state :reconciled) now)]
+        (is (false? (:flatten-requested? run)))
+        (is (= 3 (:flatten-requested-at-ms run)))))
+    (testing "an exhausted request is carried as exhausted"
+      (let [spent (assoc (live-cycle/request-flatten run 3) :flatten-requested? false :flatten-passes 5)
+            {:keys [run]} (live-cycle/reconcile-commit spent run now)]
+        (is (false? (:flatten-requested? run)))
+        (is (= 5 (:flatten-passes run)))
+        (is (= 3 (:flatten-requested-at-ms run)))))
+    (is (= (assoc run :state :flat) (live-cycle/request-flatten (assoc run :state :flat) 9)) "a flat run takes no request")))
+
+(deftest flatness-counts-only-the-universe-test
+  (let [run (holding-run)
+        foreign [{:coin "xyz:ZZZ" :oid 1}]
+        own [{:coin "xyz:A" :oid 2}]]
+    (is (= :flat (:state (live-cycle/apply-exit-read (live-cycle/begin-exit run (:exit steps) 1) (:exit steps)
+                                                      {:positions {"xyz:ZZZ" 5.0} :open-orders foreign} 2)))
+        "positions and orders outside the universe do not keep the run open")
+    (is (= :exit-submitted (:state (live-cycle/apply-exit-read (live-cycle/begin-exit run (:exit steps) 1) (:exit steps)
+                                                                {:positions {} :open-orders own} 2))))
+    (is (= :aborted (:state (live-cycle/apply-flatten (live-cycle/request-flatten run 1) {:read {:positions {} :open-orders foreign}} 2 "x"))))
+    (testing "a refused pass counts and carries its reason"
+      (let [refused (live-cycle/apply-flatten (live-cycle/request-flatten run 1) {:refused :signer/agent-not-ready :intents [] :outcomes []} 2 "x")]
+        (is (= 1 (:flatten-passes refused)))
+        (is (= :send-refused (:runner-health refused)))
+        (is (= "flatten: refused (agent-not-ready)" (:runner-note refused)))
+        (is (true? (:flatten-requested? refused)))))))

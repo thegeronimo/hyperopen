@@ -70,6 +70,12 @@
 (defn- attempted? [run intent]
   (contains? (:orders run) (:cloid intent)))
 
+(defn flatten-latched?
+  "True once the user has asked to flatten this run. The latch is never
+  cleared: no entry child is sent for a run after that."
+  [run]
+  (some? (:flatten-requested-at-ms run)))
+
 (def trim-deadline-ms
   "A trim child not sent this long after its scheduled instant is dropped and
   the basket is held as it filled."
@@ -92,10 +98,10 @@
   "Entry (or trim) children whose scheduled instant has passed and that have
   no send outcome yet. Nothing is due until the entry is approved, no entry
   child is due once the entry window has closed, no trim after its deadline,
-  and nothing at all once a flatten has been requested."
+  and nothing at all once a flatten has ever been requested."
   [run kind now-ms]
   (if (or (not (contains? #{:entry-approved :entering} (:state run)))
-          (:flatten-requested? run))
+          (flatten-latched? run))
     []
     (filterv #(and (not (attempted? run %))
                    (still-due? run kind % now-ms))
@@ -235,13 +241,19 @@
     (orders/exit-intents (universe-positions run venue-positions) books policy
                          (or (:exit-attempt run) 0) {:now-ms now-ms :run-id (:id run)})))
 
+(defn universe-open-orders
+  "The venue's working orders in the run's markets."
+  [run open-orders]
+  (filterv #(contains? (:markets run) (:coin %)) open-orders))
+
 (defn apply-exit-read
   "A fresh account read after a closing pass: flat only when nothing is held
-  in the universe and nothing is working for the account on the dex. Books
-  from the pass become the paper exit prices for the report."
-  [run step {:keys [positions open-orders books]} now-ms]
+  in the universe and nothing is working in the universe. Books from the pass
+  become the paper exit prices for the report."
+  [run step {:keys [positions books] :as read} now-ms]
   (let [held (universe-positions run positions)
-        run* (cond-> (assoc run :venue-positions positions :open-orders (vec open-orders))
+        open-orders (universe-open-orders run (:open-orders read))
+        run* (cond-> (assoc run :venue-positions positions :open-orders open-orders)
                (seq books) (assoc :paper-exit-px (into {} (keep (fn [[coin b]] (when (finite? (:mid b)) [coin (:mid b)]))) books)))]
     (if (and (empty? held) (empty? open-orders))
       (-> run*
@@ -331,33 +343,91 @@
         (assoc :state :aborted :abort-reason note)
         (cycle/log-step :flatten :aborted now-ms note))))
 
+(defn request-flatten
+  "The kill switch pressed: latch the request on the run before anything is
+  sent, so the journal copy refuses entries from now on, and start the pass
+  count again. A run already flat only needs its reconcile and is left
+  alone."
+  [run now-ms]
+  (if (or (contracts/terminal-run-state? (:state run)) (= :flat (:state run)))
+    run
+    (-> run
+        (assoc :flatten-requested? true
+               :flatten-requested-at-ms (or (:flatten-requested-at-ms run) now-ms)
+               :flatten-passes 0)
+        (cycle/log-step :flatten :requested now-ms "Flatten requested; cancelling and closing"))))
+
 (def flatten-pass-limit
   "Flatten passes sent on the run's own initiative before it stops and waits
   for the user to press Flatten again."
   5)
 
 (defn apply-flatten
-  "A flatten pass came back: record its cancels and closes. The run ends
-  `:aborted` only once the fresh read shows no position in the universe and
-  no working order; otherwise it stays open and asks for another pass (up to
-  `flatten-pass-limit`), and no entry child is sent meanwhile."
-  [run {:keys [intents outcomes read]} now-ms note]
+  "A flatten pass came back: record its cancels and closes, or why nothing
+  was sent. The run ends `:aborted` only once the fresh read shows no position
+  and no working order in the universe; otherwise it stays open and asks for
+  another pass (up to `flatten-pass-limit`, refused passes counted), and no
+  entry child is sent meanwhile."
+  [run {:keys [intents outcomes read refused error]} now-ms note]
   (let [passes (inc (or (:flatten-passes run) 0))
+        open-orders (universe-open-orders run (:open-orders read))
         run* (-> run
                  (update-in [:intents :flatten] (fnil into []) intents)
                  (apply-placement :flatten outcomes now-ms)
                  (assoc :flatten-passes passes)
-                 (cond-> read (assoc :venue-positions (:positions read) :open-orders (vec (:open-orders read)))))
+                 (cond-> read (assoc :venue-positions (:positions read) :open-orders open-orders)))
         held (universe-positions run* (:positions read))]
-    (if (and (some? read) (empty? held) (empty? (:open-orders read)))
+    (if (and (some? read) (empty? held) (empty? open-orders))
       (-> run*
-          (assoc :positions {} :flatten-requested? false)
+          (assoc :positions {} :flatten-requested? false :runner-health :ok :runner-note nil)
           (abort now-ms note))
       (-> run*
-          (assoc :flatten-requested? (< passes flatten-pass-limit))
+          (assoc :flatten-requested? (< passes flatten-pass-limit)
+                 :runner-health (cond refused :send-refused error :send-error read :ok :else :read-error)
+                 :runner-note (cond refused (str "flatten: refused (" (name refused) ")")
+                                    error (str "flatten: " error)
+                                    (nil? read) "flatten: the account could not be read after the sends"
+                                    :else nil))
           (cycle/log-step :flatten :residual now-ms
-                          (str (if read
-                                 (str (count held) " positions still open")
-                                 "the account could not be read")
+                          (str (cond refused (str "flatten refused (" (name refused) ")")
+                                     error (str "flatten failed: " error)
+                                     read (str (count held) " positions still open")
+                                     :else "the account could not be read")
                                " after flatten pass " passes
                                (if (< passes flatten-pass-limit) "; another pass follows" "; press Flatten again")))))))
+
+(defn reconcile-commit
+  "What the journal should hold after a commit of `incoming`, given the run
+  the journal holds now: `{:run run}` or `{:refused reason}`. A tab
+  commits from its own projection, which may be behind another tab's, so a
+  run that has ended is never written again, a run is never moved backwards
+  in state or in `:revision` (except that a flatten request pressed on a
+  stale copy is applied to the current one), the flatten latch and the pass
+  count are carried forward, and order records the journal has are kept.
+  Every accepted commit takes the next revision."
+  [journaled incoming now-ms]
+  (let [revision (fn [run] (or (:revision run) 0))
+        behind? (or (contracts/run-state-after? (:state journaled) (:state incoming))
+                    (< (revision incoming) (revision journaled)))
+        new-request? (and (flatten-latched? incoming) (not (flatten-latched? journaled)))]
+    (cond
+      (nil? journaled)
+      {:run (assoc incoming :revision 1)}
+
+      (contracts/terminal-run-state? (:state journaled))
+      {:refused :run/ended}
+
+      behind?
+      (if new-request?
+        {:run (assoc (request-flatten journaled now-ms) :revision (inc (revision journaled)))}
+        {:refused :run/stale})
+
+      :else
+      {:run (cond-> (-> incoming
+                        (update :orders #(merge % (:orders journaled)))
+                        (assoc :revision (inc (revision journaled))
+                               :flatten-passes (max (or (:flatten-passes incoming) 0) (or (:flatten-passes journaled) 0))))
+              (and (flatten-latched? journaled) (not (flatten-latched? incoming)))
+              (assoc :flatten-requested-at-ms (:flatten-requested-at-ms journaled)
+                     :flatten-requested? (and (not (contracts/terminal-run-state? (:state incoming)))
+                                              (true? (:flatten-requested? journaled)))))})))

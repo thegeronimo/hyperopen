@@ -6,6 +6,7 @@
             [hyperopen.strategies.domain.live-cycle :as live-cycle]
             [hyperopen.strategies.fixtures :as fx]
             [hyperopen.strategies.live-run-actions :as live-run-actions]
+            [hyperopen.strategies.application.sleeves :as sleeves]
             [hyperopen.strategies.registry :as registry]
             [hyperopen.strategies.run-actions :as run-actions]))
 
@@ -175,39 +176,68 @@
         state (committed-run state effects)]
     (is (= :skipped (get-in state (conj contracts/runs-path (:id run) :state))))))
 
+(defn- flatten-ticked
+  "Press Flatten on the sleeve's live run and tick once: the latched run and
+  the tick's effects."
+  [state at-ms]
+  (let [effects (:effects (run-action state live-run-actions/flatten-sleeve sleeve-id))
+        _ (is (= [:commit-run] (mapv second (io effects))) "the request is a journal commit and nothing else")
+        state (committed-run state effects)
+        {:keys [effects] ticked :state} (run-action state run-actions/tick at-ms)]
+    {:state ticked :effects effects :run (sleeves/current-run state sleeve-id)}))
+
 (deftest flatten-test
   (let [{:keys [saturday-12-00]} fx/january
         run (signal-taken-run)
         state (base-state {:runs {(:id run) run}})
-        {:keys [effects]} (run-action state live-run-actions/flatten-sleeve sleeve-id)
+        {:keys [effects] :as pressed} (flatten-ticked state saturday-12-00)
         [[_ op params]] (io effects)]
+    (is (true? (:flatten-requested? (:run pressed))) "the request is journaled before anything is sent")
+    (is (number? (:flatten-requested-at-ms (:run pressed))))
     (is (= :flatten op))
     (is (= 50 (:cap-bps params)))
     (is (= (:id run) (get-in params [:run :id])))
-    (let [state (apply-effects state effects)
+    (let [state (:state pressed)
           {:keys [effects]} (run-action state live-run-actions/flattened sleeve-id
                                         {:intents [] :outcomes [] :read {:positions {} :open-orders []}})
           state (committed-run state effects)]
       (is (= :aborted (get-in state (conj contracts/runs-path (:id run) :state))))
       (is (empty? (get-in state run-actions/busy-path))))
-    (testing "a refused flatten releases the sleeve and leaves the run as it was"
-      (let [busy (apply-effects state effects)
-            {:keys [state]} (run-action busy live-run-actions/flattened sleeve-id {:refused :signer/agent-not-ready :intents [] :outcomes []})]
+    (testing "a refused flatten counts a pass, leaves the run as it was and still sends no entries"
+      (let [busy (:state pressed)
+            {:keys [effects]} (run-action busy live-run-actions/flattened sleeve-id {:refused :signer/agent-not-ready :intents [] :outcomes []})
+            state (committed-run busy effects)]
         (is (empty? (get-in state run-actions/busy-path)))
         (is (= :signal-taken (get-in state (conj contracts/runs-path (:id run) :state))))
-        (is (= "flatten: refused (agent-not-ready)" (get-in state (conj contracts/runs-path (:id run) :runner-note))))))
-    (testing "a residual keeps the run open and the next tick sends another pass"
-      (let [busy (apply-effects state effects)
+        (is (= 1 (get-in state (conj contracts/runs-path (:id run) :flatten-passes))))
+        (is (= "flatten: refused (agent-not-ready)" (get-in state (conj contracts/runs-path (:id run) :runner-note))))
+        (let [approved (assoc (get-in state (conj contracts/runs-path (:id run))) :state :entry-approved)
+              state (assoc-in state (conj contracts/runs-path (:id run)) approved)
+              {:keys [effects]} (run-action state run-actions/tick (+ saturday-12-00 1000))]
+          (is (= [:flatten] (mapv second (io effects))) "the next tick flattens again rather than entering"))))
+    (testing "a residual keeps the run open and the next tick sends another pass, armed or not"
+      (let [busy (:state pressed)
             {:keys [effects]} (run-action busy live-run-actions/flattened sleeve-id
                                           {:intents [] :outcomes [] :read {:positions {(first coins) 1.0} :open-orders []}})
             state (committed-run busy effects)
             open (get-in state (conj contracts/runs-path (:id run)))]
         (is (= :signal-taken (:state open)))
         (is (true? (:flatten-requested? open)))
-        (let [{:keys [effects]} (run-action state run-actions/tick (+ saturday-12-00 5000))
+        (let [{:keys [effects]} (run-action (assoc-in state [:strategies :sleeves sleeve-id :armed?] false) run-actions/tick (+ saturday-12-00 5000))
               [[_ op params]] (io effects)]
           (is (= :flatten op))
-          (is (= (:id run) (get-in params [:run :id]))))))
+          (is (= (:id run) (get-in params [:run :id]))))
+        (testing "after the pass limit the passes stop but the entry latch holds"
+          (let [spent (assoc open :flatten-passes (dec live-cycle/flatten-pass-limit) :state :entry-approved)
+                state (assoc-in state (conj contracts/runs-path (:id run)) spent)
+                {:keys [effects]} (run-action (assoc-in state run-actions/busy-path #{sleeve-id}) live-run-actions/flattened sleeve-id
+                                              {:intents [] :outcomes [] :read {:positions {(first coins) 1.0} :open-orders []}})
+                state (committed-run state effects)
+                done (get-in state (conj contracts/runs-path (:id run)))]
+            (is (false? (:flatten-requested? done)))
+            (is (not-any? #(contains? #{:execute-entry :flatten} (second %))
+                          (io (:effects (run-action state run-actions/tick (+ saturday-12-00 6000)))))
+                "no automatic pass and no entry child")))))
     (testing "a paper run is aborted without the executor"
       (let [paper (assoc run :provenance :paper)
             state (base-state {:runs {(:id paper) paper}})
@@ -215,4 +245,39 @@
         (is (= :commit-run (second (first (io effects)))))
         (is (= :aborted (get-in (first (io effects)) [2 :run :state])))))
     (is (= [] (live-run-actions/flatten-sleeve (base-state {}) sleeve-id)) "nothing to flatten without a run")
-    (is (= saturday-12-00 saturday-12-00))))
+    (is (= [] (live-run-actions/flatten-sleeve (base-state {:runs {(:id run) (assoc run :state :flat)}}) sleeve-id))
+        "a flat run only needs its reconcile")
+    (is (= [] (live-run-actions/flatten-sleeve (base-state {:runs {(:id run) (:run pressed)}}) sleeve-id))
+        "pressing again while passes are pending changes nothing")))
+
+(deftest trims-are-sent-by-the-tick-test
+  (let [{:keys [saturday-12-00]} fx/january
+        run (signal-taken-run)
+        state (base-state {:runs {(:id run) run}})
+        state (committed-run state (:effects (run-action state run-actions/tick saturday-12-00)))
+        state (committed-run state (:effects (run-action state live-run-actions/approve-entry sleeve-id)))
+        {:keys [effects]} (run-action state run-actions/tick (+ saturday-12-00 2000))
+        [[_ _ params]] (io effects)
+        state (apply-effects state effects)
+        outcomes (mapv (fn [{:keys [cloid size coin side]}]
+                         (if (= :buy side)
+                           {:cloid cloid :status :filled :filled-size size :avg-px (get-in signal-books [coin :mid]) :oid 1}
+                           {:cloid cloid :status :rejected :filled-size 0 :error "Post only"}))
+                       (:intents params))
+        state (committed-run state (:effects (run-action state live-run-actions/placement-applied sleeve-id :entry
+                                                         {:outcomes outcomes :books signal-books :delivery :response})))
+        after-window (+ (get-in state (conj contracts/runs-path (:id run) :entry-window-end-ms)) 1)
+        state (committed-run state (:effects (run-action state run-actions/tick after-window)))
+        trimming (get-in state (conj contracts/runs-path (:id run)))
+        {:keys [effects]} (run-action state run-actions/tick (+ after-window 1000))
+        [[_ op trim-params]] (io effects)]
+    (is (seq (get-in trimming [:intents :trim])) "only the longs filled, so trims were built")
+    (is (= :execute-entry op))
+    (is (= :trim (:kind trim-params)))
+    (is (true? (:reduce-only? trim-params)))
+    (is (= (count (get-in trimming [:intents :trim])) (count (:intents trim-params))))
+    (testing "past the trim deadline nothing is sent and the basket is held"
+      (let [late (+ after-window live-cycle/trim-deadline-ms 2000)
+            {:keys [effects]} (run-action state run-actions/tick late)
+            state (committed-run state effects)]
+        (is (= :holding (get-in state (conj contracts/runs-path (:id run) :state))))))))

@@ -40,7 +40,7 @@
     (is (nil? (executor/entry-guard {:run (assoc entering :state :entry-approved)} intents)))
     (is (= :run/missing (executor/entry-guard {:run nil} intents)))
     (is (= :run/stale (executor/entry-guard {:run (assoc entering :state :holding)} intents)))
-    (is (= :run/flattening (executor/entry-guard {:run (assoc entering :flatten-requested? true)} intents)))
+    (is (= :run/flattening (executor/entry-guard {:run (assoc entering :flatten-requested-at-ms 5)} intents)))
     (is (= :run/already-sent (executor/entry-guard {:run (assoc-in entering [:orders "0xb1"] {:status :unknown})} intents)))
     (is (= :run/already-sent (executor/entry-guard {:run entering :attempted-cloids #{"0xa1"}} intents))
         "a committed attempt without an outcome is never re-sent")))
@@ -207,6 +207,67 @@
                       (set! agent-actions/signer-address orig-signer)
                       (set! agent-actions/session-nonce-floor orig-floor)
                       (done)))))))
+
+(deftest guards-for-closing-passes-test
+  (is (nil? (executor/exit-guard {:run {:state :exit-submitted}})))
+  (is (= :run/stale (executor/exit-guard {:run {:state :holding}})))
+  (is (= :run/missing (executor/exit-guard {:run nil})))
+  (is (nil? (executor/flatten-guard {:run {:state :holding :flatten-requested-at-ms 1}})))
+  (is (= :run/not-requested (executor/flatten-guard {:run {:state :holding}})))
+  (is (= :run/ended (executor/flatten-guard {:run {:state :aborted :flatten-requested-at-ms 1}}))))
+
+(deftest the-before-send-check-ignores-this-sends-own-attempt-test
+  (let [entering {:id "r" :state :entering :orders {}}]
+    (is (nil? (executor/entry-send-guard {:run entering :attempted-cloids #{"0xa1" "0xb1"}}))
+        "delivery has committed the attempt row by then, so cloids are not judged")
+    (is (= :run/flattening (executor/entry-send-guard {:run (assoc entering :flatten-requested-at-ms 1)})))
+    (is (= :run/stale (executor/entry-send-guard {:run (assoc entering :state :holding)})))
+    (is (= :run/missing (executor/entry-send-guard {:run nil})))))
+
+(deftest malformed-account-reads-fail-closed-test
+  (is (thrown? js/Error (executor/positions-of nil "xyz")))
+  (is (thrown? js/Error (executor/positions-of {:assetPositions "nope"} "xyz")))
+  (is (thrown? js/Error (executor/open-orders-of nil "xyz")))
+  (is (= {} (executor/positions-of {:assetPositions []} "xyz")))
+  (is (= [] (executor/open-orders-of [] "xyz"))))
+
+(deftest the-before-send-guard-stops-a-send-that-passed-the-first-check-test
+  (async done
+    (let [{:keys [deps sent]} (deps {:send! (fn [action opts]
+                                              (-> ((:before-send! opts) {})
+                                                  (.then (fn [ok]
+                                                           (if ok
+                                                             {:delivery :response :body {:status "ok" :response {:type "order" :data {:statuses (mapv (fn [o] {:resting {:oid 1 :cloid (:c o)}}) (:orders action))}}}}
+                                                             {:delivery :not-sent :phase :final-guard})))))})]
+      (-> (with-books
+            (fn []
+              (-> (executor/execute-entry! deps {:intents intents :account account :dex "xyz" :cap-bps 10 :run-id "r" :kind :entry
+                                                 :before-send-guard! (fn [] (js/Promise.resolve :run/flattening))})
+                  (.then (fn [{:keys [delivery outcomes phase]}]
+                           (is (= :not-sent delivery))
+                           (is (= :final-guard phase))
+                           (is (empty? outcomes))
+                           (is (= 1 (count @sent)) "the action reached delivery, which refused it at the final guard"))))))
+          (.finally done)))))
+
+(deftest flatten-cloids-follow-the-committed-attempt-count-test
+  (async done
+    (let [cloids (atom [])
+          send! (fn [action _]
+                  (when (= "order" (:type action)) (swap! cloids conj (mapv :c (:orders action))))
+                  {:delivery :response :body {:status "ok" :response {:type "order" :data {:statuses (mapv (fn [o] {:filled {:oid 1 :cloid (:c o) :totalSz (:s o) :avgPx (:p o)}}) (:orders action))}}}})
+          {:keys [deps]} (deps {:live (assoc live-on :execution-enabled? false) :info {:positions {"xyz:A" 1.5}} :send! send!})
+          run {:id "r" :markets markets :parameters {}}]
+      (-> (with-books
+            (fn []
+              (-> (executor/flatten! deps {:run run :account account :dex "xyz" :cap-bps 50 :now-ms 5})
+                  (.then (fn [_] (executor/flatten! deps {:run run :account account :dex "xyz" :cap-bps 50 :now-ms 5})))
+                  (.then (fn [_] (executor/flatten! deps {:run run :cloid-index 1 :account account :dex "xyz" :cap-bps 50 :now-ms 5})))
+                  (.then (fn [_]
+                           (is (= 3 (count @cloids)))
+                           (is (= (first @cloids) (second @cloids)) "the same pass count at the same instant repeats the cloid")
+                           (is (not= (first @cloids) (nth @cloids 2)) "a new pass takes a new cloid"))))))
+          (.finally done)))))
 
 (deftest account-reads-test
   (is (= {"xyz:A" 1.5 "xyz:B" -2}

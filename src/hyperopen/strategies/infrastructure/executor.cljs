@@ -16,13 +16,17 @@
 
   The refusal seam runs before any read and again immediately before HTTP.
   Opening orders need the execution gate; reduce-only closes, trims, cancels
-  and flatten do not. Delivery `:not-sent` leaves the intents unattempted so
-  a later pass may send them; `:unknown` marks them unknown so nothing is
+  and flatten do not. Delivery `:not-sent` leaves the intents without an
+  outcome: a later pass may send them unless an attempt row was already
+  committed for them (a refusal at the final guard, or a deadline that
+  elapsed after signing), in which case the journal guard before the next
+  send refuses them for good. `:unknown` marks them unknown so nothing is
   ever re-sent without a venue read."
   (:require [clojure.string :as str]
             [hyperopen.api.endpoints.account.portfolio :as portfolio-endpoints]
             [hyperopen.api.endpoints.orders :as order-endpoints]
             [hyperopen.api.trading.order-result :as order-result]
+            [hyperopen.strategies.contracts :as contracts]
             [hyperopen.strategies.domain.live-cycle :as live-cycle]
             [hyperopen.strategies.domain.orders :as orders]
             [hyperopen.strategies.infrastructure.reads :as reads]
@@ -64,10 +68,40 @@
   (cond
     (nil? run) :run/missing
     (not (contains? #{:entry-approved :entering} (:state run))) :run/stale
-    (:flatten-requested? run) :run/flattening
+    (live-cycle/flatten-latched? run) :run/flattening
     (some #(or (contains? (:orders run) (:cloid %))
                (contains? (or attempted-cloids #{}) (:cloid %)))
           intents) :run/already-sent
+    :else nil))
+
+(defn entry-send-guard
+  "The check repeated right before HTTP: by then delivery has committed this
+  send's own attempt row, so only the run's state and the flatten latch are
+  judged."
+  [{:keys [run]}]
+  (cond
+    (nil? run) :run/missing
+    (not (contains? #{:entry-approved :entering} (:state run))) :run/stale
+    (live-cycle/flatten-latched? run) :run/flattening
+    :else nil))
+
+(defn exit-guard
+  "Why no closing pass may be sent for the run as the journal holds it right
+  now, or nil."
+  [{:keys [run]}]
+  (cond
+    (nil? run) :run/missing
+    (not= :exit-submitted (:state run)) :run/stale
+    :else nil))
+
+(defn flatten-guard
+  "Why no flatten pass may be sent for the run as the journal holds it right
+  now, or nil."
+  [{:keys [run]}]
+  (cond
+    (nil? run) :run/missing
+    (contracts/terminal-run-state? (:state run)) :run/ended
+    (not (live-cycle/flatten-latched? run)) :run/not-requested
     :else nil))
 
 (defn- barrier [deps request-kind]
@@ -84,20 +118,29 @@
     (if (or (str/blank? dex) (str/includes? c ":")) c (str dex ":" c))))
 
 (defn positions-of
-  "`{coin signed-size}` from a `clearinghouseState` payload."
+  "`{coin signed-size}` from a `clearinghouseState` payload. Throws when the
+  payload has no position list, so a malformed answer reads as a failed read
+  and never as a flat account."
   [payload dex]
-  (into {}
-        (keep (fn [entry]
-                (let [position (field entry :position)
-                      coin (field position :coin)
-                      szi (number-of (field position :szi))]
-                  (when (and coin szi (not (zero? szi)))
-                    [(full-coin coin dex) szi]))))
-        (field payload :assetPositions)))
+  (let [entries (field payload :assetPositions)]
+    (when-not (sequential? entries)
+      (throw (ex-info "clearinghouseState without assetPositions" {:payload payload})))
+    (into {}
+          (keep (fn [entry]
+                  (let [position (field entry :position)
+                        coin (field position :coin)
+                        szi (number-of (field position :szi))]
+                    (when (and coin szi (not (zero? szi)))
+                      [(full-coin coin dex) szi]))))
+          entries)))
 
 (defn open-orders-of
-  "`[{:coin :oid :cloid :side :size}]` from a `frontendOpenOrders` payload."
+  "`[{:coin :oid :cloid :side :size}]` from a `frontendOpenOrders` payload.
+  Throws when the payload is not a list, for the same reason as
+  `positions-of`."
   [payload dex]
+  (when-not (sequential? payload)
+    (throw (ex-info "frontendOpenOrders is not a list" {:payload payload})))
   (into []
         (keep (fn [o]
                 (when-let [coin (field o :coin)]
@@ -106,7 +149,7 @@
                    :cloid (field o :cloid)
                    :side (if (= "B" (field o :side)) :buy :sell)
                    :size (number-of (field o :sz))})))
-        (when (sequential? payload) payload)))
+        payload))
 
 (defn read-account!
   "Promise of `{:positions {coin size} :open-orders [...]}` for the account on the dex."
@@ -172,11 +215,14 @@
 (defn send-intents!
   "Send one order action for `intents` and resolve to `{:delivery :outcomes
   :error :phase}`. `:refused` names a refusal found before or during the
-  send; refused and not-sent intents get no outcome."
-  [deps {:keys [intents asset-ids account reduce-only? run-id kind]}]
+  send; refused and not-sent intents get no outcome. `:before-send-guard!`,
+  when given, is asked once more right before HTTP (a Promise of a refusal
+  reason or nil) so a journal change during the reads still stops the send."
+  [deps {:keys [intents asset-ids account reduce-only? run-id kind before-send-guard!]}]
   (let [live ((:live! deps))
         reduce-only? (closes-only? reduce-only? intents)
-        action (wire/order-action asset-ids intents)]
+        action (wire/order-action asset-ids intents)
+        guard! (or before-send-guard! (fn [] (js/Promise.resolve nil)))]
     (cond
       (refusal live account reduce-only?)
       (js/Promise.resolve {:delivery :not-sent :refused (refusal live account reduce-only?) :outcomes []})
@@ -194,7 +240,11 @@
                                   ((:commit-attempt! deps)
                                    {:run-id run-id :kind kind :nonce nonce :expires-after-ms expires-after
                                     :cloids (mapv :cloid intents) :at-ms (now deps)}))
-              :before-send! (fn [_] (js/Promise.resolve (nil? (refusal ((:live! deps)) account reduce-only?))))})
+              :before-send! (fn [_]
+                              (-> (guard!)
+                                  (.then (fn [guarded]
+                                           (and (nil? guarded)
+                                                (nil? (refusal ((:live! deps)) account reduce-only?)))))))})
             (.then (fn [{:keys [delivery error phase] :as result}]
                      {:delivery delivery
                       :error error
@@ -205,7 +255,7 @@
 (defn execute-entry!
   "Price `intents` from fresh books and send them. Resolves to
   `{:outcomes :books :markets :delivery :refused :error}`."
-  [deps {:keys [intents account dex cap-bps depth-window-bps run-id kind reduce-only?]}]
+  [deps {:keys [intents account dex cap-bps depth-window-bps run-id kind reduce-only? before-send-guard!]}]
   (let [live ((:live! deps))
         reduce-only? (closes-only? reduce-only? intents)
         refused (refusal live account reduce-only?)]
@@ -220,7 +270,8 @@
                            priced (reprice intents snapshots cap-bps markets)
                            asset-ids (wire/asset-ids dex-index markets)]
                        (-> (send-intents! deps {:intents priced :asset-ids asset-ids :account account
-                                                :reduce-only? reduce-only? :run-id run-id :kind kind})
+                                                :reduce-only? reduce-only? :run-id run-id :kind kind
+                                                :before-send-guard! before-send-guard!})
                            (.then (fn [sent]
                                     (assoc sent :books snapshots :markets markets
                                            :unpriced (vec (remove (set (map :coin priced)) coins)))))))))
@@ -268,9 +319,11 @@
 (defn flatten!
   "Kill switch: cancel every working order of the account on the dex, then
   send reduce-only closes for every position in the run's markets at
-  `cap-bps`. Never consults the execution gate. Resolves to `{:cancelled
-  :intents :outcomes :read :refused :error}`."
-  [deps {:keys [run account dex cap-bps depth-window-bps now-ms]}]
+  `cap-bps`, with cloids derived from `cloid-index` (the count of committed
+  flatten attempts, else the run's pass count) so a repeated pass never
+  reuses one. Never consults the execution gate. Resolves to
+  `{:cancelled :intents :outcomes :read :refused :error}`."
+  [deps {:keys [run account dex cap-bps depth-window-bps now-ms cloid-index]}]
   (let [live ((:live! deps))
         refused (refusal live account true)
         address (:address account)
@@ -289,8 +342,9 @@
                          closes (orders/exit-intents (live-cycle/universe-positions (update run :markets merge markets) positions)
                                                      snapshots {:slippage-cap-bps cap-bps :depth-cap-fraction 1}
                                                      0 {:now-ms (or now-ms (now deps)) :run-id (:id run)})
+                         pass (or cloid-index (:flatten-passes run) 0)
                          closes (mapv #(assoc % :kind :flatten :mid-at-send (get-in snapshots [(:coin %) :mid])
-                                              :cloid (orders/cloid (:id run) (:coin %) :flatten (:child-index %) (or now-ms (now deps))))
+                                              :cloid (orders/cloid (:id run) (:coin %) :flatten (:child-index %) pass))
                                       closes)]
                      (-> (if cancel
                            ((:send! deps) cancel {:expires-after (+ (now deps) action-deadline-ms)

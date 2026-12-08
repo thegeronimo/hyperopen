@@ -52,3 +52,16 @@
         broken (assoc other :run-id "r" :edn "{")]
     (is (= #{"0xa" "0xb"} (journal/attempted-cloids [attempt cancel other broken] "r")))
     (is (= #{} (journal/attempted-cloids [] "r")))))
+
+(deftest journaled-run-carries-the-flatten-request-test
+  (let [run {:id "r" :sleeve-id "s" :strategy-id :x :strategy-version 1 :provenance :live :state :entering :cycle-start-ms 0}
+        [_ run-row] (journal/run-row run 1)
+        [_ request] (journal/flatten-request-row "r" 42)
+        [_ a1] (journal/attempt-row {:run-id "r" :kind :exit :nonce 1 :cloids ["0xa"] :at-ms 1})
+        [_ a2] (journal/attempt-row {:run-id "r" :kind :exit :nonce 2 :cloids ["0xb"] :at-ms 2})
+        [_ a3] (journal/attempt-row {:run-id "r" :kind :flatten :nonce 3 :cloids ["0xc"] :at-ms 3})]
+    (is (= 42 (:flatten-requested-at-ms (journal/journaled-run [run-row request] "r"))))
+    (is (nil? (:flatten-requested-at-ms (journal/journaled-run [run-row] "r"))))
+    (is (nil? (journal/journaled-run [request] "r")) "a request without a run is not a run")
+    (is (= {:exit 2 :flatten 1} (journal/attempt-counts [run-row request a1 a2 a3] "r")))
+    (is (= {} (journal/attempt-counts [run-row] "r")))))

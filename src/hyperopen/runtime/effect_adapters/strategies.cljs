@@ -11,6 +11,7 @@
             [hyperopen.api.trading.delivery :as delivery]
             [hyperopen.platform :as platform]
             [hyperopen.platform.locks :as locks]
+            [hyperopen.strategies.domain.live-cycle :as live-cycle]
             [hyperopen.strategies.infrastructure.execution-gate :as gate]
             [hyperopen.strategies.infrastructure.executor :as executor]
             [hyperopen.strategies.infrastructure.journal :as journal]
@@ -54,10 +55,32 @@
                       (nxr/dispatch store nil
                                     [[:actions/strategies-read-failed sleeve-id step-id (error-text e)]]))))))))
 
-(defn- commit-run! [store {:keys [run step-id]}]
-  (-> (journal/commit-run! run step-id (platform/now-ms))
+(defn- with-sleeve-lock [sleeve-id f]
+  (locks/with-exclusive-lock! (str "strategies:" sleeve-id) f))
+
+(defn- commit-run!
+  "Commit `run` journal-first, under the sleeve lock and reconciled against
+  the journal's own copy, so a tab working from a stale projection can never
+  revive an ended run, move it backwards or drop the flatten latch; a refused
+  commit replaces the tab's copy with the journal's. A flatten request is
+  first written as its own row without the lock, so a send already past its
+  first guard sees it before HTTP."
+  [store {:keys [run step-id]}]
+  (-> (if (and (live-cycle/flatten-latched? run) (live-cycle/live-run? run))
+        (journal/commit-flatten-request! (:id run) (:flatten-requested-at-ms run))
+        (js/Promise.resolve nil))
       (.then (fn [_]
-               (nxr/dispatch store nil [[:actions/strategies-run-committed run]])))
+               (with-sleeve-lock (:sleeve-id run)
+                 (fn []
+                   (-> (journal/load-run! (:id run))
+                       (.then (fn [journaled]
+                                (let [{:keys [refused] reconciled :run} (live-cycle/reconcile-commit (:run journaled) run (platform/now-ms))]
+                                  (if refused
+                                    (nxr/dispatch store nil
+                                                  [[:actions/strategies-run-committed
+                                                    (assoc (:run journaled) :runner-note (str "This tab was behind the journal (" (name refused) "); showing the journal's run."))]])
+                                    (-> (journal/commit-run! reconciled step-id (platform/now-ms))
+                                        (.then (fn [_] (nxr/dispatch store nil [[:actions/strategies-run-committed reconciled]])))))))))))))
       (.catch (fn [e]
                 (nxr/dispatch store nil
                               [[:actions/strategies-commit-failed (:sleeve-id run) (error-text e)]])))))
@@ -96,19 +119,42 @@
    :commit-attempt! journal/commit-attempt!
    :now-ms! platform/now-ms})
 
-(defn- with-sleeve-lock [sleeve-id f]
-  (locks/with-exclusive-lock! (str "strategies:" sleeve-id) f))
-
 (defn- guarded-entry!
   "Under the sleeve lock the run is re-read from the journal before anything
   is sent, so a second tab, a stale tick or a flatten in flight cannot send a
   child twice."
   [store {:keys [run-id intents] :as params}]
+  (let [before-send! (fn [] (-> (journal/load-run! run-id)
+                                (.then executor/entry-send-guard)))]
+    (-> (journal/load-run! run-id)
+        (.then (fn [journaled]
+                 (if-let [refused (executor/entry-guard journaled intents)]
+                   {:delivery :not-sent :refused refused :outcomes []}
+                   (executor/execute-entry! (executor-deps store) (assoc params :before-send-guard! before-send!))))))))
+
+(defn- guarded-exit!
+  "The closing pass works from the journal's copy of the run, never from the
+  tab's projection, and its attempt index is at least the number of exit
+  attempts the journal has committed, so no cloid is reused."
+  [store {:keys [run-id] :as params}]
   (-> (journal/load-run! run-id)
-      (.then (fn [journaled]
-               (if-let [refused (executor/entry-guard journaled intents)]
-                 {:delivery :not-sent :refused refused :outcomes []}
-                 (executor/execute-entry! (executor-deps store) params))))))
+      (.then (fn [{:keys [run attempt-counts] :as journaled}]
+               (if-let [refused (executor/exit-guard journaled)]
+                 {:refused refused :intents [] :outcomes []}
+                 (executor/execute-exit! (executor-deps store)
+                                         (assoc params :run (update run :exit-attempt #(max (or % 0) (get attempt-counts :exit 0))))))))))
+
+(defn- guarded-flatten!
+  "A flatten pass works from the journal's copy of the run, only while the
+  journal holds the request, with cloids indexed by the number of flatten
+  attempts the journal has committed."
+  [store {:keys [run-id] :as params}]
+  (-> (journal/load-run! run-id)
+      (.then (fn [{:keys [run attempt-counts] :as journaled}]
+               (if-let [refused (executor/flatten-guard journaled)]
+                 {:refused refused :intents [] :outcomes []}
+                 (executor/flatten! (executor-deps store)
+                                    (assoc params :run run :cloid-index (get attempt-counts :flatten 0))))))))
 
 (defn- execute-entry! [store {:keys [sleeve-id kind] :as params}]
   (with-sleeve-lock sleeve-id
@@ -122,7 +168,7 @@
 (defn- execute-exit! [store {:keys [sleeve-id] :as params}]
   (with-sleeve-lock sleeve-id
     (fn []
-      (-> (executor/execute-exit! (executor-deps store) params)
+      (-> (guarded-exit! store params)
           (.then (fn [result]
                    (nxr/dispatch store nil [[:actions/strategies-exit-pass-applied sleeve-id result]])))
           (.catch (fn [e]
@@ -138,7 +184,7 @@
 (defn- flatten! [store {:keys [sleeve-id] :as params}]
   (with-sleeve-lock sleeve-id
     (fn []
-      (-> (executor/flatten! (executor-deps store) params)
+      (-> (guarded-flatten! store params)
           (.then (fn [result]
                    (nxr/dispatch store nil [[:actions/strategies-flattened sleeve-id result]])))
           (.catch (fn [e]

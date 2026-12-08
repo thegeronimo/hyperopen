@@ -54,6 +54,12 @@
   [sleeve]
   (and (:armed? sleeve) (pos? (or (:allocated-usd sleeve) 0))))
 
+(defn- flatten-pending?
+  [run]
+  (and (live-cycle/live-run? run)
+       (true? (:flatten-requested? run))
+       (not (contracts/terminal-run-state? (:state run)))))
+
 (defn- new-run-unless-finished
   "A scheduled run for the cycle at `anchor-ms`, or nil when that cycle's run
   already exists (a finished run is never re-run)."
@@ -180,12 +186,6 @@
    (assoc (execution-params document sleeve run)
           :run run :cap-bps flatten-cap-bps :now-ms now-ms)])
 
-(defn- flatten-pending?
-  [run]
-  (and (live-cycle/live-run? run)
-       (true? (:flatten-requested? run))
-       (not (contracts/terminal-run-state? (:state run)))))
-
 (defn- sleeve-work
   "Effects for one sleeve at `now-ms`, or nil when nothing is due. A live run
   whose last flatten pass left something open gets another pass before any
@@ -201,7 +201,8 @@
 
 (defn tick
   "Advance every armed, idle sleeve whose next step is due at the Strategies
-  clock. Nothing happens before the stored runs have loaded."
+  clock; a disarmed sleeve still gets its pending flatten passes. Nothing
+  happens before the stored runs have loaded."
   ([state] (tick state nil))
   ([state fallback-ms]
    (if-not (true? (get-in state persisted-path))
@@ -209,7 +210,8 @@
      (let [now-ms (actions/now-ms state fallback-ms)
            idle (remove #(contains? (busy state) (:id %)) (vals (sleeves/sleeves state)))
            work (keep (fn [sleeve]
-                        (when (active? sleeve)
+                        (when (or (active? sleeve)
+                                  (some-> (sleeves/current-run state (:id sleeve)) flatten-pending?))
                           (when-let [document (sleeves/document-for-sleeve state sleeve)]
                             (when-let [effect (sleeve-work state document sleeve now-ms)]
                               [(:id sleeve) effect]))))

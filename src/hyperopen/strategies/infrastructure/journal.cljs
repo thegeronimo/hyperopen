@@ -105,31 +105,75 @@
            (js/Promise.resolve true))
          (.then (fn [_] runs))))))
 
-(defn- attempt-kind? [row]
-  (= "attempt" (some-> (:kind row) name)))
+(defn- row-kind? [kind row]
+  (= kind (some-> (:kind row) name)))
 
 (defn- read-edn [row]
   (try (reader/read-string (:edn row)) (catch :default _ nil)))
 
+(defn- attempts-of [rows run-id]
+  (into [] (comp (filter #(row-kind? "attempt" %)) (filter #(= run-id (:run-id %))) (keep read-edn)) rows))
+
 (defn attempted-cloids
   "Every cloid named by a committed send attempt of `run-id` in `rows`."
   [rows run-id]
-  (into #{}
-        (comp (filter attempt-kind?)
-              (filter #(= run-id (:run-id %)))
-              (keep read-edn)
-              (mapcat :cloids))
-        rows))
+  (into #{} (mapcat :cloids) (attempts-of rows run-id)))
+
+(defn attempt-counts
+  "`{kind count}` of the committed send attempts of `run-id` in `rows`; the
+  next cloid index of a kind is its count, which only ever grows."
+  [rows run-id]
+  (frequencies (keep #(some-> (:kind %) keyword) (attempts-of rows run-id))))
+
+(defn flatten-request-row
+  "`[record-id row]` of the kill-switch request for `run-id`, keyed by the run
+  so there is one, written without the sleeve lock so a send in flight can
+  see it before HTTP."
+  [run-id now-ms]
+  (let [record-id (str run-id "/flatten-request")]
+    [record-id {:record-id record-id
+                :schema-version contracts/journal-schema-version
+                :saved-at-ms now-ms
+                :kind :flatten-request
+                :run-id run-id
+                :edn (print-edn {:run-id run-id :requested-at-ms now-ms})}]))
+
+(defn commit-flatten-request!
+  ([run-id now-ms] (commit-flatten-request! run-id now-ms {}))
+  ([run-id now-ms opts]
+   (-> (idb/put-many-committed! idb/strategies-journal-store [(flatten-request-row run-id now-ms)] opts)
+       (.then (fn [_] run-id)))))
+
+(defn flatten-requested-at
+  "The instant of the committed kill-switch request for `run-id`, or nil."
+  [rows run-id]
+  (some->> rows
+           (filter #(and (row-kind? "flatten-request" %) (= run-id (:run-id %))))
+           first
+           read-edn
+           :requested-at-ms))
+
+(defn journaled-run
+  "The run as every guard should see it: the run row with the committed
+  kill-switch request latched onto it."
+  [rows run-id]
+  (let [run (get-in (decode-run-rows rows) [:runs run-id])
+        requested-at (flatten-requested-at rows run-id)]
+    (cond-> run
+      (and run requested-at (nil? (:flatten-requested-at-ms run)))
+      (assoc :flatten-requested-at-ms requested-at))))
 
 (defn load-run!
-  "Promise of `{:run run-or-nil :attempted-cloids #{cloid}}` for `run-id`,
-  read fresh from the journal. Rejects when the journal cannot be read."
+  "Promise of `{:run run-or-nil :attempted-cloids #{cloid} :attempt-counts
+  {kind n}}` for `run-id`, read fresh from the journal. Rejects when the
+  journal cannot be read."
   ([run-id] (load-run! run-id {}))
   ([run-id opts]
    (-> (idb/get-all-json-strict! idb/strategies-journal-store opts)
        (.then (fn [rows]
-                {:run (get-in (decode-run-rows rows) [:runs run-id])
-                 :attempted-cloids (attempted-cloids rows run-id)})))))
+                {:run (journaled-run rows run-id)
+                 :attempted-cloids (attempted-cloids rows run-id)
+                 :attempt-counts (attempt-counts rows run-id)})))))
 
 (defn load-runs!
   "Promise of `{:runs {run-id run} :unreadable [record-id ...]}`. Rejects when

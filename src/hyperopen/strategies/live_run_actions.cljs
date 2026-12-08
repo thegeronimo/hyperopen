@@ -90,7 +90,8 @@
                          (update-in [:intents :exit] (fnil into []) intents)
                          (live-cycle/apply-placement :exit outcomes now-ms)
                          (live-cycle/apply-exit-read step read now-ms)
-                         (assoc :runner-health :ok :runner-note nil))]
+                         (assoc :runner-health (if (:refused result) :send-refused :ok)
+                                :runner-note (when (:refused result) (refusal-note :exit result))))]
         [(run-actions/commit-effect advanced :exit)]))
     (release state sleeve-id)))
 
@@ -108,30 +109,25 @@
   (release-with-note state sleeve-id :send-error message))
 
 (defn flatten-sleeve
-  "The kill switch. A live run cancels and closes through the executor; a
-  paper run is simply aborted."
+  "The kill switch. A live run latches the request in the journal first; the
+  next tick then cancels and closes through the executor, pass after pass,
+  until the venue shows it flat; pressing again while passes are pending
+  changes nothing. A paper run is simply aborted; a run already flat only
+  needs its reconcile and is left alone."
   [state sleeve-id]
-  (if-let [{:keys [sleeve document run now-ms]} (context state sleeve-id)]
-    (if (live-cycle/live-run? run)
-      [[:effects/save-many [(run-actions/busy-write state conj sleeve-id)]]
-       (run-actions/flatten-effect document sleeve run now-ms)]
-      [(run-actions/commit-effect (live-cycle/abort run now-ms "Flattened by the user") :flatten)])
+  (if-let [{:keys [run now-ms]} (context state sleeve-id)]
+    (cond
+      (= :flat (:state run)) []
+      (true? (:flatten-requested? run)) []
+      (live-cycle/live-run? run) [(run-actions/commit-effect (live-cycle/request-flatten run now-ms) :flatten)]
+      :else [(run-actions/commit-effect (live-cycle/abort run now-ms "Flattened by the user") :flatten)])
     []))
 
 (defn flattened
-  "A flatten pass came back. A refusal or failure before anything was sent
-  releases the sleeve and leaves the run as it was, with the reason on it;
-  otherwise the run records the pass and ends only once the venue shows it
-  flat."
-  [state sleeve-id {:keys [outcomes refused error] :as result}]
+  "A flatten pass came back. The run records the pass, a refusal or failure
+  included (each counts towards the pass limit), and ends only once the venue
+  shows it flat."
+  [state sleeve-id result]
   (if-let [{:keys [run now-ms]} (context state sleeve-id)]
-    (cond
-      (and refused (empty? outcomes))
-      (release-with-note state sleeve-id :send-refused (str "flatten: refused (" (name refused) ")"))
-
-      (and error (empty? outcomes) (nil? (:read result)))
-      (release-with-note state sleeve-id :send-error (str "flatten: " error))
-
-      :else
-      [(run-actions/commit-effect (live-cycle/apply-flatten run result now-ms "Flattened by the user") :flatten)])
+    [(run-actions/commit-effect (live-cycle/apply-flatten run result now-ms "Flattened by the user") :flatten)]
     (release state sleeve-id)))
