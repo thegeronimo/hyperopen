@@ -146,7 +146,11 @@
     :joins        [{:id :time-ms}] legs that start inside the window
     :start-ms     effective start (later than asked under :common)
     :contribution {id fraction-of-start-value-added}
-    :leg-count    number of legs"
+    :leg-count    number of legs
+    :wiped-out-ms first time the book's value reached zero, else nil. A
+                  leveraged or short book can lose more than it holds; from
+                  then on it reads -100% and stops trading, as a liquidated
+                  account would."
   [{:keys [legs start-ms end-ms rebalance missing profit-share?]}]
   (let [legs (vec (filter #(and (number? (:weight %)) (not (zero? (:weight %)))) legs))
         rebalance (if (contains? rebalance-options rebalance) rebalance :daily)
@@ -172,8 +176,10 @@
                hwm (vec (repeat k 1))
                added (vec (repeat k 0))
                rows (transient [])
-               lives (transient [])]
-          (if (= i n)
+               lives (transient [])
+               wiped-out-ms nil]
+          (cond
+            (= i n)
             {:rows (persistent! rows)
              :live-counts (persistent! lives)
              :joins (->> values
@@ -186,7 +192,17 @@
                          vec)
              :start-ms (first grid)
              :contribution (into {} (map (fn [leg a] [(:id leg) a]) legs added))
-             :leg-count k}
+             :leg-count k
+             :wiped-out-ms wiped-out-ms}
+
+            wiped-out-ms
+            (let [t (nth grid i)]
+              (recur (inc i) holdings v idx hwm added
+                     (conj! rows [t -100])
+                     (conj! lives [t (count (filter (live? i) (range k)))])
+                     wiped-out-ms))
+
+            :else
             (let [t (nth grid i)
                   live-now? (live? i)
                   live-before? (when (pos? i) (live? (dec i)))
@@ -222,8 +238,9 @@
                      idx*
                      hwm*
                      added*
-                     (conj! rows [t (* 100 (- v* 1))])
-                     (conj! lives [t live-count])))))))))
+                     (conj! rows [t (if (pos? v*) (* 100 (- v* 1)) -100)])
+                     (conj! lives [t live-count])
+                     (when-not (pos? v*) t)))))))))
 
 (defn drawdown-rows
   "Drawdown (percent below the running peak) of cumulative-percent rows."

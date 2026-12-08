@@ -161,3 +161,15 @@
     (is (some? (hiccup/find-by-data-role card* "portfolio-optimizer-tear-sheet-card-return")))
     (is (nil? (card/header-link (assoc-in model [:result :instrument-ids] ["perp:BTC" "perp:ETH"]))))
     (is (nil? (card/card (state) (assoc-in model [:result :instrument-ids] ["perp:BTC" "perp:ETH"]))))))
+
+(deftest a-wiped-out-target-reports-total-loss-test
+  (let [crash (mapv (fn [d] {:time-ms (- now-ms (* d day-ms)) :close (if (> d 100) 60000 25000)})
+                    (range 400 -1 -1))
+        st (assoc-in (state) (into contracts/history-data-path [:api-v2-history :series-by-instrument "perp:BTC" :points]) crash)
+        m (model/backtest-model st (assoc result :target-weights [0.1 3.0]) model/defaults)
+        {:keys [cumulative-return max-drawdown]} (model/hero-stats m)]
+    (is (number? (:wiped-out-ms (:run m))) "a 3x BTC book through a 58% drop is wiped out")
+    (is (and (number? cumulative-return) (< (js/Math.abs (+ 1 cumulative-return)) 1e-9))
+        "the hero return is a total loss, not a survivable one")
+    (is (and (number? max-drawdown) (< (js/Math.abs (- 1 (js/Math.abs max-drawdown))) 1e-9))
+        "the drawdown is the whole book")))
