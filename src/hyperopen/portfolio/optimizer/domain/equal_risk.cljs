@@ -12,9 +12,8 @@
       G = sum(long weights) + sum(abs(short weights))
 
   Gross targets come from the canonical exposure-policy midpoint semantics via
-  the :exposure-targets the constraint encoder carries; long-only requests use
-  that gross target when present and otherwise keep the legacy fully-invested
-  fallback.
+  the :exposure-targets the constraint encoder carries; long-only requests
+  target the encoded net target, because a long-only book's gross is its net.
 
   Companions: contribution math and gradients in domain.risk-contributions,
   presolve feasibility in domain.equal-risk-presolve, the solver plan and QP
@@ -81,11 +80,17 @@
 
 (defn exposure-targets
   "Gross TARGET for Equal Risk. Stored net policy is deliberately omitted:
-  :equal-risk treats net as a solver output, not an input constraint."
-  [{:keys [long-only? exposure-targets]}]
+  :equal-risk treats net as a solver output, not an input constraint.
+
+  Under Long only gross equals net, and Long only pins net to the encoded net
+  target (fully invested), so the gross target is that net target. Solving to
+  the gross band's midpoint instead left a book that publishing then rescaled
+  to the net target, pushing weights past their caps when the midpoint was
+  below 1."
+  [{:keys [long-only? exposure-targets net-target]}]
   (let [{:keys [gross-target]} exposure-targets]
     {:gross (if long-only?
-              (or gross-target 1)
+              (or net-target 1)
               gross-target)}))
 
 (defn book-of-bounds
