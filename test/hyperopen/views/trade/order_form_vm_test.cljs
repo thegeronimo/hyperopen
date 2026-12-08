@@ -286,11 +286,15 @@
       (is (true? (:show-slippage-row? controls)))
       (is (false? (:show-limit-like-controls? controls)))))
 
-  (testing "pro limit-like type enables post-only capability"
+  (testing "a trigger limit order hides Post Only, which its request cannot carry"
     (let [view-model (vm/order-form-vm (base-state {:entry-mode :pro :type :stop-limit} {}))
           controls (:controls view-model)]
-      (is (true? (:show-post-only? controls)))
-      (is (true? (:show-limit-like-controls? controls))))))
+      (is (false? (:show-post-only? controls)))
+      (is (true? (:show-limit-like-controls? controls)))))
+
+  (testing "take-limit hides Post Only too"
+    (let [view-model (vm/order-form-vm (base-state {:entry-mode :pro :type :take-limit} {}))]
+      (is (false? (get-in view-model [:controls :show-post-only?]))))))
 
 (deftest order-form-vm-account-mode-label-is-exclusive-to-raw-portfolio-margin-test
   (doseq [[raw-abstraction expected-label]

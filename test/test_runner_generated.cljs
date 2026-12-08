@@ -612,6 +612,7 @@
             [hyperopen.state.trading.order-form-ownership-formal-conformance-test]
             [hyperopen.state.trading.order-form-state-test]
             [hyperopen.state.trading.order-request-test]
+            [hyperopen.state.trading.order-ticket-trigger-checks-test]
             [hyperopen.state.trading.outcome-order-policy-test]
             [hyperopen.state.trading.scale-pm-summary-test]
             [hyperopen.state.trading.submit-policy-formal-conformance-test]
@@ -1794,6 +1795,7 @@
              'hyperopen.state.trading.order-form-ownership-formal-conformance-test
              'hyperopen.state.trading.order-form-state-test
              'hyperopen.state.trading.order-request-test
+             'hyperopen.state.trading.order-ticket-trigger-checks-test
              'hyperopen.state.trading.outcome-order-policy-test
              'hyperopen.state.trading.scale-pm-summary-test
              'hyperopen.state.trading.submit-policy-formal-conformance-test

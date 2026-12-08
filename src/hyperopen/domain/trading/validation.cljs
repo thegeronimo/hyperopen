@@ -28,6 +28,10 @@
                               :fields [:tp-trigger]}
    :tpsl/sl-trigger-required {:message "SL trigger price is required when SL is enabled."
                               :fields [:sl-trigger]}
+   :tpsl/tp-wrong-side {:message "Take profit trigger must be above the entry price for a buy and below it for a sell."
+                        :fields [:tp-trigger]}
+   :tpsl/sl-wrong-side {:message "Stop loss trigger must be below the entry price for a buy and above it for a sell."
+                        :fields [:sl-trigger]}
    :spot/insufficient-usdc {:message "Not enough USDC available to buy this size."
                             :fields [:size]}
    :spot/insufficient-base-balance {:message "Not enough balance to sell this size."
@@ -68,6 +72,36 @@
   (cond-> []
     (invalid-positive? size)
     (conj (validation-error :order/size-invalid))))
+
+(def ^:private trigger-entry-types
+  #{:stop-market :take-market})
+
+(defn- tpsl-entry-price
+  [context form order-type trigger]
+  (if (contains? trigger-entry-types order-type)
+    trigger
+    (market/reference-price context form)))
+
+(defn- tpsl-side-errors
+  "TP must sit on the profitable side of the entry and SL on the protective
+   side, as the position TP/SL modal already requires. The entry is the limit
+   price, the trigger for stop and take market orders, else the reference
+   price. Skipped for spot, which carries no TP/SL legs, and when no entry
+   price is known."
+  [context form order-type trigger {:keys [tp-enabled? sl-enabled? tp-trigger sl-trigger]}]
+  (let [entry (tpsl-entry-price context form order-type trigger)
+        buy? (= :buy (:side form))]
+    (if (or (core/spot-market-context? context)
+            (not (and (number? entry) (pos? entry))))
+      []
+      (cond-> []
+        (and tp-enabled? (number? tp-trigger) (pos? tp-trigger)
+             (if buy? (<= tp-trigger entry) (>= tp-trigger entry)))
+        (conj (validation-error :tpsl/tp-wrong-side))
+
+        (and sl-enabled? (number? sl-trigger) (pos? sl-trigger)
+             (if buy? (>= sl-trigger entry) (<= sl-trigger entry)))
+        (conj (validation-error :tpsl/sl-wrong-side))))))
 
 (defn- sub-lot-size-errors
   "A positive size that floors to zero lots at the market's szDecimals cannot be
@@ -279,6 +313,10 @@
 
                        (and sl-enabled? (or (invalid-positive? sl-trigger) sl-limit-invalid?))
                        (conj (validation-error :tpsl/sl-trigger-required)))
+         tpsl-errors (into tpsl-errors
+                           (tpsl-side-errors context form order-type trigger
+                                             {:tp-enabled? tp-enabled? :sl-enabled? sl-enabled?
+                                              :tp-trigger tp-trigger :sl-trigger sl-trigger}))
          spot-errors (spot-affordability-errors context form size)
          lot-errors (sub-lot-size-errors context order-type size type-errors)]
      (into [] (concat type-errors lot-errors tpsl-errors spot-errors)))))

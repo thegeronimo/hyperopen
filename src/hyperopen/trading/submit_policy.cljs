@@ -66,13 +66,27 @@
       (map? (:tp form)) (assoc-in [:tp :enabled?] false)
       (map? (:sl form)) (assoc-in [:sl :enabled?] false))))
 
+(def ^:private trigger-market-types
+  #{:stop-market :take-market})
+
+(defn- without-hidden-trigger-market-price
+  [form]
+  (if (contains? trigger-market-types (:type form))
+    (assoc form :price "")
+    form))
+
 (defn prepare-order-form-for-submit
   "Return a prepared submit form and market-price availability flag.
    Expects a reduced trading context and an already-normalized order form.
    TP/SL legs on an order type whose request cannot carry them are disabled,
-   so validation never checks a leg the request would omit."
+   so validation never checks a leg the request would omit. Stop and take
+   market orders drop the form's price, which the ticket hides for them and
+   which may be left over from an earlier market order, so the request prices
+   them at their trigger."
   [trading-context normalized-form]
-  (let [normalized-form* (without-unsupported-tpsl-legs (or normalized-form {}))
+  (let [normalized-form* (-> (or normalized-form {})
+                             without-unsupported-tpsl-legs
+                             without-hidden-trigger-market-price)
         market-form (when (= :market (:type normalized-form*))
                       (trading-domain/apply-market-price trading-context normalized-form*))
         form-with-market (or market-form normalized-form*)

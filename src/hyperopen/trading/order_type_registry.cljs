@@ -22,7 +22,7 @@
                 :sections [:trigger]
                 :limit-like? true
                 :supports-tpsl? true
-                :supports-post-only? true}
+                :supports-post-only? false}
    :take-market {:label "Take Market"
                  :sections [:trigger]
                  :limit-like? false
@@ -31,7 +31,7 @@
                 :sections [:trigger]
                 :limit-like? true
                 :supports-tpsl? true
-                :supports-post-only? true}
+                :supports-post-only? false}
    :scale {:label "Scale"
            :sections [:scale]
            :limit-like? false

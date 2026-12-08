@@ -281,12 +281,12 @@
                                                       :size "102"
                                                       :ui-leverage 20
                                                       :tp {:enabled? true
-                                                           :trigger "0.63075"
+                                                           :trigger "0.63"
                                                            :offset-input "1"
                                                            :is-market true
                                                            :limit ""}
                                                       :sl {:enabled? true
-                                                           :trigger "0.61115"
+                                                           :trigger "0.61"
                                                            :offset-input "1"
                                                            :is-market true
                                                            :limit ""}}

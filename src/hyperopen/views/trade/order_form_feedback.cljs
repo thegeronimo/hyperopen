@@ -162,7 +162,8 @@
         size (trading/parse-num (:size form))
         leverage (trading/parse-num ui-leverage)
         tp-inverse (tpsl-policy/inverse-for-leg side :tp)
-        sl-inverse (tpsl-policy/inverse-for-leg side :sl)]
+        sl-inverse (tpsl-policy/inverse-for-leg side :sl)
+        price->text (partial trading/canonical-price-string state)]
     {:form form
      :unit unit
      :unit-dropdown-open? (boolean (:tpsl-unit-dropdown-open? ui-state))
@@ -172,14 +173,16 @@
                                              :size size
                                              :leverage leverage
                                              :inverse tp-inverse
-                                             :unit unit})
+                                             :unit unit
+                                             :price->text price->text})
      :sl-offset (tpsl-policy/offset-display {:offset-input (get-in form [:sl :offset-input])
                                              :trigger (get-in form [:sl :trigger])
                                              :baseline baseline
                                              :size size
                                              :leverage leverage
                                              :inverse sl-inverse
-                                             :unit unit})}))
+                                             :unit unit
+                                             :price->text price->text})}))
 
 (defn- spectate-mode-icon [size-classes]
   [:svg {:viewBox "0 0 24 24"

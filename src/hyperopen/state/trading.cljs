@@ -464,6 +464,12 @@
   [state value]
   (trading-domain/base-size-string (trading-context state) value))
 
+(defn canonical-price-string
+  "Price text at the active market's tick and significant-figure precision,
+   truncated the way the order builders send it. Nil for a non-positive price."
+  [state value]
+  (trading-domain/canonical-order-price-string (trading-context state) value))
+
 (defn reference-price [state form]
   (trading-domain/reference-price (trading-context state
                                                    (trading-fee-context/select-fee-context state)

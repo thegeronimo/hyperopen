@@ -182,7 +182,7 @@
                                             :size size
                                             :leverage leverage
                                             :inverse inverse
-                                            :unit unit})))
+                                            :unit unit :price->text (partial trading/canonical-price-string state)})))
 
 (defn backfill-tpsl-triggers-from-offset-inputs
   [state form]

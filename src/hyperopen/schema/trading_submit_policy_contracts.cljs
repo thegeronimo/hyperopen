@@ -19,6 +19,8 @@
     :twap/stop-price-invalid
     :tpsl/tp-trigger-required
     :tpsl/sl-trigger-required
+    :tpsl/tp-wrong-side
+    :tpsl/sl-wrong-side
     :spot/insufficient-usdc
     :spot/insufficient-base-balance})
 

@@ -108,14 +108,24 @@
       (trading-domain/number->clean-string offset 2)
       "")))
 
+(defn- default-price->text
+  [price]
+  (trading-domain/number->clean-string price trigger-price-decimals))
+
 (defn trigger-from-offset-input
-  [{:keys [raw-input baseline size leverage inverse unit]}]
+  "Trigger price text for a TP/SL offset. `price->text` formats the price at the
+   market's tick (the ticket passes the active market's canonical formatter);
+   without it the price is written to five decimals. A negative offset would put
+   the trigger on the wrong side of the entry, so it yields no trigger."
+  [{:keys [raw-input baseline size leverage inverse unit price->text]}]
   (let [raw-text (str/trim (str (or raw-input "")))
-        unit* (normalize-unit unit)]
+        unit* (normalize-unit unit)
+        price->text* (or price->text default-price->text)]
     (if (str/blank? raw-text)
       ""
       (let [offset (parse-num raw-text)]
         (if (or (not (number? offset))
+                (neg? offset)
                 (not (positive-number? baseline)))
           ""
           (let [price (case unit*
@@ -140,20 +150,20 @@
                             (* baseline (+ 1 delta))))
 
                         nil)]
-            (if (and (number? price)
-                     (positive-number? price))
-              (trading-domain/number->clean-string price trigger-price-decimals)
-              "")))))))
+            (or (when (positive-number? price)
+                  (price->text* price))
+                "")))))))
 
 (defn offset-display
-  [{:keys [offset-input trigger baseline size leverage inverse unit]}]
+  [{:keys [offset-input trigger baseline size leverage inverse unit price->text]}]
   (let [raw-text (str (or offset-input ""))
         raw-trigger (trigger-from-offset-input {:raw-input raw-text
                                                 :baseline baseline
                                                 :size size
                                                 :leverage leverage
                                                 :inverse inverse
-                                                :unit unit})
+                                                :unit unit
+                                                :price->text price->text})
         trigger-text (str/trim (str (or trigger "")))]
     (if (and (seq (str/trim raw-text))
              (or (not (seq raw-trigger))
