@@ -10,18 +10,14 @@
             [hyperopen.runtime.validation :as runtime-validation]
             [hyperopen.runtime.wiring :as runtime-wiring]
             [hyperopen.account.context :as account-context]
-            [hyperopen.funding.actions :as funding-actions]
+            [hyperopen.funding-modules.runtime :as funding-runtime]
             [hyperopen.hyperevm.infrastructure.balance-poller :as hyperevm-balance-poller]
             [hyperopen.margin-rec.watcher :as margin-rec-watcher]
-            [hyperopen.vol-range.infrastructure.freshness-watcher :as vol-range-freshness-watcher]
-            [hyperopen.vol-range.infrastructure.execution-watcher :as vol-range-execution-watcher]
-            [hyperopen.vol-range.infrastructure.live-ingress :as vol-range-live-ingress]
-            [hyperopen.vol-range.infrastructure.report-watcher :as vol-range-report-watcher]
+            [hyperopen.vol-range-modules.runtime :as vol-range-runtime]
             [hyperopen.order.effects :as order-effects]
             [hyperopen.portfolio.optimizer.contracts :as optimizer-contracts]
-            [hyperopen.portfolio.optimizer.infrastructure.draft-autosave :as optimizer-draft-autosave]
+            [hyperopen.portfolio.optimizer.infrastructure.deferred-watchers :as optimizer-deferred-watchers]
             [hyperopen.portfolio.optimizer.infrastructure.progress-ticker :as optimizer-progress-ticker]
-            [hyperopen.portfolio.optimizer.infrastructure.working-order-refresh :as optimizer-working-order-refresh]
             [hyperopen.platform :as platform]
             [hyperopen.telemetry :as telemetry]
             [hyperopen.startup.watchers :as startup-watchers]
@@ -83,7 +79,7 @@
      :optimization-progress-ticker-deps
      {:store store
       :progress-path optimizer-contracts/optimization-progress-path}
-     :install-working-order-refresh! optimizer-working-order-refresh/install-working-order-refresh!
+     :install-working-order-refresh! (optimizer-deferred-watchers/installer :working-order-refresh)
      :working-order-refresh-deps
      {:store store
       :refresh-open-orders!
@@ -91,18 +87,14 @@
         (when-let [address (or (account-context/effective-account-address @store*)
                                (get-in @store* [:wallet :address]))]
           (order-effects/refresh-account-surfaces-after-order-mutation! store* address)))}
-     :install-optimizer-draft-watchers! optimizer-draft-autosave/install-optimizer-draft-watchers!
+     :install-optimizer-draft-watchers! (optimizer-deferred-watchers/installer :optimizer-draft-watchers)
      :optimizer-draft-watchers-deps
      {:store store}
      :install-margin-rec-watcher! margin-rec-watcher/install-margin-rec-watcher!
      :margin-rec-watcher-deps
      {:store store
       :dispatch! nxr/dispatch}
-     :install-vol-range-freshness-watcher! (fn [deps]
-                                             (vol-range-freshness-watcher/install-vol-range-freshness-watcher! deps)
-                                             (vol-range-execution-watcher/install-vol-range-execution-watcher! deps)
-                                             (vol-range-live-ingress/install! deps)
-                                             (vol-range-report-watcher/install-vol-range-report-watcher! deps))
+     :install-vol-range-freshness-watcher! vol-range-runtime/install-vol-range-runtime!
      :vol-range-freshness-watcher-deps
      {:store store
       :dispatch! nxr/dispatch}
@@ -111,7 +103,7 @@
      :hyperevm-balance-poller-deps
      {:store store
       :dispatch! nxr/dispatch
-      :capacity-refresh-index-fn funding-actions/transfer-capacity-refresh-index}}
+      :capacity-refresh-index-fn funding-runtime/transfer-capacity-refresh-index}}
     :validation-deps
     {:store store
      :install-store-state-validation! runtime-validation/install-store-state-validation!}}))

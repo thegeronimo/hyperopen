@@ -76,6 +76,16 @@
               (<= 0 decimals 36)))))
 
 (s/def ::wallet-watch-asset-args wallet-watch-asset-args?)
+
+(defn- funding-redispatch-action?
+  "`[:actions/<id> & args]`: the funding action to dispatch once its lazy
+   module is loaded."
+  [action]
+  (and (vector? action)
+       (keyword? (first action))
+       (= "actions" (namespace (first action)))))
+
+(s/def ::load-funding-module-then-dispatch-args (s/tuple funding-redispatch-action?))
 (s/def ::vault-screener-run-args (s/tuple ::common/non-negative-int))
 (s/def ::api-submit-vault-transfer-args (s/tuple ::api-submit-request))
 (s/def ::api-submit-funding-transfer-args (s/tuple ::api-submit-request))
@@ -309,7 +319,8 @@
                   #(contains? % :coin)
                   #(contains? % :side)
                   #(or (nil? (:coin %)) (string? (:coin %)))
-                  #(contains? #{:long :short} (:side %)))))
+                  #(contains? #{:long :short} (:side %))
+                  #(or (nil? (:stamp-ms %)) (number? (:stamp-ms %))))))
 (s/def ::copy-pnl-share-link-args (s/tuple (s/nilable string?)))
 (s/def ::resolve-pnl-share-icon-args (s/tuple ::common/non-empty-string))
 
@@ -397,6 +408,7 @@
    :effects/fetch-hyperevm-core-account-status ::common/address-args
    :effects/fetch-hyperevm-in-flight-receipt ::fetch-hyperevm-in-flight-receipt-args
    :effects/wallet-watch-asset ::wallet-watch-asset-args
+   :effects/load-funding-module-then-dispatch ::load-funding-module-then-dispatch-args
    :effects/clear-order-feedback-toast-timeout ::common/optional-string-args
    :effects/api-load-user-data ::common/address-args
    :effects/api-fetch-trader-portfolio-benchmark ::common/address-args

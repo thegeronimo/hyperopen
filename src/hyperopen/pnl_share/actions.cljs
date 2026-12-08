@@ -133,7 +133,8 @@
 (defn close-pnl-share-card
   [_state]
   [[:effects/save-many [[[:pnl-share :open?] false]
-                        [[:pnl-share :position] nil]]]])
+                        [[:pnl-share :position] nil]]]
+   [:effects/restore-dialog-focus]])
 
 (defn set-pnl-share-option
   "One contract for every control in the right rail. The alternative was four
@@ -162,19 +163,32 @@
     :else
     []))
 
+(defn closed-trade
+  "The finished round trip a card was opened for, or nil for an open position.
+   Trade History opens the modal with a snapshot shaped like a position row --
+   {:closed-trade trip :position {:coin coin} :dex dex} -- so the icon lookup
+   and the modal plumbing serve both kinds of card unchanged."
+  [position-data]
+  (:closed-trade position-data))
+
+(defn- open-position-side
+  [position]
+  (let [size-num (js/parseFloat (get-in position [:position :szi]))]
+    (if (and (js/isFinite size-num) (neg? size-num))
+      :short
+      :long)))
+
 (defn- position-descriptor
-  "What the adapter needs to name the downloaded file. The date comes from the
-   adapter, not from here: an action that read the clock would not be pure."
+  "What the adapter needs to name the downloaded file. An open position's date
+   comes from the adapter, not from here: an action that read the clock would
+   not be pure. A closed round trip is named for the day it closed."
   [state]
   (let [position (get-in state [:pnl-share :position])
         coin (get-in position [:position :coin])
-        size-num (js/parseFloat (get-in position [:position :szi]))
-        side (cond
-               (and (js/isFinite size-num) (neg? size-num)) :short
-               (js/isFinite size-num) :long
-               :else :long)]
-    {:coin (naming/base-symbol coin)
-     :side side}))
+        trip (closed-trade position)]
+    (cond-> {:coin (naming/base-symbol coin)
+             :side (or (:side trip) (open-position-side position))}
+      trip (assoc :stamp-ms (:closed-ms trip)))))
 
 (defn save-pnl-share-card-image
   [state]

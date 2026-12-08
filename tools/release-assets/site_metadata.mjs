@@ -554,7 +554,7 @@ export const PRECONNECT_ORIGINS = ["https://api.hyperliquid.xyz"];
 export const ROUTE_PRELOAD_MODULE_IDS = {
   home: ["trade_chart", "account_surfaces"],
   trade: ["trade_chart", "account_surfaces"],
-  portfolio: ["account_surfaces", "charts_shared", "portfolio_route"],
+  portfolio: ["account_surfaces", "charts_shared", "vol_range", "portfolio_route"],
   leaderboard: ["leaderboard_route"],
   vaults: ["charts_shared", "vaults_route"],
   staking: ["staking_route"],
@@ -607,11 +607,21 @@ export function resolveModulePrefetchHrefs(routeMetadata, moduleLoader) {
   );
 }
 
-export function buildRoutePerformanceHintsMarkup(routeMetadata, moduleLoader) {
+export function buildRoutePerformanceHintsMarkup(
+  routeMetadata,
+  moduleLoader,
+  { mainScriptHref = null, bootDependencyScriptHrefs = [] } = {}
+) {
   const preconnectLinks = PRECONNECT_ORIGINS.map(
     (origin) =>
       `<link rel="preconnect" href="${escapeHtmlAttribute(origin)}" crossorigin data-hyperopen-perf="preconnect" />`
   );
+  const mainScriptPreloadLinks = mainScriptHref
+    ? [...bootDependencyScriptHrefs, mainScriptHref].map(
+        (href) =>
+          `<link rel="preload" as="script" href="${escapeHtmlAttribute(href)}" data-hyperopen-perf="main-preload" />`
+      )
+    : [];
   const preloadLinks = resolveModulePreloadHrefs(routeMetadata, moduleLoader).map(
     (href) =>
       `<link rel="preload" as="script" href="${escapeHtmlAttribute(href)}" data-hyperopen-perf="module-preload" />`
@@ -621,8 +631,7 @@ export function buildRoutePerformanceHintsMarkup(routeMetadata, moduleLoader) {
       `<link rel="prefetch" href="${escapeHtmlAttribute(href)}" data-hyperopen-perf="module-prefetch" />`
   );
   const fontPreloadLinks = [
-    "/fonts/InterVariable.woff2",
-    "/fonts/JetBrainsMono-Regular.woff2",
+    "/fonts/InterVariable-latin.woff2",
   ].map(
     (href) =>
       `<link rel="preload" as="font" type="font/woff2" href="${href}" crossorigin data-hyperopen-perf="font-preload" />`
@@ -630,6 +639,7 @@ export function buildRoutePerformanceHintsMarkup(routeMetadata, moduleLoader) {
 
   return [
     ...preconnectLinks,
+    ...mainScriptPreloadLinks,
     ...fontPreloadLinks,
     ...preloadLinks,
     ...prefetchLinks,

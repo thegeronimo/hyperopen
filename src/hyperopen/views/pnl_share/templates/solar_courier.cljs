@@ -62,10 +62,10 @@
    [:path {:d "M59 645H702L687 720H44Z" :fill (get-in tones-by-outcome [outcome :band])}]
    (type/text {:font :barlow-black-italic :x 75 :y 706 :size 73 :min-size 40
                :max-width 602 :tracking 0.15 :fill cream}
-              (stage/status-text outcome))])
+              (stage/status-text card))])
 
 (defn- prices
-  [{:keys [entry-price-text mark-price-text]}]
+  [{:keys [entry-price-text mark-price-text close-price-label]}]
   (when (or entry-price-text mark-price-text)
     [:g {:data-role "pnl-share-prices"}
      (when entry-price-text
@@ -78,7 +78,7 @@
        [:line {:x1 350 :y1 756 :x2 350 :y2 799 :stroke ink :stroke-width 2}])
      (when mark-price-text
        [:g
-        (type/text {:font :barlow-bold :x 378 :y 791 :size 38 :fill ink} "MARK")
+        (type/text {:font :barlow-bold :x 378 :y 791 :size 38 :fill ink} close-price-label)
         (type/text {:font :barlow-bold :x 470 :y 791 :size 48 :min-size 28 :max-width 221
                     :fill ink}
                    mark-price-text)])]))

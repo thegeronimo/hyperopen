@@ -206,6 +206,29 @@
     (is (nil? @queued-frame))
     (is (empty? @persisted))))
 
+(deftest asset-selector-cache-watch-skips-refresh-stamps-that-keep-the-same-markets-test
+  (let [store (atom (base-store))
+        queued-frame (atom nil)
+        persisted (atom [])
+        markets [{:key "perp:BTC" :coin "BTC"}]]
+    (watchers/install-store-cache-watchers!
+     store
+     {:persist-active-market-display! (fn [_] nil)
+      :persist-asset-selector-markets-cache! (fn [markets* _state]
+                                               (swap! persisted conj markets*))
+      :schedule-cache-write! (fn [f]
+                                  (reset! queued-frame f)
+                                  :frame-id)})
+    (swap! store (fn [state]
+                   (-> state
+                       (assoc-in [:asset-selector :loaded-at-ms] 100)
+                       (assoc-in [:asset-selector :markets] markets))))
+    (@queued-frame 0)
+    (reset! queued-frame nil)
+    (swap! store assoc-in [:asset-selector :loaded-at-ms] 200)
+    (is (nil? @queued-frame))
+    (is (= [markets] @persisted))))
+
 (deftest install-store-cache-watchers-replaces-existing-selector-watchers-test
   (let [store (atom (base-store))
         frame-callbacks (atom [])

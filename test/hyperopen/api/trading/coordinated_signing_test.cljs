@@ -51,6 +51,7 @@
 
 (defn- live-opts-now [] {:expires-after (+ (hyperopen.platform/now-ms) 30000) :allow-in-tab-coordination? true
                          :allow-unrecorded-attempt? true})
+
 (defn- payload-nonce [[_url opts]] (:nonce (support/fetch-body->map opts)))
 
 (deftest testnet-signatures-are-refused-before-signing-test

@@ -33,6 +33,8 @@
                                                          (record! :get-request-stats [service]))
                          api-service/reset-service! (fn [service]
                                                       (record! :reset-service [service]))
+                         api-service/request-asset-selector-catalog! (fn [_service _store _opts request!]
+                                                                       (request!))
                          api-service/ensure-perp-dexs-data! (fn [service store* request-perp-dexs! opts]
                                                               (request-perp-dexs! opts)
                                                               (record! :ensure-perp-dexs-data [service store* opts]))

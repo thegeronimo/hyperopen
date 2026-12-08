@@ -9,6 +9,20 @@
   (is (nil? (locale/normalize-locale "not-a-locale")))
   (is (nil? (locale/normalize-locale nil))))
 
+(deftest normalize-locale-validates-each-candidate-with-intl-once-test
+  (let [calls (atom 0)
+        original (.-supportedLocalesOf js/Intl.NumberFormat)]
+    (set! (.-supportedLocalesOf js/Intl.NumberFormat)
+          (fn [candidates]
+            (swap! calls inc)
+            (.call original js/Intl.NumberFormat candidates)))
+    (try
+      (dotimes [_ 5]
+        (is (= "fr-CA" (locale/normalize-locale "fr_CA"))))
+      (is (<= @calls 1))
+      (finally
+        (set! (.-supportedLocalesOf js/Intl.NumberFormat) original)))))
+
 (deftest load-and-resolve-preferred-locale-test
   (with-redefs [platform/local-storage-get (fn [_] "en_US")
                 locale/resolve-browser-locale (fn [] "de-DE")]

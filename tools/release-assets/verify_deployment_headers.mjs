@@ -7,6 +7,7 @@ import {
   THEME_PRELOAD_INLINE_SOURCE,
   expectedDocumentHeaders,
 } from "./security_headers.mjs";
+import { extractMainScriptBootHrefs } from "./main_script_boot_loader.mjs";
 import { fileURLToPath } from "node:url";
 
 const DEFAULT_DOCUMENT_PATH = "/trade";
@@ -77,13 +78,19 @@ async function verifyDocument(fetchFn, origin, pathName) {
     /<link\b[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']+)["'][^>]*>/i,
     "fingerprinted stylesheet href"
   );
-  const mainScriptHref = extractRequiredMatch(
-    html,
-    /<script\b[^>]*src=["']([^"']*main[^"']*\.js)["'][^>]*><\/script>/i,
-    "main script href"
-  );
+  const bootHrefs = extractMainScriptBootHrefs(html);
+  if (!bootHrefs) {
+    throw new Error("Could not find the main script boot loader tag in deployment HTML.");
+  }
 
-  return { cssHref, html, mainScriptHref, url: url.toString() };
+  return {
+    cssHref,
+    html,
+    bootLoaderHref: bootHrefs.bootLoaderHref,
+    mainScriptHref: bootHrefs.mainScriptHref,
+    bootScriptHrefs: bootHrefs.scriptHrefs,
+    url: url.toString(),
+  };
 }
 
 async function verifyAssetCache(fetchFn, origin, assetPath, expectedCacheControl) {
@@ -105,8 +112,13 @@ export async function verifyDeploymentHeaders({
   verifiedPaths.push(
     await verifyAssetCache(fetchFn, normalizedOrigin, documentResult.cssHref, IMMUTABLE_CACHE_CONTROL)
   );
+  for (const scriptHref of documentResult.bootScriptHrefs) {
+    verifiedPaths.push(
+      await verifyAssetCache(fetchFn, normalizedOrigin, scriptHref, IMMUTABLE_CACHE_CONTROL)
+    );
+  }
   verifiedPaths.push(
-    await verifyAssetCache(fetchFn, normalizedOrigin, documentResult.mainScriptHref, IMMUTABLE_CACHE_CONTROL)
+    await verifyAssetCache(fetchFn, normalizedOrigin, documentResult.bootLoaderHref, IMMUTABLE_CACHE_CONTROL)
   );
   verifiedPaths.push(
     await verifyAssetCache(

@@ -108,10 +108,10 @@
 (defn export-pnl-share-card-png
   ([ctx store args]
    (export-pnl-share-card-png ctx store args {}))
-  ([_ store {:keys [coin side]} {:keys [now-ms render-png! deliver! node]}]
+  ([_ store {:keys [coin side stamp-ms]} {:keys [now-ms render-png! deliver! node]}]
    (let [render (or render-png! raster/render-png)
          deliver (or deliver! deliver-png!)
-         file-name (naming/card-file-name coin side (or now-ms (js/Date.now)))
+         file-name (naming/card-file-name coin side (or stamp-ms now-ms (js/Date.now)))
          target (or node (card-node))]
      (if (nil? target)
        (do

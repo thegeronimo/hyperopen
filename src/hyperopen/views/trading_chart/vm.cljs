@@ -161,7 +161,8 @@
         chart-trades
         chart-trades-deps
         show-chart-trades?
-        vol-range-overlay]
+        vol-range-overlay
+        candles-pending?]
      {:series-options (cond-> {:price-decimals price-decimals}
                         price-unit (assoc :price-unit price-unit))
       :legend-deps (legend-deps price-unit formatters)
@@ -179,7 +180,8 @@
       :position-overlay position-overlay
       :chart-trades chart-trades
       :chart-trades-deps chart-trades-deps
-      :vol-range-overlay vol-range-overlay})))
+      :vol-range-overlay vol-range-overlay
+      :candles-pending? candles-pending?})))
 
 (defn- legend-display-symbol
   "`xyz:HO` -> `xyz:DIESEL` when Hyperliquid has a display name for the market;
@@ -281,6 +283,7 @@
         selected-timeframe (get-in state [:chart-options :selected-timeframe] :1d)
         selected-chart-type (get-in state [:chart-options :selected-chart-type] :candlestick)
         api-response (get-in candles-map [active-asset selected-timeframe] {})
+        candles-pending? (nil? (get-in candles-map [active-asset selected-timeframe]))
         has-error? (contains? api-response :error)
         raw-candles (if (vector? api-response)
                       api-response
@@ -353,9 +356,11 @@
                                chart-trades
                                chart-trades-deps
                                show-chart-trades?
-                               (:vol-range-chart state))
+                               (:vol-range-chart state)
+                               candles-pending?)
         legend-meta (memoized-legend-meta symbol display-symbol timeframe-label candle-data)]
     {:has-error? has-error?
+     :candles-pending? candles-pending?
      :candle-data candle-data
      :selected-chart-type selected-chart-type
      :selected-timeframe selected-timeframe

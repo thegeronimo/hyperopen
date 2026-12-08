@@ -241,3 +241,20 @@
         (is (not (contains? (:legend-deps perp) :show-pct?)))
         (is (identical? fmt/format-trade-price-plain (get-in perp [:chart-trades-deps :format-price])))
         (is (not (re-find #"[%¢]" ((get-in perp [:legend-deps :format-price]) 100))))))))
+
+(deftest chart-view-model-reports-candles-pending-until-the-request-answers-test
+  (let [dispatch-fn (fn [_event _actions] nil)]
+    (derived-cache/reset-derived-cache!)
+    (let [pending-model (vm/chart-view-model (assoc (base-state) :candles {}) dispatch-fn)]
+      (is (true? (:candles-pending? pending-model)))
+      (is (true? (get-in pending-model [:chart-runtime-options :candles-pending?]))
+          "the chart host reads the flag from its runtime options"))
+    (is (true? (:candles-pending? (vm/chart-view-model (assoc (base-state) :candles {"BTC" {:1h raw-candles}})
+                                                       dispatch-fn)))
+        "another timeframe's candles do not answer for the selected one")
+    (is (false? (:candles-pending? (vm/chart-view-model (base-state) dispatch-fn))))
+    (is (false? (:candles-pending? (vm/chart-view-model (assoc (base-state) :candles {"BTC" {:1d []}})
+                                                        dispatch-fn)))
+        "an empty answered history is not pending")
+    (is (false? (:candles-pending? (vm/chart-view-model (assoc (base-state) :candles {"BTC" {:1d {:error "boom"}}})
+                                                        dispatch-fn))))))

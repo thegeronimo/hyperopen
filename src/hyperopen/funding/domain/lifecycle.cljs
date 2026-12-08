@@ -1,6 +1,7 @@
 (ns hyperopen.funding.domain.lifecycle
   (:require [clojure.string :as str]
-            [hyperopen.domain.trading :as trading-domain]))
+            [hyperopen.domain.trading :as trading-domain]
+            [hyperopen.funding.domain.modal-defaults :as modal-defaults]))
 
 (def ^:private supported-asset-keys
   #{:usdc :usdt :btc :eth :sol :2z :bonk :ena :fart :mon :pump :spxs :xpl :usdh})
@@ -81,20 +82,8 @@
     (and (seq token)
          (some #(str/includes? token %) fragments))))
 
-(defn default-hyperunit-lifecycle-state
-  []
-  {:direction nil
-   :asset-key nil
-   :operation-id nil
-   :state nil
-   :status nil
-   :source-tx-confirmations nil
-   :destination-tx-confirmations nil
-   :position-in-withdraw-queue nil
-   :destination-tx-hash nil
-   :state-next-at nil
-   :last-updated-ms nil
-   :error nil})
+(def default-hyperunit-lifecycle-state
+  modal-defaults/default-hyperunit-lifecycle-state)
 
 (defn normalize-hyperunit-lifecycle
   [lifecycle]
@@ -165,13 +154,8 @@
      :withdrawal-fee withdrawal-fee
      :metrics metrics}))
 
-(defn default-hyperunit-fee-estimate-state
-  []
-  {:status :idle
-   :by-chain {}
-   :requested-at-ms nil
-   :updated-at-ms nil
-   :error nil})
+(def default-hyperunit-fee-estimate-state
+  modal-defaults/default-hyperunit-fee-estimate-state)
 
 (defn normalize-hyperunit-fee-estimate
   [value]
@@ -225,13 +209,8 @@
                                 queue-length
                                 0)}))
 
-(defn default-hyperunit-withdrawal-queue-state
-  []
-  {:status :idle
-   :by-chain {}
-   :requested-at-ms nil
-   :updated-at-ms nil
-   :error nil})
+(def default-hyperunit-withdrawal-queue-state
+  modal-defaults/default-hyperunit-withdrawal-queue-state)
 
 (defn normalize-hyperunit-withdrawal-queue
   [value]
