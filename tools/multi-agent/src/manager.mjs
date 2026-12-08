@@ -60,12 +60,6 @@ function buildSpecPrompt({ issue, repoRoot, artifactPaths, execPlanPath }) {
 
 Create or refresh the active ExecPlan at ${execPlanPath}.
 
-Follow these documents:
-- /hyperopen/docs/MULTI_AGENT.md
-- /hyperopen/.agents/PLANS.md
-- /hyperopen/docs/PLANS.md
-- /hyperopen/docs/WORK_TRACKING.md
-
 Touch only:
 - ${execPlanPath}
 - tmp/multi-agent/**
@@ -171,10 +165,6 @@ function buildBrowserPrompt({ issue, repoRoot, artifactPaths, specArtifact }) {
 
 Use this spec artifact:
 ${JSON.stringify(specArtifact, null, 2)}
-
-Follow:
-- /hyperopen/docs/agent-guides/browser-qa.md
-- /hyperopen/docs/runbooks/browser-live-inspection.md
 
 If browser QA is not required, return a structured SKIPPED report with an explicit reason.
 
@@ -294,7 +284,6 @@ export function buildDryRunArtifacts({ issue, repoRoot }) {
       "Real runs enforce role-specific path gates and browser QA skip semantics."
     ],
     touchedAreas: [
-      "docs/MULTI_AGENT.md",
       ".codex/config.toml",
       ".codex/agents/*.toml",
       "tools/multi-agent/**"

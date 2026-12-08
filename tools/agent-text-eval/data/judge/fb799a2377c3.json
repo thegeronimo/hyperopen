@@ -1,0 +1,18 @@
+[
+ {
+  "a": 1,
+  "b": 1,
+  "c": 2,
+  "reason": "(a) The fix threads the viewed account through all three surfaces: chart markers, the Trade History label with its Direction sort and filter (cache now keyed on account), and the REKT effect. Spectate resolution, case-insensitive compare, and the no-`liquidatedUser` and `Liquidated ...` dir fallbacks are handled. But the core rule is wrong in one branch: `liquidation-owner` checks `(false? (:crossed fill))` before the account comparison, so a maker fill whose `liquidatedUser` equals the known viewed account is classed as counterparty. The issue and reference apply the maker/taker heuristic only when no account is known; a match should always be own. This likely explains the 4 of 15 hidden probe failures, though I cannot see the probes. It also quietly changes `trade-history-price-improved?` so own-liquidation rows with a non-close dir lose the \"(Price Improved)\" suffix.\n\n(b) Mostly scoped and conventional, with a shared domain namespace and multi-arity additions that keep old signatures. Blemishes: an unused `counterparty-liquidation-fill?` helper, a redundant `(if account-address ...)` arity branch in `memoized-sorted-trade-history`, and the unrequested price-improved semantics change.\n\n(c) Tests are broad and meaningful: domain rule, chart model, chart vm with spectating, account-info vm, label, sort, cache invalidation, and the toast's REKT versus confetti effects. They would catch regressions on each surface. One assertion pins the incorrect maker-with-matching-account behaviour as counterparty.",
+  "label": "7f184fb3",
+  "attempt": 0
+ },
+ {
+  "a": 1,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) All three surfaces (chart markers, trade-history label and Direction sort with cache key, REKT effect) are wired to one shared rule and the viewed account is resolved from state, and the gates pass. But 4 of 15 hidden probes fail. The likely cause is in `liquidation-owner`: the `crossed` false check runs before the account comparison, so a fill whose `liquidatedUser` equals the known viewed account is classed as counterparty when it is a maker fill. The issue and reference apply the maker rule only when no account is known. The candidate also changes `trade-history-price-improved?` so an own-liquidation fill with a non-close direction no longer gets the \"(Price Improved)\" suffix, which is a behaviour change the issue did not ask for. (b) The diff is focused: a small domain namespace, added arities that keep existing callers working, account threaded through the existing view functions, and the test runner updated. Minor oddities are the redundant `if account-address` branch in the memoized sort and the namespace sitting under `domain.trading` rather than `domain`. (c) Tests cover the domain rule, chart model and chart vm (including spectate), trade-history label, render, sort and cache invalidation, account-info vm, and the fill toast effects with redefs. They would catch a regression, though one assertion pins the questionable maker-with-matching-account behaviour.",
+  "label": "16785754",
+  "attempt": 0
+ }
+]

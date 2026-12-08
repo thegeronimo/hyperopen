@@ -5,7 +5,7 @@
   curve with Current/Recommended markers, how-we-estimated + buffers columns,
   the target-risk selector, and the apply / custom-margin actions.
 
-  This is a page-local, recoverable control, so per docs/FRONTEND.md it is an
+  This is a page-local, recoverable control, so it is an
   anchored popover (like the sibling Reduce/Margin popovers in this table) —
   not a full-screen modal. It floats from the risk chip that opens it, sized
   and clamped to the viewport by hyperopen.views.ui.anchored-popover."

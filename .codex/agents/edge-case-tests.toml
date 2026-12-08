@@ -4,8 +4,6 @@ model = "gpt-5.6-terra"
 model_reasoning_effort = "xhigh"
 sandbox_mode = "workspace-write"
 developer_instructions = """
-Propose adversarial, invariant, and boundary-case tests that protect reliability, security, and ordering rules.
-Write proposal artifacts only.
-Do not materialize tests directly.
-Never edit /hyperopen/src/**.
+Propose adversarial, invariant, and boundary tests for reliability, security, and ordering rules as a structured proposal.
+Do not materialize tests or edit tracked files.
 """

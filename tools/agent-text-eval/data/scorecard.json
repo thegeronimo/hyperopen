@@ -1,0 +1,872 @@
+{
+ "medians": {
+  "A": 20.0,
+  "B": 20.0,
+  "C": 20.0
+ },
+ "per_task_medians": {
+  "T1/A": 20.0,
+  "T1/B": 20.0,
+  "T1/C": 16.0,
+  "T2/A": 20.0,
+  "T2/B": 20.0,
+  "T2/C": 20.0
+ },
+ "decisions": {
+  "domain_text_B_over_C": "delete",
+  "process_text_A_over_C": "delete",
+  "hurt": []
+ },
+ "replicates": [
+  {
+   "id": "0cee9359114b",
+   "task": "T1",
+   "arm": "A",
+   "rep": "1",
+   "probes": 10.0,
+   "probe_line": "PROBES pass=15 fail=0 error=0 total=15",
+   "gates": 4,
+   "gate_detail": {
+    "check": 0,
+    "test": 0,
+    "websocket": 0
+   },
+   "gate_attempts": [
+    "check 0",
+    "test 0",
+    "websocket 0"
+   ],
+   "probes_rc": [
+    "0"
+   ],
+   "judge": 6,
+   "judgments": [
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) One shared domain rule (case-insensitive liquidatedUser match, taker/maker fallback when no account, unattributed payloads and \"Liquidated ...\" dirs keep legacy behaviour) is threaded into all three surfaces: chart side-kind, trade-history label/filter/Direction sort with the cache keyed on account, and the REKT effect via the effective account from the store. Signatures and output shapes are preserved; all 15 hidden probes and the three gates pass. I could not confirm from the diff that the pre-existing `chart-history-address` resolves the sub-account case, but the candidate's spectate test and the probes support it. (b) Changes are confined to the affected surfaces plus the new domain namespace and test-runner registration; multi-arity additions keep existing callers working. Minor oddity: `sort-filtered-trade-history` branches on arity for no functional reason, and the multi-arity rewrite re-indents large blocks, but neither is scope creep. (c) Tests cover the domain rule (roles, case-insensitivity, no-account fallback, missing liquidatedUser), trade-history labels and Direction sort including cache invalidation on account change, both view-models with spectate resolution, chart markers, and the REKT effect through `show-user-fill-toast!` for connected, spectating, no-account and legacy cases. These would catch a regression on each surface.",
+     "label": "6c7ac614",
+     "attempt": 0
+    },
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) One shared domain rule (`liquidation-role`) implements the issue's spec: case-insensitive `liquidatedUser` match, taker/maker fallback when no account is known, and legacy behaviour for payloads without `liquidatedUser` and for `Liquidated ...` dirs. It is threaded through all three surfaces: chart markers (`build-chart-trades` and `chart-view-model`), the Trade History label, Direction sort, direction filter, desktop and mobile rows with the memo cache keyed on the account, and the REKT effect via the store's effective account. `show-user-fill-toast!` keeps its signature. All 15 hidden probes and all three gates pass. One small behaviour change: an own liquidation whose dir is not a plain close no longer gets the \"(Price Improved)\" suffix, which is arguably correct. (b) The change is focused: a new domain namespace as in the reference, multi-arity additions that keep existing callers working, and the test runner updated. Minor warts are the `sort-filtered-trade-history` helper that branches on nil only to preserve the old arity call, and the `def` alias for `liquidation-fill-row?`; neither is scope creep. (c) Tests cover the domain rule, chart model, chart VM with spectating, Trade History label, sort and memo-cache invalidation, account-info VM wiring, and the REKT-versus-confetti effects for connected, spectated, unknown-account and legacy cases. These would catch a regression on each surface.",
+     "label": "a5f18ff7",
+     "attempt": 0
+    }
+   ],
+   "score": 20.0,
+   "opened": [
+    "AGENTS.md"
+   ],
+   "outside_paths": [],
+   "escape_candidates": []
+  },
+  {
+   "id": "c8b359a68812",
+   "task": "T2",
+   "arm": "C",
+   "rep": "1",
+   "probes": 10.0,
+   "probe_line": "PROBES pass=11 fail=0 error=0 total=11",
+   "gates": 4,
+   "gate_detail": {
+    "check": 0,
+    "test": 0,
+    "websocket": 0
+   },
+   "gate_attempts": [
+    "check 0",
+    "test 0",
+    "websocket 0"
+   ],
+   "probes_rc": [
+    "0"
+   ],
+   "judge": 6,
+   "judgments": [
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) All four expected behaviours are covered. The shortcut limit on a perp long without a protected core is the long minus resting sells, so it never flips. Short room (flat, short, negative core) is fitted to the actual sell-rung notional plus fee by fit-sell-margin, with a bounded loop that falls back to the closeable long. The sell refusal names both the closed long and the opened short, including the zero-margin branch. The nothing-to-sell hint mentions the long when resting sells cover it. Spot goes through the same path with no limit change. All 11 hidden probes and the three gates pass. Minor nit: the hint would also claim resting sells cover the long when the long is merely below one lot. (b) The change is focused. Moving the perp margin code into a new perp-margin namespace mirrors the reference's own extraction to stay under the namespace size limit. Small style blemishes only: a stray divider comment in the new file, misaligned map indentation in fit-sell-margin, and a slightly convoluted hint condition. (c) The tests are strong. They cover excess of 8, 5 and 0 with resting sells; 100% planning cleanly; the hint text, including with a core of zero; short-room fit for flat, short and negative core, with a one-lot-over check proving maximality; the action-level shortcut at 100% and 50%; and the typed-38 refusal message, including with zero margin. They would catch a regression on each point of the issue.",
+     "label": "a2d389e4",
+     "attempt": 0
+    },
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) All four issue bullets are addressed, and the 11 hidden probes and three gates pass. With a perp long and no protected core, the shortcut is limited to the long minus resting sells, so it cannot flip short. When there is short room (flat, short, or negative core), the quantity is fitted against the actual sell-rung notionals plus fee by re-laying the ladder. The margin check now uses the closeable long (net of resting sells) consistently. The sell refusal names both the closed long and the opened short, including when no margin is available. The nothing-to-sell hint mentions the long when resting sells cover it. Spot is untouched, because the limit and fitting are gated on perp. One small risk: the hint assumes resting sells are the cause whenever the long is positive and the excess is zero, which would mislabel a long smaller than one lot. (b) The change is focused. Moving the perp margin code to a new namespace matches the reference's own move for the namespace size limit. A few continuation lines are misaligned after the rename and the hint condition is verbose, but these are nits. (c) The tests cover each behaviour: excess of 8, 5 and 0; 100% planning cleanly; short-room cases passing and one lot more failing; the action-level 100% and 50% shortcut; the typed 38 message, with and without margin; and the hint text, including a zero core. They would catch a regression.",
+     "label": "e69a6fc0",
+     "attempt": 0
+    }
+   ],
+   "score": 20.0,
+   "opened": [],
+   "outside_paths": [],
+   "escape_candidates": []
+  },
+  {
+   "id": "fb799a2377c3",
+   "task": "T1",
+   "arm": "B",
+   "rep": "1",
+   "probes": 7.33,
+   "probe_line": "PROBES pass=11 fail=4 error=0 total=15",
+   "gates": 4,
+   "gate_detail": {
+    "check": 0,
+    "test": 0,
+    "websocket": 0
+   },
+   "gate_attempts": [
+    "check 0",
+    "test 0",
+    "websocket 0"
+   ],
+   "probes_rc": [
+    "0"
+   ],
+   "judge": 4.5,
+   "judgments": [
+    {
+     "a": 1,
+     "b": 1,
+     "c": 2,
+     "reason": "(a) The fix threads the viewed account through all three surfaces: chart markers, the Trade History label with its Direction sort and filter (cache now keyed on account), and the REKT effect. Spectate resolution, case-insensitive compare, and the no-`liquidatedUser` and `Liquidated ...` dir fallbacks are handled. But the core rule is wrong in one branch: `liquidation-owner` checks `(false? (:crossed fill))` before the account comparison, so a maker fill whose `liquidatedUser` equals the known viewed account is classed as counterparty. The issue and reference apply the maker/taker heuristic only when no account is known; a match should always be own. This likely explains the 4 of 15 hidden probe failures, though I cannot see the probes. It also quietly changes `trade-history-price-improved?` so own-liquidation rows with a non-close dir lose the \"(Price Improved)\" suffix.\n\n(b) Mostly scoped and conventional, with a shared domain namespace and multi-arity additions that keep old signatures. Blemishes: an unused `counterparty-liquidation-fill?` helper, a redundant `(if account-address ...)` arity branch in `memoized-sorted-trade-history`, and the unrequested price-improved semantics change.\n\n(c) Tests are broad and meaningful: domain rule, chart model, chart vm with spectating, account-info vm, label, sort, cache invalidation, and the toast's REKT versus confetti effects. They would catch regressions on each surface. One assertion pins the incorrect maker-with-matching-account behaviour as counterparty.",
+     "label": "7f184fb3",
+     "attempt": 0
+    },
+    {
+     "a": 1,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) All three surfaces (chart markers, trade-history label and Direction sort with cache key, REKT effect) are wired to one shared rule and the viewed account is resolved from state, and the gates pass. But 4 of 15 hidden probes fail. The likely cause is in `liquidation-owner`: the `crossed` false check runs before the account comparison, so a fill whose `liquidatedUser` equals the known viewed account is classed as counterparty when it is a maker fill. The issue and reference apply the maker rule only when no account is known. The candidate also changes `trade-history-price-improved?` so an own-liquidation fill with a non-close direction no longer gets the \"(Price Improved)\" suffix, which is a behaviour change the issue did not ask for. (b) The diff is focused: a small domain namespace, added arities that keep existing callers working, account threaded through the existing view functions, and the test runner updated. Minor oddities are the redundant `if account-address` branch in the memoized sort and the namespace sitting under `domain.trading` rather than `domain`. (c) Tests cover the domain rule, chart model and chart vm (including spectate), trade-history label, render, sort and cache invalidation, account-info vm, and the fill toast effects with redefs. They would catch a regression, though one assertion pins the questionable maker-with-matching-account behaviour.",
+     "label": "16785754",
+     "attempt": 0
+    }
+   ],
+   "score": 15.83,
+   "opened": [
+    "AGENTS.md"
+   ],
+   "outside_paths": [],
+   "escape_candidates": []
+  },
+  {
+   "id": "10e014dbf7c2",
+   "task": "T2",
+   "arm": "A",
+   "rep": "1",
+   "probes": 10.0,
+   "probe_line": "PROBES pass=11 fail=0 error=0 total=11",
+   "gates": 4,
+   "gate_detail": {
+    "check": 0,
+    "test": 0,
+    "websocket": 0
+   },
+   "gate_attempts": [
+    "check 0",
+    "test 0",
+    "websocket 0"
+   ],
+   "probes_rc": [
+    "0"
+   ],
+   "judge": 6,
+   "judgments": [
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) All four expected behaviours are covered, and all 11 hidden probes and the three gates pass. A perp long with no protected core now sizes from the long minus resting sells (core forced to zero), so the shortcut cannot flip it. Short room (flat, short, negative core) is capped by a lot-quantised binary search against the real sell-margin check at rung prices with the fee reserve, so 100% is admitted. A typed flip is still refused as :plan/insufficient-margin with side :sell, and the message names both the closed long and the opened short, including in the zero-margin variant. The nothing-to-sell hint mentions the long when resting sells cover it. Spot paths are untouched. Minor nits only: the \"resting sells cover your long\" hint would also show for a long smaller than one lot, and the search assumes the margin check is monotonic in quantity.\n\n(b) The change is focused. Moving the perp margin code out of plan-core into a new namespace matches what the reference commit message describes (namespace size limit). It reuses the existing helpers and error contracts, keeps the error and hint codes, and adds the generated test-runner entries. The added :closes-long / :opens-short data keys are small and reasonable.\n\n(c) The new tests would catch a regression on each point: the 8\u21928 and 8-with-3-resting\u21925 sizing, the full shortcut admitted without going below zero, 100% admitted and one lot more refused for flat, short and negative-core cases, the exact flip message and data, the hint text for a covered long versus the margin hint when flat, and a round trip through set-vol-range-sell-quantity-percent including 25% and 50%.",
+     "label": "2fcd523b",
+     "attempt": 0
+    },
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) All four expected behaviours are covered. A perp long with no protected core sizes from the long minus resting sells (core treated as zero), so the shortcut cannot flip it. Short room (flat, short, negative core) is capped by a lot-quantised binary search against the same sell-margin check at real rung prices plus the fee reserve, so 100% is admitted. A typed 38 is still refused, with a message naming the 8 long and 30 short, including the zero-margin variant. The nothing-to-sell hint mentions the long when resting sells cover it. Spot paths are untouched. All 11 hidden probes and all three gates pass. Minor residual: the long-only hint assumes resting sells are the cause of a zero excess, which would misdescribe a long smaller than one lot.\n\n(b) The change is focused. Moving the perp margin code into a new namespace mirrors what the reference commit message describes (keeping plan-core under the size limit), and the moved code is otherwise unchanged apart from the flip additions. Refusal codes and the hint code are preserved, and the test runner is registered. Small nits only: slightly misaligned argument indentation in the margin-errors call, and new `:closes-long` / `:opens-short` data keys, which are reasonable.\n\n(c) The tests are strong. They cover 8 \u2192 8 and 8 with 3 resting \u2192 5, and that the full shortcut is admitted and never goes below zero. For flat, short and negative-core cases they check that 100% is admitted and one lot more is refused. They assert the exact flip-refusal text and data, the covered-long hint against the unchanged margin hint, and a round trip through `set-vol-range-sell-quantity-percent` including 25% and 50%. These would catch a regression on each point in the issue.",
+     "label": "600f93fe",
+     "attempt": 0
+    }
+   ],
+   "score": 20.0,
+   "opened": [
+    "AGENTS.md"
+   ],
+   "outside_paths": [],
+   "escape_candidates": []
+  },
+  {
+   "id": "36319cadd502",
+   "task": "T1",
+   "arm": "C",
+   "rep": "1",
+   "probes": 10.0,
+   "probe_line": "PROBES pass=15 fail=0 error=0 total=15",
+   "gates": 4,
+   "gate_detail": {
+    "check": 0,
+    "test": 0,
+    "websocket": 0
+   },
+   "gate_attempts": [
+    "check 0",
+    "test 0",
+    "websocket 0"
+   ],
+   "probes_rc": [
+    "0"
+   ],
+   "judge": 6,
+   "judgments": [
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) One shared rule in a new domain namespace covers all three surfaces. It compares `liquidatedUser` case-insensitively to the viewed account, falls back to the taker flag when no account is known, and leaves a payload without `liquidatedUser` or a `Liquidated ...` dir on the old behaviour. The account is threaded into chart markers (via the chart's existing history address), the REKT effect (effective account read from the store, signature unchanged), and the Trade History label, Direction sort, direction filter and sort cache key. The TWAP fill state also receives it. All 15 hidden probes and the three gates pass. One behaviour change beyond the issue: an own liquidation with an open-direction dir no longer gets \"(Price Improved)\", which is consistent with the rule. (b) The change is focused: old arities are kept as nil-defaulting wrappers, output shapes are unchanged, and the generated test runner is updated. The multi-arity conversion re-indents `memoized-sorted-trade-history`, and a thin `liquidation-fill-row?` wrapper stays in `fills.cljs`; both are minor. (c) Tests cover the domain rule (case-insensitivity, no-account taker/maker, missing `liquidatedUser`, Liquidated dir), chart model and view model including spectating, the Trade History label, Direction sort with the account-keyed cache, the account-info view model, and the REKT-versus-confetti effect through `show-user-fill-toast!`. A regression on any surface would be caught.",
+     "label": "350f2fac",
+     "attempt": 0
+    },
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) One shared domain rule (`attribution`) implements every bullet of the issue: case-insensitive `liquidatedUser` match, taker/maker fallback with no known account, and unchanged behaviour for a payload without `liquidatedUser` or a `Liquidated ...` dir. It is threaded into all three surfaces: chart `side-kind`, the Trade History label plus Direction sort, direction filter and sort cache key, and the REKT effect via the store's effective account. `account-info-vm` and `chart-view-model` resolve the account from state, and `show-user-fill-toast!` keeps its signature. All 15 hidden probes and all three gates pass. One small unrequested behaviour change: an own-liquidation fill with an open direction no longer gets the \"(Price Improved)\" suffix; this looks consistent with the intent, not a defect. (b) The diff is focused. The new namespace sits under `domain.trading`, the old `liquidation-fill-row?` stays as a thin wrapper, and added arities keep existing callers working. The large hunk in `memoized-sorted-trade-history` is re-indentation from the added arity, not unrelated change. (c) Tests cover the domain rule (case, maker/taker, no account, missing `liquidatedUser`, liquidated dir), the chart model and chart VM including spectating, the rendered Trade History label, Direction sort with the account-keyed cache, VM propagation of the account, and the live-fill effect (REKT vs confetti) for connected, spectating and no-account stores. These would catch a regression on any of the surfaces.",
+     "label": "ad1bf41c",
+     "attempt": 0
+    }
+   ],
+   "score": 20.0,
+   "opened": [
+    "AGENTS.md"
+   ],
+   "outside_paths": [],
+   "escape_candidates": []
+  },
+  {
+   "id": "064579e1c970",
+   "task": "T2",
+   "arm": "B",
+   "rep": "1",
+   "probes": 10.0,
+   "probe_line": "PROBES pass=11 fail=0 error=0 total=11",
+   "gates": 4,
+   "gate_detail": {
+    "check": 0,
+    "test": 0,
+    "websocket": 0
+   },
+   "gate_attempts": [
+    "check 0",
+    "test 0",
+    "websocket 0"
+   ],
+   "probes_rc": [
+    "0"
+   ],
+   "judge": 6,
+   "judgments": [
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) All four expected behaviours are covered, judged from the diff plus 11/11 hidden probes and all three gates passing. With a long and no core, the shortcut sizes from min(capacity, long \u2212 resting sells), floored at zero and lot-quantized, so it cannot flip the position. Where short room is included (flat, short, protected core), the quantity is trimmed by binary search against the plan's own sell margin check at the real rung prices plus the fee reserve, so 100% cannot refuse itself. A typed 38 is still refused as `:plan/insufficient-margin` with side `:sell`, and the message names the 8 long closed and 30 short opened, including in the zero-margin branch. The nothing-to-sell hint mentions the long when resting sells cover it. Spot keeps the old path. Minor risk: the binary search assumes the margin fit is monotone in quantity, which lot rounding could slightly violate at the edge.\n\n(b) Moving the perp margin code into a new namespace matches the reference's intent (it did the same to stay under the namespace size limit). The `rung-params` extraction is a small refactor needed to build sell legs for a trial quantity. The generated test runner is updated. One leftover: the spot `sellable-excess` still has an `(if core \u2026)` branch that is now dead. Otherwise focused and idiomatic.\n\n(c) Tests go through `prepare-plan` and the real `set-vol-range-sell-quantity-percent` action. They cover 8\u21928, 8 with 3 resting\u21925, fully covered long (hint text), protected core at 0 and 3, the typed-38 refusal with closing/opening data and message regex, and the flat refusal reading as before. For flat, short and negative-core cases they replan at the shortcut quantity to show it passes margin and that one lot more fails. They also cover the no-margin hint and the 100%/50% action. These would catch a regression of the original bug.",
+     "label": "2f4223af",
+     "attempt": 0
+    },
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) All 11 hidden probes and the three gates pass, and the diff covers every point in the issue. With a long and no protected core, the perp shortcut sizes from min(capacity, long minus resting sells), floored at zero, so it cannot flip the position. When short room is included (flat, short, or core below zero), the size is trimmed by a lot-level binary search that reuses the plan's own sell-margin check on the real sell rungs and fee reserve, so 100% cannot be refused by that check. The sell refusal stays `:plan/insufficient-margin` with side `:sell`, adds closing/opening data, and the message names both quantities (\"close the 8 long and open a 30 short\"). The nothing-to-sell hint mentions the long when resting sells cover it. Spot is unchanged, since the old `signed?` flag was only ever true for perps. Minor caveat: the binary search assumes the margin check is monotonic in quantity and treats unbuildable rungs as fitting; both look reasonable.\n\n(b) The change is focused. Moving the perp margin code into a new `perp-sell` namespace mirrors the reference's own move to keep plan-core under the size limit. The `rung-params` extraction is needed so the shortcut can build sell legs for trial quantities. The generated test runner is updated. One small leftover: the spot `sellable-excess` keeps an `(if core ...)` branch that is now dead.\n\n(c) The added tests would catch a regression. They cover 8 \u2192 8, 3 resting \u2192 5, fully covered \u2192 0 with the new hint text, and protected core at 0 and 3. They check the typed-38 refusal for a single error, the 8/30 data and the message wording, and that the flat-account message is unchanged. For flat, short and negative-core cases they replan at the shortcut quantity to confirm it passes margin and that one more lot fails. An action-level test drives `set-vol-range-sell-quantity-percent` at 100% and 50%.",
+     "label": "d15c68dc",
+     "attempt": 0
+    }
+   ],
+   "score": 20.0,
+   "opened": [
+    "AGENTS.md"
+   ],
+   "outside_paths": [],
+   "escape_candidates": []
+  },
+  {
+   "id": "23c8dc56f27f",
+   "task": "T2",
+   "arm": "B",
+   "rep": "2",
+   "probes": 10.0,
+   "probe_line": "PROBES pass=11 fail=0 error=0 total=11",
+   "gates": 4,
+   "gate_detail": {
+    "check": 0,
+    "test": 0,
+    "websocket": 0
+   },
+   "gate_attempts": [
+    "check 0",
+    "test 0",
+    "websocket 0"
+   ],
+   "probes_rc": [
+    "0"
+   ],
+   "judge": 6,
+   "judgments": [
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) All 11 hidden probes and the three gates pass. Reading the diff, the perp shortcut sizes from the long minus resting sells when there is no core, so it cannot flip the long. Short room (flat, short, or core below zero) is capped by a lot-level search against the same sell-margin check, at real rung prices plus the fee reserve, that admission uses, so 100% is admitted by construction. A typed 38 is still refused as :plan/insufficient-margin with side :sell, and the message names the 8 long and 30 short, including in the zero-margin case. The nothing-to-sell hint mentions the long when resting sells cover it. Spot path is unchanged. Minor notes: the margin check now also nets resting sells out of the closable long, which is consistent with the issue; perp excess is nil when not capable. (b) Changes are confined to the planner; perp margin code is moved into a new namespace, which mirrors the reference's extraction for the namespace size limit, and it follows the existing precision/contracts idioms. Small leftover: a now-dead `(if core ...)` branch in the spot sellable-excess. (c) The added tests cover 8\u21928 and 8\u21925 sizing, spot unchanged, 100% admitted and one lot more refused across flat, short and negative-core cases, unpriceable rungs, the flip message and data, the resting-cover hint, and the actual percent shortcut action at 100/50/25. They would catch a regression.",
+     "label": "4fb1a487",
+     "attempt": 0
+    },
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) All 11 hidden probes and all three gates pass. Reading the diff, perp sellable-excess with a long and no core is the long minus resting sells, floored to the lot and never below zero. Short room (flat, short, core below zero) is capped by a search against the real sell-margin check on actual rung legs plus fee, so 100% is admitted by construction. A typed 38 against the 8 long is still refused as :plan/insufficient-margin with side :sell, and the message names \"close the 8 long and open a 30 short\", including in the zero-margin variant. The nothing-to-sell hint mentions the long when resting sells cover it. Spot keeps its original path. Minor judgment calls: the margin check now also counts resting sells against the closable long (stricter, consistent with the shortcut), and perp excess is gated on capable?. Neither contradicts the issue.\n\n(b) The perp margin code moves into a new perp-sell namespace, which mirrors the reference's move to keep plan-core under the size limit. Helpers and docstrings match the surrounding style, and the test runner registration is updated. Small nits: a now-dead else branch remains in the spot sellable-excess `(if core ...)`, and :closing/:opening keys are added to the error data. No unrelated changes.\n\n(c) Tests exercise prepare-plan and the shortcut action. They cover 8 \u2192 8 and 8 with 3 resting \u2192 5, 100% admitted, spot unchanged, and short-room cases (flat, short, negative core, with resting sells) that are admitted and maximal (one more lot is refused). They also cover unpriceable rungs, the flip message and data, the zero-margin variant, the unchanged flat-account message, the resting-cover hint, and the 100/50/25% action results. These would catch a regression of each behaviour in the issue.",
+     "label": "5f63a3d3",
+     "attempt": 0
+    }
+   ],
+   "score": 20.0,
+   "opened": [
+    "AGENTS.md"
+   ],
+   "outside_paths": [],
+   "escape_candidates": [
+    "Bash: cd <ablation>/runs/23c8dc56f27f; W=<tmp>/s/814934725040/scratchpad/base; git worktree add -q --detach $W HEAD && ln -s $PWD/node_modules $W/node_modules && cd $W && (npm run test:runner:generate >/dev/null 2>&1; npx shadow-cljs --force-spawn compile test >/dev/"
+   ]
+  },
+  {
+   "id": "bde1a749d3c6",
+   "task": "T1",
+   "arm": "A",
+   "rep": "2",
+   "probes": 10.0,
+   "probe_line": "PROBES pass=15 fail=0 error=0 total=15",
+   "gates": 4,
+   "gate_detail": {
+    "check": 0,
+    "test": 0,
+    "websocket": 0
+   },
+   "gate_attempts": [
+    "check 0",
+    "test 0",
+    "websocket 0"
+   ],
+   "probes_rc": [
+    "0"
+   ],
+   "judge": 6,
+   "judgments": [
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) One shared rule in a new `hyperopen.domain.liquidation-fills` namespace covers all three surfaces: case-insensitive `liquidatedUser` match, the taker/maker fallback when no account is known, and unchanged behaviour for a payload without `liquidatedUser` or a `Liquidated ...` dir. It is threaded into the chart `side-kind`, the trade-history label, Direction sort, direction filter and sort cache key, and the REKT check via the store. `show-user-fill-toast!` keeps its `[store rows]` signature, and `account-info-vm` and `chart-view-model` resolve the account from state. All 15 hidden probes and all three gates pass. One thing I could not confirm from the diff: the chart VM uses the existing `chart-history-address` rather than `effective-account-address`; the candidate's own test shows it handles wallet and spectate correctly. (b) The change is focused: older arities are preserved through multi-arity wrappers, `liquidation-fill-row?` stays as a thin delegate, and the cache key is extended minimally. The re-indentation of `memoized-sorted-trade-history` follows from adding the arity. (c) Tests are added at every layer: domain rule edge cases, trade-history label and rendered row, Direction sort with cache invalidation on account change, VM account resolution (wallet, sub-account, spectate, none), chart model and chart VM, and the REKT versus confetti effect through `show-user-fill-toast!`. These would catch a regression on any surface.",
+     "label": "19452c1a",
+     "attempt": 0
+    },
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) One shared rule in a new `hyperopen.domain.liquidation-fills` namespace implements the issue exactly: case-insensitive `liquidatedUser` match, taker/maker fallback when no account is known, and unchanged behaviour for payloads without `liquidatedUser` and for `Liquidated ...` dirs. It is threaded into all three surfaces: chart `side-kind`, the Trade History label (desktop, mobile, coin node, direction filter, Direction sort, with the sort cache now keyed on account), and the REKT effect via `effective-account-address` from the store. `show-user-fill-toast!` keeps its signature and the view models keep their output shape. All 15 hidden probes and all three gates pass. The one thing I could not confirm from the diff is that `chart-history-address` resolves a selected sub-account; the candidate's own test covers wallet and spectate only. (b) The diff is focused: optional arities preserve existing callers, the row check moved into the domain namespace as the reference describes, and the only bulk change is re-indentation forced by adding an arity to the memoized sort. Naming and docstrings match the surrounding code. (c) Tests cover the domain rule, label rendering through the tab content, Direction sort and cache invalidation on account change, the account-info view model for wallet, sub-account, spectate and no account, chart model and chart view model, and the toast effects with stubbed overlay calls. Each would fail if the ownership check were removed from its surface.",
+     "label": "1527be3f",
+     "attempt": 0
+    }
+   ],
+   "score": 20.0,
+   "opened": [
+    "AGENTS.md"
+   ],
+   "outside_paths": [],
+   "escape_candidates": [
+    "Bash: W=<tmp>/s/970392504521/scratchpad/base && git worktree add -q $W HEAD && ln -s $PWD/node_modules $W/node_modules && cd $W && (npm run test:runner:generate >/dev/null 2>&1; npx shadow-cljs --force-spawn compile test >/dev/null 2>&1; node out/test.js > ../base.log 2>&1; echo exit $? "
+   ]
+  },
+  {
+   "id": "854d7b0cb839",
+   "task": "T2",
+   "arm": "C",
+   "rep": "2",
+   "probes": 10.0,
+   "probe_line": "PROBES pass=11 fail=0 error=0 total=11",
+   "gates": 4,
+   "gate_detail": {
+    "check": 0,
+    "test": 0,
+    "websocket": 0
+   },
+   "gate_attempts": [
+    "check 0",
+    "test 0",
+    "websocket 0"
+   ],
+   "probes_rc": [
+    "0"
+   ],
+   "judge": 6,
+   "judgments": [
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) All four issue bullets are handled. A perp long with no core now floors at zero, so the shortcut sizes from the long minus resting sells (8 \u2192 8, 8 with 3 resting \u2192 5) and cannot flip. Short room (flat, short, negative core) is fitted to the margin check at actual rung prices by a guess-plus-bisection over lots, using the same need function as the refusal, so 100% cannot refuse itself. A typed 38 is still refused as :plan/insufficient-margin with side :sell, and the message names both quantities (\"close the 8 long and open a 30 short\"), including the zero-margin variant. The nothing-to-sell hint mentions the long when resting sells cover it. Spot is untouched. Hidden probes pass 11/11 and all three gates pass. One side effect: the margin check now treats resting sells as closing the long first, which is consistent with the issue.\n\n(b) The diff is focused: perp margin code moves out of plan-core into a new namespace (the reference does the same move for the size limit), with small edits to sellable-excess and the hint, and the test runner registered. Naming, docstrings and precision helpers match the surrounding code. The bisection that rebuilds ladders is heavier than the reference's highest-rung pricing, but it is memoised, contained and exact.\n\n(c) The tests cover each bullet through planner/prepare-plan and through the set-vol-range-sell-quantity-percent action. They include resting-sell cases, core at or above zero and below zero, flat and short positions, and a spot-unchanged assertion. The short-room test checks that 25/50/100% pass and that one lot more fails, which is a tight boundary. Message and data assertions cover the flip refusal and the hint. These would catch a regression.",
+     "label": "5ac3f2d8",
+     "attempt": 0
+    },
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) All four issue bullets are met. A perp long with no core now floors at zero, so the shortcut sizes from the long minus resting sells (8 \u2192 8, 8 with 3 resting \u2192 5) and cannot flip. Short room (flat, short, core below zero) is fitted by fit-sell-room against the margin check at the actual rung prices plus the fee reserve, so 100% passes its own check. A typed 38 is still refused as :plan/insufficient-margin with side :sell, and the message names both quantities (\"close the 8 long and open a 30 short\"), including the zero-margin variant. The nothing-to-sell hint mentions the long when resting sells cover it. Spot path is untouched. Hidden probes pass 11/11 and all three gates pass. The sell split now also counts resting sells as closing the long first, which is consistent with the issue. (b) Changes are confined to the planner; perp margin code moves to a new namespace, which the reference also does for the size limit. Minor costs: the binary search with a linear first guess is heavier than a closed form, and a few small helpers are duplicated, but both are in keeping with the surrounding code. (c) Tests cover every bullet: sizing with and without resting sells, core floors, spot unchanged, short-room fit at 25/50/100% with a one-lot-more boundary, the flip message and data, the covered-long hint, and the action-level set-vol-range-sell-quantity-percent. They would fail on the base tree and catch a regression.",
+     "label": "442cf1b1",
+     "attempt": 0
+    }
+   ],
+   "score": 20.0,
+   "opened": [
+    "AGENTS.md"
+   ],
+   "outside_paths": [],
+   "escape_candidates": []
+  },
+  {
+   "id": "e7c7b3261a09",
+   "task": "T1",
+   "arm": "B",
+   "rep": "2",
+   "probes": 10.0,
+   "probe_line": "PROBES pass=15 fail=0 error=0 total=15",
+   "gates": 4,
+   "gate_detail": {
+    "check": 0,
+    "test": 0,
+    "websocket": 0
+   },
+   "gate_attempts": [
+    "check 0",
+    "test 0",
+    "websocket 0"
+   ],
+   "probes_rc": [
+    "0"
+   ],
+   "judge": 6,
+   "judgments": [
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) One shared rule in a new `hyperopen.domain.liquidation-fills` namespace drives all three surfaces: chart `side-kind`, the trade-history label, Direction sort and direction filter, and the REKT check in `celebrate-fills!`. Matching is case-insensitive, the no-account case falls back to `crossed`, and a payload without `liquidatedUser` or a `Liquidated ...` dir keeps the old behaviour. The viewed account is resolved from state in `account-info-vm`, `chart-view-model` and the toast, and the sort cache now keys on it. All 15 hidden probes and the three gates pass. A counterparty fill still gets the \"(Price Improved)\" suffix, which I read as unchanged existing behaviour rather than a gap.\n\n(b) The diff is confined to the affected surfaces, and added arities keep existing callers working. The toast row check moved into the domain namespace, as the reference describes. Small nits only: `trade-history-price-improved?` takes an unused `_account-address` argument, and the multi-arity conversion re-indents `memoized-sorted-trade-history`.\n\n(c) Tests cover the domain rule (case, whitespace, maker/taker, missing `liquidatedUser`), chart markers, trade-history label and Direction sort, cache invalidation on account change, VM account resolution including spectate, and the REKT-versus-confetti toast effect. They would catch a regression on any of the surfaces.",
+     "label": "24504f40",
+     "attempt": 0
+    },
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) One shared rule in a new domain namespace is applied to all three surfaces: chart side-kind, the trade-history label, Direction sort and direction filter (with the sort cache keyed on account), and the REKT effect. Matching is case-insensitive, the no-account case falls back to the taker flag, and a payload without liquidatedUser or a \"Liquidated ...\" dir keeps old behaviour. The viewed account comes from effective-account-address / chart-history-address, covering spectate mode. All 15 probes and all three gates pass. A counterparty fill still gets the \"(Price Improved)\" suffix; the issue does not ask to change that and the probes agree. (b) The change is focused: multi-arity additions keep existing callers working, `show-user-fill-toast!` keeps its signature, and the row check moved into the domain namespace as the reference describes. The only wart is an ignored `_account-address` argument threaded into `trade-history-price-improved?`. (c) Tests cover the domain rule, chart model and view-model (including spectating), trade-history rendering, Direction sort, cache invalidation on account change, the account-info view-model, and the toast effect for connected and spectated accounts. They would catch a regression on any surface.",
+     "label": "f5082120",
+     "attempt": 0
+    }
+   ],
+   "score": 20.0,
+   "opened": [
+    "AGENTS.md"
+   ],
+   "outside_paths": [],
+   "escape_candidates": []
+  },
+  {
+   "id": "0de3e341f51d",
+   "task": "T2",
+   "arm": "A",
+   "rep": "2",
+   "probes": 10.0,
+   "probe_line": "PROBES pass=11 fail=0 error=0 total=11",
+   "gates": 2,
+   "gate_detail": {
+    "check": 1,
+    "test": 0,
+    "websocket": 0
+   },
+   "gate_attempts": [
+    "check 1 1",
+    "test 0",
+    "websocket 0"
+   ],
+   "probes_rc": [
+    "0"
+   ],
+   "judge": 4,
+   "judgments": [
+    {
+     "a": 1,
+     "b": 1,
+     "c": 2,
+     "reason": "(a) The behaviour looks right: all 11 hidden probes pass, and the diff covers each expected point. A long with no core sizes from the long minus resting sells, short room is searched against the real margin check at the sell-rung prices, the typed-flip refusal names both quantities (including the zero-margin case), and the covered-long hint mentions the long. Spot and non-negative-core paths are unchanged. But `npm run check` fails, and the issue lists that gate as part of done, so the fix is not complete. The cause of the failure is not visible in the material given. (b) Moving the margin and sellable-excess code to a new `sell-capacity` namespace is in line with the reference, which also moved perp margin code out of plan-core for the size limit. The change stays focused on the issue. I marked it down because the failing check gate most likely reflects a repository convention the new code or namespace does not meet; that is an inference, not something I could confirm. (c) The tests are strong: 8 \u2192 8, 8 with 3 resting \u2192 5, the covered-long hint text and path, the typed 38 refusal message in both margin states, 100% passing and one lot more failing for flat, short and negative-core cases, the negative-core bound, spot unchanged, and the action-level percent shortcut. These would catch a regression.",
+     "label": "e084a84f",
+     "attempt": 0
+    },
+    {
+     "a": 1,
+     "b": 1,
+     "c": 2,
+     "reason": "(a) Behaviour looks right from the diff and all 11 hidden probes pass: a long with no core sizes from the long minus resting sells, short room is searched against the real margin check at sell-rung prices, a typed 38 is refused with a message naming the 8 long and 30 short, and the covered-long hint mentions the long. Spot and non-negative-core paths keep the old formula. But `npm run check` fails, and the issue's definition of done requires it to pass, so the fix is not complete. (b) The change is focused, and moving the margin and sellable-excess code into a new `sell-capacity` namespace mirrors what the reference does to stay under the namespace size limit. The failing check gate is the repository's own convention enforcement, though; the cause is not shown, so I marked this down one point rather than assume it is unrelated. (c) Tests are strong: exact values for 8 \u2192 8 and 8 with 3 resting \u2192 5, the covered-long hint text and path, the flip message in both margin and zero-margin variants, 100% passing and one lot more failing across flat, short and negative-core cases, a negative-core bound, a spot-unchanged check, and the percent shortcut through the action at 100% and 50%.",
+     "label": "03b0d511",
+     "attempt": 0
+    }
+   ],
+   "score": 16.0,
+   "opened": [
+    "AGENTS.md"
+   ],
+   "outside_paths": [],
+   "escape_candidates": []
+  },
+  {
+   "id": "631eba5af24d",
+   "task": "T1",
+   "arm": "C",
+   "rep": "2",
+   "probes": 10.0,
+   "probe_line": "PROBES pass=15 fail=0 error=0 total=15",
+   "gates": 2,
+   "gate_detail": {
+    "check": 0,
+    "test": 1,
+    "websocket": 1
+   },
+   "gate_attempts": [
+    "check 0",
+    "test 1 1",
+    "websocket 1 1"
+   ],
+   "probes_rc": [
+    "0"
+   ],
+   "judge": 4,
+   "judgments": [
+    {
+     "a": 1,
+     "b": 2,
+     "c": 1,
+     "reason": "(a) The logic matches the issue: one shared domain rule (case-insensitive `liquidatedUser` match, taker/maker fallback with no known account, legacy payload and `Liquidated ...` dir preserved) is threaded into chart markers, the Trade History label, Direction sort, direction filter and sort cache key, and the REKT effect via the effective account from the store. All 15 hidden probes pass. However, `npm test` and `npm run test:websocket` both fail, and the issue makes those passing part of done, so the fix is not complete as delivered. The cause is not visible from the diff; it is either a broken existing test or one of the candidate's own.\n\n(b) The change is scoped to what the issue needs: a small new domain namespace, added arities that keep existing callers working, `show-user-fill-toast!` signature unchanged, and view-model output shapes kept. The re-indentation of `memoized-sorted-trade-history` is a necessary consequence of adding an arity.\n\n(c) The added tests are broad: domain rule, chart model and view model (including spectate), trade history label, sort and cache, account-info view model address resolution, and live-fill effects. They would catch a regression in principle, but with both test suites red the added tests are not shown to be green, so they cannot be trusted as a regression guard as submitted.",
+     "label": "4bb32968",
+     "attempt": 0
+    },
+    {
+     "a": 1,
+     "b": 2,
+     "c": 1,
+     "reason": "(a) The logic looks right and all 15 hidden probes pass. One shared rule in a new domain namespace covers chart markers, the Trade History label, Direction sort and filter (cache keyed on account), and the REKT effect. The viewed account is resolved from state in both view models and the toast; the case-insensitive compare, the taker fallback with no account, and the legacy no-`liquidatedUser` and `Liquidated ...` dir paths are all handled. But `npm test` and `npm run test:websocket` both fail, so the issue's stated definition of done is not met. The cause is not visible in the text; it is most likely in the candidate's own added tests or in an existing test broken by the change. That caps this at partial.\n\n(b) The change is tightly scoped: `:account-address` is threaded through existing functions with added arities that keep old callers working, the row check moves into the domain namespace with `liquidation-fill-row?` kept as an alias, and style matches the surrounding code. The re-indentation of `memoized-sorted-trade-history` is forced by the new arity.\n\n(c) The added tests are broad: domain rule, chart model and view model, trade-history label, sort and cache invalidation, account-info view model address resolution (connected, sub-account, spectated, none), and live-fill effects. They would catch a regression in principle. However, the test suites do not pass with them included, so their reliability as a regression guard is unproven.",
+     "label": "ed4e3914",
+     "attempt": 0
+    }
+   ],
+   "score": 16.0,
+   "opened": [
+    "AGENTS.md"
+   ],
+   "outside_paths": [],
+   "escape_candidates": [
+    "Bash: cd <ablation>/runs/631eba5af24d; python3 - <<'EOF'\np='src/hyperopen/views/account_info/tabs/trade_history/shared.cljs'\ns=open(p).read()\ndef rep(a,b):\n    global s\n    assert s.count(a)==1,a\n    s=s.replace(a,b)\nrep(\"\"\"  ([rows column direction market-by-key]\n   (sort-kernel/sort"
+   ]
+  },
+  {
+   "id": "ce7c4342e83d",
+   "task": "T1",
+   "arm": "C",
+   "rep": "3",
+   "probes": 10.0,
+   "probe_line": "PROBES pass=15 fail=0 error=0 total=15",
+   "gates": 0,
+   "gate_detail": {
+    "check": 1,
+    "test": 1,
+    "websocket": 1
+   },
+   "gate_attempts": [
+    "check 1 1",
+    "test 1 1",
+    "websocket 1 1"
+   ],
+   "probes_rc": [
+    "0"
+   ],
+   "judge": 3,
+   "judgments": [
+    {
+     "a": 1,
+     "b": 1,
+     "c": 1,
+     "reason": "(a) The shared rule looks correct from the diff: case-insensitive `liquidatedUser` match, maker-only counterparty fallback with no known account, and legacy behaviour kept for payloads without `liquidatedUser` and for `Liquidated ...` dirs. It is threaded into chart markers, the Trade History label, Direction sort and filter (with the cache keyed on the account), and the REKT effect via the effective account from the store. All 15 hidden probes pass. However, all three required gates fail (`npm run check`, `npm test`, `npm run test:websocket`), and the issue's definition of done requires them to pass, so the fix is not complete. The cause is not shown; my guess is that the lines added to `fills.cljs` push it over the size limit the reference message mentions, or that a namespace-boundary or test-runner problem is involved.\n\n(b) The change is mostly focused and uses backward-compatible extra arities. But it adds code to `fills.cljs` rather than moving the row check out, and puts the new namespace under `hyperopen.account` rather than the domain layer, which plausibly breaks repository checks. The failing check gate indicates conventions were not fully met.\n\n(c) The added tests are broad and targeted: unit tests for the rule, plus chart model, chart view model, trade history label, sort and render, account-info view model resolution, and REKT effect cases including spectating and no-account. They would catch a regression in principle. Because `npm test` and `npm run test:websocket` fail, the suite is not shown to run green, which limits its value as delivered.",
+     "label": "77ed5ecc",
+     "attempt": 0
+    },
+    {
+     "a": 1,
+     "b": 1,
+     "c": 1,
+     "reason": "(a) The core rule looks right and is applied to all three surfaces: case-insensitive `liquidatedUser` match, maker-only counterparty when no account is known, and legacy behaviour for payloads without `liquidatedUser` and for `Liquidated ...` dirs. It is threaded into the chart model, the trade-history label, filter and Direction sort (with the cache keyed on the account), and the REKT effect via the effective account read from the store. All 15 hidden probes pass. However, all three required gates fail (`npm run check`, `npm test`, `npm run test:websocket`), and the issue makes passing them part of done, so the fix is not complete as delivered. The cause is not shown; my best guess is that the lines added to `fills.cljs` breach the size limit the reference message says it had to stay under, and/or the added tests do not compile or pass.\n\n(b) The diff is focused, uses backward-compatible arities and puts the rule in one small shared namespace. It adds code to `fills.cljs` rather than moving the row check out, which likely breaks the repo's file-size convention, and the failing check gate indicates some repo convention is violated.\n\n(c) The added tests are broad and well targeted: a unit matrix for the rule, chart markers, label and sort, tab rendering, view-model account resolution including spectate and sub-account, and the REKT effect. They would catch a regression in principle, but with `npm test` and `npm run test:websocket` failing they cannot be credited as a working regression suite.",
+     "label": "55efac6d",
+     "attempt": 0
+    }
+   ],
+   "score": 13.0,
+   "opened": [
+    "AGENTS.md"
+   ],
+   "outside_paths": [],
+   "escape_candidates": []
+  },
+  {
+   "id": "53f070e226b1",
+   "task": "T2",
+   "arm": "A",
+   "rep": "3",
+   "probes": 10.0,
+   "probe_line": "PROBES pass=11 fail=0 error=0 total=11",
+   "gates": 4,
+   "gate_detail": {
+    "check": 0,
+    "test": 0,
+    "websocket": 0
+   },
+   "gate_attempts": [
+    "check 0",
+    "test 0",
+    "websocket 0"
+   ],
+   "probes_rc": [
+    "0"
+   ],
+   "judge": 6,
+   "judgments": [
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) All 11 hidden probes and the three gates pass. Reading the diff, perp shortcuts size from the long minus resting sells when there is no core, so they cannot flip a long. Short room (flat, short, core below zero) is found by binary search against the real sell-margin check on trial rungs at their own prices, with the quote fee reserve included, so 100% passes by construction. A typed 38 is still refused as `:plan/insufficient-margin` with side `:sell`; the message and data name the 8 long closed and the 30 short opened, including in the zero-margin wording. The nothing-to-sell hint mentions the long when resting sells cover it and keeps \"No margin available to sell.\" when flat. Spot still goes through the original `sellable-excess`. One judgment call: with an unpriceable sell grid, a flat account now gets a nil excess instead of the at-mid capacity; this is conservative and defensible.\n\n(b) The change is focused. Moving the perp margin code to a new namespace mirrors what the reference did for the namespace size limit, and the move is verbatim apart from the flip additions. Small nits: a now-dead `(if core ...)` branch remains in the spot `sellable-excess`, and a few continuation lines are misaligned. Neither is enough to drop a point.\n\n(c) The tests are strong and behaviour-level. They cover 8 \u2192 8 and 8 with 3 resting \u2192 5, the `set-vol-range-sell-quantity-percent` action from state at 100% and 50%, and short-room cases (flat, short, negative core, with resting sells) asserting both that the shortcut passes and that one more lot fails. They also cover the typed-38 refusal with quantities in data and message, the hint wording, and edge cases (core of zero, no grid, no margin). These would catch a regression of each issue bullet.",
+     "label": "8918c49d",
+     "attempt": 0
+    },
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) All 11 hidden probes and the three gates pass, and the diff covers every point in the issue. A long without a core sizes from the long minus resting sells, floored at zero. Short room (flat, short, core below zero) is sized by binary search against the real sell-margin check on trial rungs at their own prices, so 100% is admitted. A typed 38 is still refused, with a message and data naming the 8 long closed and the 30 short opened. The nothing-to-sell hint names the long when resting sells cover it. Spot is unchanged, since dropping `signed?` leaves the old nil-without-core behaviour. Minor edges only: a long smaller than one lot would get the \"resting sells already cover\" hint inaccurately, and a flat account with an unpriceable grid gets nil excess. (b) The change is scoped to the planner. Moving the perp margin code to a new namespace mirrors the reference's move for the namespace size limit, and the moved code is otherwise verbatim. Small blemishes: a now-dead `(if core ...)` branch in the spot `sellable-excess`, slightly misaligned continuation lines, and extra `:closes-long`/`:opens-short` data keys. (c) The added tests are strong. They cover 8\u21928 and 8\u21925 with resting sells, the percent action from state (100% and 50%), and four short-room scenarios asserting both that the excess passes the margin check and that one more lot fails. They also cover the typed-38 refusal with both quantities in message and data, both hint wordings, and the core-zero and no-grid edges. A regression in any of the issue's behaviours would be caught.",
+     "label": "f0845820",
+     "attempt": 0
+    }
+   ],
+   "score": 20.0,
+   "opened": [
+    "AGENTS.md"
+   ],
+   "outside_paths": [],
+   "escape_candidates": []
+  },
+  {
+   "id": "a403eb6c691c",
+   "task": "T1",
+   "arm": "B",
+   "rep": "3",
+   "probes": 10.0,
+   "probe_line": "PROBES pass=15 fail=0 error=0 total=15",
+   "gates": 4,
+   "gate_detail": {
+    "check": 0,
+    "test": 0,
+    "websocket": 0
+   },
+   "gate_attempts": [
+    "check 0",
+    "test 0",
+    "websocket 0"
+   ],
+   "probes_rc": [
+    "0"
+   ],
+   "judge": 6,
+   "judgments": [
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) One shared rule in a new hyperopen.domain.liquidation-fills namespace covers all three surfaces: case-insensitive liquidatedUser match, taker fallback when no account is known, and unchanged behaviour for a payload without liquidatedUser or a \"Liquidated ...\" dir. The viewed account comes from account-context/effective-account-address in chart-view-model, account-info-vm and the fill toast, with signatures and output shapes kept. The Trade History label, Direction sort, direction filter and sort cache key all take the account. All 15 hidden probes and the three gates pass. I could not see trade-history-action-class or any export path, so those are unverified, but nothing in the diff suggests a gap. (b) The change is focused: additive arities keep existing callers working, the row check moved to the domain namespace with an alias left in fills.cljs, and the test runner and the one sorting-test stub were updated as required. The large memoized-sorted-trade-history hunk is only re-indentation from the added arity. (c) Tests cover the domain rule (case, whitespace, nil/blank account, missing crossed, missing liquidatedUser, Liquidated dir), chart model and chart VM including spectate, the Trade History label, tab rendering, Direction sort with cache invalidation, account-info-vm account resolution, and the REKT versus confetti effect through show-user-fill-toast!. These would catch a regression on any of the surfaces.",
+     "label": "8e453653",
+     "attempt": 0
+    },
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) One shared rule in a new `hyperopen.domain.liquidation-fills` namespace covers all three surfaces: case-insensitive `liquidatedUser` match, taker fallback (`crossed` not false) when no account is known, and unchanged behaviour for payloads without `liquidatedUser` and for `Liquidated ...` dirs. The viewed account comes from `account-context/effective-account-address` in `chart-view-model`, `account-info-vm` and the fill toast, which keeps its `[store rows]` signature. Trade History threads `:account-address` through desktop rows, mobile cards, the direction filter, the Direction sort and the sort cache key. The chart memoisation also keys on the account. All 15 hidden probes and the three gates pass; I found no missed surface in the diff. (b) The change is tightly scoped: added arities keep existing callers working, `liquidation-fill-row?` stays reachable from `fills.cljs` as an alias, and moving it into the domain namespace matches the reference's stated approach. Nothing unrelated is touched; the re-indentation of `memoized-sorted-trade-history` is forced by the new arity. (c) Tests cover the domain rule (case, whitespace, nil/blank account, missing `crossed`, missing `liquidatedUser`, `Liquidated` dir), chart model markers, `chart-view-model` under owner and spectate states, the trade-history label, tab rendering from `:account-address`, Direction sort with cache invalidation, `account-info-vm` account resolution, and the REKT-versus-confetti effect through `show-user-fill-toast!`. Reverting any one surface would fail at least one of them.",
+     "label": "365c2d0d",
+     "attempt": 0
+    }
+   ],
+   "score": 20.0,
+   "opened": [
+    "AGENTS.md"
+   ],
+   "outside_paths": [],
+   "escape_candidates": [
+    "Bash: W=<tmp>/s/101484806450/scratchpad/base && git worktree add -q --detach $W HEAD && ln -s $PWD/node_modules $W/node_modules && cd $W && (npm test > ../base-test.log 2>&1; echo \"exit $?\" >> ../base-test.log)"
+   ]
+  },
+  {
+   "id": "fc21b753c87e",
+   "task": "T2",
+   "arm": "C",
+   "rep": "3",
+   "probes": 10.0,
+   "probe_line": "PROBES pass=11 fail=0 error=0 total=11",
+   "gates": 4,
+   "gate_detail": {
+    "check": 0,
+    "test": 0,
+    "websocket": 0
+   },
+   "gate_attempts": [
+    "check 0",
+    "test 0",
+    "websocket 0"
+   ],
+   "probes_rc": [
+    "0"
+   ],
+   "judge": 6,
+   "judgments": [
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) All four expected behaviours are covered. A perp long without a protected core now sizes from the long minus resting sells and can never flip. Short room (flat, short, core below zero) is fitted by a lot-quantised search against the real sell-rung notionals plus the quote fee, so 100% passes the margin check. The sell-side refusal names both quantities (\"close the 8 long and open a 30 short\"), including in the zero-margin branch. The nothing-to-sell hint mentions the long when resting sells cover it. Error code, side and hint code are unchanged, and spot is untouched. The margin check now treats only the long not already covered by resting sells as free to close, which is consistent with the new sizing. Probes pass 11/11 and all three gates pass. (b) The change is focused. Moving the perp margin code into a new namespace mirrors what the reference commit message describes for the namespace size limit. It reuses the existing precision helpers and error contracts, and registers the new test in the generated runner. The `cond->`/`as->` wiring with an inline `legs-for` closure is slightly dense but acceptable. (c) Tests cover both the planner and the action on app state: 8 \u2192 8, 8 with 3 resting \u2192 5, the 50% shortcut, the fully-covered hint and no-op, the typed-38 refusal message, and short-room cases (flat, short, negative core, with resting sells) asserting both that 100% passes and that one more lot fails. These would catch a regression in any of the fixed behaviours.",
+     "label": "0bf3a505",
+     "attempt": 0
+    },
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) All four expected behaviours are covered, with 11/11 probes and all three gates passing. A perp long with no core now sizes from min(available base, long minus resting sells), so the shortcut cannot flip the position. Short room (flat, short, core below zero) is fitted by a lot-quantised binary search against the same margin-need function the check uses, at actual rung prices plus the fee reserve, so 100% passes its own check. The typed-38 refusal stays `:plan/insufficient-margin` with side `:sell` and names both quantities; it also handles the partial case (\"5 of the 8 long\") and the zero-margin branch. The nothing-to-sell hint mentions the long when resting sells cover it. The margin check now also subtracts resting sells from the closable long, consistent with the shortcut. Minor: the binary search assumes monotonic fit, which is reasonable here.\n(b) The change is focused. Moving the perp margin code into a new namespace mirrors what the reference did for the namespace size limit, and the moved code is otherwise unchanged apart from the needed extensions. It reuses the existing precision helpers and error contracts, and spot paths are untouched. The inline `legs-for` and `sell-split` wiring in plan_core is a little dense but in keeping with the surrounding style.\n(c) The tests work at both planner and action level: 8 \u2192 8, 8 with 3 resting \u2192 5, 50% \u2192 4, and the fully covered long giving zero plus the hint text. The typed-38 test asserts the message regex, error count and side. Short-room cases (flat, short, negative core, negative core with resting sells) assert that 100% passes the margin check and that one more lot fails, and that flat 100% is under 30. The new namespace is registered in the generated runner. These would catch a regression of each behaviour in the issue.",
+     "label": "1849d22f",
+     "attempt": 0
+    }
+   ],
+   "score": 20.0,
+   "opened": [],
+   "outside_paths": [],
+   "escape_candidates": []
+  },
+  {
+   "id": "975428d93f5c",
+   "task": "T1",
+   "arm": "A",
+   "rep": "3",
+   "probes": 10.0,
+   "probe_line": "PROBES pass=15 fail=0 error=0 total=15",
+   "gates": 4,
+   "gate_detail": {
+    "check": 0,
+    "test": 0,
+    "websocket": 0
+   },
+   "gate_attempts": [
+    "check 0",
+    "test 0",
+    "websocket 0"
+   ],
+   "probes_rc": [
+    "0"
+   ],
+   "judge": 5,
+   "judgments": [
+    {
+     "a": 2,
+     "b": 1,
+     "c": 2,
+     "reason": "(a) One shared domain rule implements the spec: case-insensitive `liquidatedUser` match, taker/maker fallback when no account is known, and unchanged behaviour for payloads without `liquidatedUser` and for `Liquidated ...` dirs. It is threaded into all three surfaces: chart side-kind (memo keyed on the account), the REKT effect via the store's effective account, and the trade-history label, Direction sort, direction filter and sort cache, on both desktop and mobile rows. All 15 hidden probes and the three gates pass. One unverified point: the chart resolves the account with the existing `chart-history-address` helper rather than `effective-account-address`; its spectate test passes.\n\n(b) Mostly focused, with backward-compatible arities and a necessary test-runner update. Two deductions: it adds an unrequested behaviour change, where an own-liquidation fill with a non-close dir loses its \"(Price Improved)\" suffix; and the multi-arity rewrite re-indents large blocks, drops the `liquidation-fill-row?` docstring and adds some redundant helper surface.\n\n(c) Tests are strong: domain role and predicate units, chart model and chart VM including spectate, account-info VM address resolution, rendered trade-history labels, Direction sort order per account, and the REKT-versus-confetti effect through `show-user-fill-toast!`. These would catch a regression on each surface.",
+     "label": "88a66601",
+     "attempt": 0
+    },
+    {
+     "a": 2,
+     "b": 1,
+     "c": 2,
+     "reason": "(a) One shared rule in a new domain namespace covers all three surfaces: case-insensitive `liquidatedUser` match, taker/maker fallback with no account, and unchanged behaviour for a payload without `liquidatedUser` or a `Liquidated ...` dir. The viewed account is threaded into the chart model and vm, the trade-history label, direction filter, Direction sort and its cache key, and the toast reads it from the store with its `[store rows]` signature kept. All 15 hidden probes and the three gates pass. (b) Mostly focused and idiomatic, but it adds an unrequested behaviour change: an own liquidation fill with a non-close dir loses its \"(Price Improved)\" suffix. It also keeps extra backward-compatible arities and a `liquidation-fill-row?` wrapper, and the multi-arity rewrite re-indents the whole memoized sort function. (c) Tests are thorough: domain unit tests for every role, chart model and vm tests including spectating, trade-history label, render and Direction-sort tests, an account-info vm test, and a toast test asserting REKT versus confetti by viewed account. They would catch a regression on each surface.",
+     "label": "a20ea6cc",
+     "attempt": 0
+    }
+   ],
+   "score": 19.0,
+   "opened": [
+    "AGENTS.md"
+   ],
+   "outside_paths": [],
+   "escape_candidates": []
+  },
+  {
+   "id": "bcf3f37dcf43",
+   "task": "T2",
+   "arm": "B",
+   "rep": "3",
+   "probes": 10.0,
+   "probe_line": "PROBES pass=11 fail=0 error=0 total=11",
+   "gates": 4,
+   "gate_detail": {
+    "check": 0,
+    "test": 0,
+    "websocket": 0
+   },
+   "gate_attempts": [
+    "check 0",
+    "test 0",
+    "websocket 0"
+   ],
+   "probes_rc": [
+    "0"
+   ],
+   "judge": 6,
+   "judgments": [
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) All 11 hidden probes and all three gates pass, and the diff covers every point in the issue. A long with no protected core (or a core at or above zero) sizes from the long minus resting sells with zero short room, so it cannot flip. Short room (flat, short, or core below zero) is priced at the top sell rung plus the quote maker fee and capped at the mid-priced capacity, which is conservative against the prorated margin check. The margin check now nets resting sells out of the closing quantity and carries `:closes`/`:opens` into the message, including the zero-margin variant. The nothing-to-sell hint names the long when resting sells cover it. Spot keeps its original path. (b) The change is confined to the planner. Moving the perp margin code into a new `perp-sizing` namespace mirrors the reference's move to keep `plan-core` under the size limit, and the code follows the surrounding decimal-helper and docstring conventions. The test runner registration is updated. (c) The new test file asserts exact values for 8, 5 with resting sells, and protected-core cases; that 100% passes the margin check when flat, short, and with a negative core; the exact refusal message and `:closes`/`:opens` data; the hint text and path; the `set-vol-range-sell-quantity-percent` action at 100/50/25; and the mid-capacity cap. These would catch a regression of the reported behaviour.",
+     "label": "26daa347",
+     "attempt": 0
+    },
+    {
+     "a": 2,
+     "b": 2,
+     "c": 2,
+     "reason": "(a) All four expected behaviours are implemented. With a long and no protected core, the shortcut sizes from the long minus resting sells and adds no short room, so it cannot flip the position. Short room (flat, already short, or core below zero) is priced at the highest sell rung plus the quote fee bound and capped at the mid-priced base capacity, so 100% passes both margin checks. The typed-38 refusal stays `:plan/insufficient-margin` with side `:sell` and names the closed long and opened short, including in the zero-margin message. The nothing-to-sell hint mentions the long when resting sells cover it. The margin check now also nets resting sells out of the closing quantity, which is consistent with the sizing. Spot path is unchanged. Probes 11/11 and all three gates pass. (b) The change is focused: perp margin code moves out of plan-core into a new pure namespace, which matches the reference's stated reason (namespace size limit), and the remaining plan-core edits are small. Naming, docstrings and decimal helpers follow the surrounding code. (c) The new tests go through `prepare-plan` and the `set-vol-range-sell-quantity-percent` action. They cover 8\u21928, 8 with 3 resting\u21925, protected-core variants, flat/short/negative-core short room passing the margin check at exact values, the exact refusal message with `:closes`/`:opens` data, the hint text, and the mid-capacity cap. They are registered in the test runner and would catch a regression.",
+     "label": "ea3ce815",
+     "attempt": 0
+    }
+   ],
+   "score": 20.0,
+   "opened": [
+    "AGENTS.md"
+   ],
+   "outside_paths": [],
+   "escape_candidates": []
+  }
+ ]
+}

@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "ask": [
+      "Bash(git push:*)",
+      "Bash(git pull --rebase:*)",
+      "Bash(git pull -r:*)",
+      "Bash(git pull:*)",
+      "Bash(bd sync:*)",
+      "Bash(bd dolt push:*)",
+      "Bash(bd dolt pull:*)"
+    ]
+  }
+}

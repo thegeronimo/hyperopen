@@ -1,0 +1,18 @@
+[
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) One shared rule in a new `hyperopen.domain.liquidation-fills` namespace drives all three surfaces: chart `side-kind`, the trade-history label, Direction sort and direction filter, and the REKT check in `celebrate-fills!`. Matching is case-insensitive, the no-account case falls back to `crossed`, and a payload without `liquidatedUser` or a `Liquidated ...` dir keeps the old behaviour. The viewed account is resolved from state in `account-info-vm`, `chart-view-model` and the toast, and the sort cache now keys on it. All 15 hidden probes and the three gates pass. A counterparty fill still gets the \"(Price Improved)\" suffix, which I read as unchanged existing behaviour rather than a gap.\n\n(b) The diff is confined to the affected surfaces, and added arities keep existing callers working. The toast row check moved into the domain namespace, as the reference describes. Small nits only: `trade-history-price-improved?` takes an unused `_account-address` argument, and the multi-arity conversion re-indents `memoized-sorted-trade-history`.\n\n(c) Tests cover the domain rule (case, whitespace, maker/taker, missing `liquidatedUser`), chart markers, trade-history label and Direction sort, cache invalidation on account change, VM account resolution including spectate, and the REKT-versus-confetti toast effect. They would catch a regression on any of the surfaces.",
+  "label": "24504f40",
+  "attempt": 0
+ },
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) One shared rule in a new domain namespace is applied to all three surfaces: chart side-kind, the trade-history label, Direction sort and direction filter (with the sort cache keyed on account), and the REKT effect. Matching is case-insensitive, the no-account case falls back to the taker flag, and a payload without liquidatedUser or a \"Liquidated ...\" dir keeps old behaviour. The viewed account comes from effective-account-address / chart-history-address, covering spectate mode. All 15 probes and all three gates pass. A counterparty fill still gets the \"(Price Improved)\" suffix; the issue does not ask to change that and the probes agree. (b) The change is focused: multi-arity additions keep existing callers working, `show-user-fill-toast!` keeps its signature, and the row check moved into the domain namespace as the reference describes. The only wart is an ignored `_account-address` argument threaded into `trade-history-price-improved?`. (c) Tests cover the domain rule, chart model and view-model (including spectating), trade-history rendering, Direction sort, cache invalidation on account change, the account-info view-model, and the toast effect for connected and spectated accounts. They would catch a regression on any surface.",
+  "label": "f5082120",
+  "attempt": 0
+ }
+]

@@ -1,11 +1,12 @@
 (ns hyperopen.views.portfolio.optimize.risk-correlation-panel
-  "CORRELATION tab of the Equal Risk risk-contribution card (designer spec
-  2026-07-11): the correlation heatmap at the card's FULL width — the room
-  matters as held-asset counts approach the payload's 12-asset matrix cap —
+  "Correlation Drivers tab of the Equal Risk risk-contribution card (designer
+  spec 2026-07-11): the correlation heatmap at the card's FULL width — the
+  room matters as held-asset counts approach the payload's 24-asset matrix
+  cap (risk-structure/correlation-display-cap) —
   with a POSITION P&L / UNDERLYING RETURNS toggle. Position-P&L correlations
   are the underlying correlations sign-flipped by position sides, the actual
   correlation between the trades as held. The per-asset contribution
-  breakdown that used to share this tab lives on the BREAKDOWN tab
+  breakdown that used to share this tab lives on the Diversification tab
   (risk-asset-breakdown-panel) as of the 2026-07-11 per-asset redesign.
 
   The mode toggle is DOM state (label-wrapped sr-only radios + scoped :has()
