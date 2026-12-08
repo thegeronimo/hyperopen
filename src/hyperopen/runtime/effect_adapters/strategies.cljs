@@ -99,10 +99,21 @@
 (defn- with-sleeve-lock [sleeve-id f]
   (locks/with-exclusive-lock! (str "strategies:" sleeve-id) f))
 
+(defn- guarded-entry!
+  "Under the sleeve lock the run is re-read from the journal before anything
+  is sent, so a second tab, a stale tick or a flatten in flight cannot send a
+  child twice."
+  [store {:keys [run-id intents] :as params}]
+  (-> (journal/load-run! run-id)
+      (.then (fn [journaled]
+               (if-let [refused (executor/entry-guard journaled intents)]
+                 {:delivery :not-sent :refused refused :outcomes []}
+                 (executor/execute-entry! (executor-deps store) params))))))
+
 (defn- execute-entry! [store {:keys [sleeve-id kind] :as params}]
   (with-sleeve-lock sleeve-id
     (fn []
-      (-> (executor/execute-entry! (executor-deps store) params)
+      (-> (guarded-entry! store params)
           (.then (fn [result]
                    (nxr/dispatch store nil [[:actions/strategies-placement-applied sleeve-id kind result]])))
           (.catch (fn [e]

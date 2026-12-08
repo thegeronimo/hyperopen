@@ -11,10 +11,6 @@
             [hyperopen.strategies.domain.live-cycle :as live-cycle]
             [hyperopen.strategies.run-actions :as run-actions]))
 
-(def flatten-cap-bps
-  "Closes from the kill switch cross up to this far from the mid."
-  50)
-
 (defn- release
   [state sleeve-id]
   [[:effects/save-many [(run-actions/busy-write state disj sleeve-id)]]])
@@ -72,10 +68,23 @@
 (defn exit-pass-applied
   "One closing pass came back: record its closes and judge flatness from the
   fresh read that followed them."
-  [state sleeve-id {:keys [intents outcomes read] :as result}]
+  [state sleeve-id {:keys [intents outcomes read read-error] :as result}]
   (if-let [{:keys [document run now-ms]} (context state sleeve-id)]
-    (if (nil? read)
+    (cond
+      (and (nil? read) (empty? outcomes))
       (release-with-note state sleeve-id :send-refused (refusal-note :exit result))
+
+      (nil? read)
+      (let [advanced (-> run
+                         (update-in [:intents :exit] (fnil into []) intents)
+                         (live-cycle/apply-placement :exit outcomes now-ms)
+                         (update :exit-attempt (fnil inc 0))
+                         (assoc :runner-health :read-error
+                                :runner-note (str "exit: closes sent but the account could not be read"
+                                                  (when read-error (str " (" read-error ")")))))]
+        [(run-actions/commit-effect advanced :exit)])
+
+      :else
       (let [step (step-of document run :exit)
             advanced (-> run
                          (update-in [:intents :exit] (fnil into []) intents)
@@ -105,22 +114,24 @@
   (if-let [{:keys [sleeve document run now-ms]} (context state sleeve-id)]
     (if (live-cycle/live-run? run)
       [[:effects/save-many [(run-actions/busy-write state conj sleeve-id)]]
-       [:effects/strategies-io :flatten
-        (assoc (run-actions/execution-params document sleeve run)
-               :run run :cap-bps flatten-cap-bps :now-ms now-ms)]]
+       (run-actions/flatten-effect document sleeve run now-ms)]
       [(run-actions/commit-effect (live-cycle/abort run now-ms "Flattened by the user") :flatten)])
     []))
 
 (defn flattened
-  [state sleeve-id {:keys [intents outcomes read refused error]}]
+  "A flatten pass came back. A refusal or failure before anything was sent
+  releases the sleeve and leaves the run as it was, with the reason on it;
+  otherwise the run records the pass and ends only once the venue shows it
+  flat."
+  [state sleeve-id {:keys [outcomes refused error] :as result}]
   (if-let [{:keys [run now-ms]} (context state sleeve-id)]
-    (let [note (cond refused (str "Flatten refused (" (name refused) ")")
-                     error (str "Flatten failed: " error)
-                     :else "Flattened by the user")
-          advanced (-> run
-                       (update-in [:intents :flatten] (fnil into []) intents)
-                       (live-cycle/apply-placement :flatten outcomes now-ms)
-                       (cond-> read (assoc :venue-positions (:positions read) :open-orders (:open-orders read)))
-                       (live-cycle/abort now-ms note))]
-      [(run-actions/commit-effect advanced :flatten)])
+    (cond
+      (and refused (empty? outcomes))
+      (release-with-note state sleeve-id :send-refused (str "flatten: refused (" (name refused) ")"))
+
+      (and error (empty? outcomes) (nil? (:read result)))
+      (release-with-note state sleeve-id :send-error (str "flatten: " error))
+
+      :else
+      [(run-actions/commit-effect (live-cycle/apply-flatten run result now-ms "Flattened by the user") :flatten)])
     (release state sleeve-id)))

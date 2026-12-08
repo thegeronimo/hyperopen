@@ -28,6 +28,23 @@
   [{:coin "xyz:A" :side :buy :size 1 :limit-px 100 :cloid "0xa1" :kind :entry :reduce-only? false}
    {:coin "xyz:B" :side :sell :size 2 :limit-px 50 :cloid "0xb1" :kind :entry :reduce-only? false}])
 
+(deftest the-gate-is-skipped-only-for-intents-that-are-all-reduce-only-test
+  (is (true? (executor/closes-only? true (mapv #(assoc % :reduce-only? true) intents))))
+  (is (not (executor/closes-only? true intents)) "a caller's word does not make an opening order a close")
+  (is (not (executor/closes-only? true [])))
+  (is (not (executor/closes-only? false (mapv #(assoc % :reduce-only? true) intents)))))
+
+(deftest entry-guard-test
+  (let [entering {:id "r" :state :entering :orders {}}]
+    (is (nil? (executor/entry-guard {:run entering :attempted-cloids #{}} intents)))
+    (is (nil? (executor/entry-guard {:run (assoc entering :state :entry-approved)} intents)))
+    (is (= :run/missing (executor/entry-guard {:run nil} intents)))
+    (is (= :run/stale (executor/entry-guard {:run (assoc entering :state :holding)} intents)))
+    (is (= :run/flattening (executor/entry-guard {:run (assoc entering :flatten-requested? true)} intents)))
+    (is (= :run/already-sent (executor/entry-guard {:run (assoc-in entering [:orders "0xb1"] {:status :unknown})} intents)))
+    (is (= :run/already-sent (executor/entry-guard {:run entering :attempted-cloids #{"0xa1"}} intents))
+        "a committed attempt without an outcome is never re-sent")))
+
 (def markets {"xyz:A" {:idx 0 :sz-decimals 3} "xyz:B" {:idx 1 :sz-decimals 3}})
 (def books {"xyz:A" {:mid 100.0} "xyz:B" {:mid 50.0}})
 
@@ -73,6 +90,10 @@
                            (is (= :gate/off (:refused r)))
                            (is (empty? (:outcomes r)))
                            (is (empty? @sent) "no action reaches the delivery path")))
+                  (.then (fn [_] (executor/execute-entry! deps {:intents intents :account account :dex "xyz" :cap-bps 10 :run-id "r" :kind :trim :reduce-only? true})))
+                  (.then (fn [r]
+                           (is (= :gate/off (:refused r)) "a trim call whose intents are not reduce-only still meets the gate")
+                           (is (empty? @sent))))
                   (.then (fn [_] (executor/execute-exit! deps {:document {} :run {:id "r" :markets markets :parameters {}} :account account :dex "xyz"})))
                   (.then (fn [r]
                            (is (nil? (:refused r)) "closes pass the seam with the gate off")
@@ -130,6 +151,28 @@
               (-> (executor/execute-entry! deps {:intents intents :account account :dex "xyz" :cap-bps 10 :run-id "r" :kind :entry})
                   (.then (fn [{:keys [outcomes]}]
                            (is (= [:unknown :unknown] (mapv :status outcomes)) "never re-sent without a venue read"))))))
+          (.finally done)))))
+
+(deftest a-failed-read-after-the-closes-keeps-their-outcomes-test
+  (async done
+    (let [reads (atom 0)
+          info (info-stub {:positions {"xyz:A" 1.5}})
+          {:keys [deps]} (deps {:live (assoc live-on :execution-enabled? false)
+                                :send! (fn [action _]
+                                         {:delivery :response
+                                          :body {:status "ok" :response {:type "order" :data {:statuses (mapv (fn [o] {:filled {:oid 1 :cloid (:c o) :totalSz (:s o) :avgPx (:p o)}}) (:orders action))}}}})})
+          deps (assoc deps :post-info! (fn [body opts]
+                                         (if (and (= "clearinghouseState" (get body "type")) (= 2 (swap! reads inc)))
+                                           (js/Promise.reject (js/Error. "info down"))
+                                           (info body opts))))]
+      (-> (with-books
+            (fn []
+              (-> (executor/execute-exit! deps {:document {} :run {:id "r" :markets markets :parameters {}} :account account :dex "xyz"})
+                  (.then (fn [r]
+                           (is (= 1 (count (:outcomes r))) "the close that was sent is reported")
+                           (is (= 1 (count (:intents r))))
+                           (is (nil? (:read r)))
+                           (is (= "info down" (:read-error r))))))))
           (.finally done)))))
 
 (deftest degraded-nonce-refuses-through-the-delivery-path-test

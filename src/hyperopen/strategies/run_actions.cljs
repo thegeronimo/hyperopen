@@ -169,14 +169,35 @@
 
       (paper-work document sleeve run due now-ms))))
 
+(def flatten-cap-bps
+  "Closes from the kill switch cross up to this far from the mid."
+  50)
+
+(defn flatten-effect
+  "The executor call that cancels and closes everything of a live run."
+  [document sleeve run now-ms]
+  [:effects/strategies-io :flatten
+   (assoc (execution-params document sleeve run)
+          :run run :cap-bps flatten-cap-bps :now-ms now-ms)])
+
+(defn- flatten-pending?
+  [run]
+  (and (live-cycle/live-run? run)
+       (true? (:flatten-requested? run))
+       (not (contracts/terminal-run-state? (:state run)))))
+
 (defn- sleeve-work
-  "Effects for one sleeve at `now-ms`, or nil when nothing is due."
+  "Effects for one sleeve at `now-ms`, or nil when nothing is due. A live run
+  whose last flatten pass left something open gets another pass before any
+  scheduled step."
   [state document sleeve now-ms]
   (when-let [run (open-or-new-run state document sleeve now-ms)]
-    (when-let [due (cycle/due-step document run now-ms)]
-      (if (live-cycle/live-run? run)
-        (live-work document sleeve run due now-ms)
-        (paper-work document sleeve run due now-ms)))))
+    (if (flatten-pending? run)
+      (flatten-effect document sleeve run now-ms)
+      (when-let [due (cycle/due-step document run now-ms)]
+        (if (live-cycle/live-run? run)
+          (live-work document sleeve run due now-ms)
+          (paper-work document sleeve run due now-ms))))))
 
 (defn tick
   "Advance every armed, idle sleeve whose next step is due at the Strategies

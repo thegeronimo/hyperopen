@@ -206,11 +206,14 @@
 (defn live-eligible?
   "A sleeve may place live orders on a shipped document at once; on an
   imported or edited document only after one completed paper run of that
-  version (HO-SPEC-015 section 13.3)."
+  version (HO-SPEC-015 section 13.3). The exact version must be in the
+  registry: a fallback to another version never goes live."
   [state sleeve]
-  (let [document (document-for-sleeve state sleeve)]
-    (or (= :shipped (:origin document))
-        (paper-run-completed? state sleeve))))
+  (let [document (get-in state (conj contracts/registry-path :documents
+                                     [(:strategy-id sleeve) (:strategy-version sleeve)]))]
+    (and (some? document)
+         (or (= :shipped (:origin document))
+             (paper-run-completed? state sleeve)))))
 
 (def live-needs-paper-run-message
   "Live needs one completed paper run of this imported document version first.")

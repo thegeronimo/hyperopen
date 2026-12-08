@@ -156,6 +156,83 @@
             (is (number? (get-in result [:paper :pnl-usd])))
             (is (s/valid? ::contracts/run done) (s/explain-str ::contracts/run done))))))))
 
+(deftest entry-children-stop-at-the-window-and-trims-have-a-deadline-test
+  (let [{:keys [saturday-12-00]} fx/january
+        run (signal-taken-run)
+        approved (-> (live-cycle/begin-entry fx/document sleeve run (:entry steps) saturday-12-00)
+                     (live-cycle/approve-entry saturday-12-00))
+        after-window (+ (:entry-window-end-ms approved) 1)]
+    (is (= 4 (count (live-cycle/due-intents approved :entry saturday-12-00))))
+    (is (empty? (live-cycle/due-intents approved :entry after-window)) "no entry child is sent once the window has closed")
+    (is (live-cycle/entry-complete? approved after-window))
+    (is (empty? (live-cycle/due-intents (assoc approved :flatten-requested? true) :entry saturday-12-00))
+        "a requested flatten stops every entry send")
+    (testing "an unsent trim is dropped after its deadline and the basket is held as filled"
+      (let [intents (get-in approved [:intents :entry])
+            outcomes (mapv (fn [{:keys [cloid size coin side]}]
+                             (if (= :buy side)
+                               {:cloid cloid :status :filled :filled-size size :avg-px (get signal-mids coin)}
+                               {:cloid cloid :status :rejected :filled-size 0 :error "Post only"}))
+                           intents)
+            entering (live-cycle/apply-placement approved :entry outcomes saturday-12-00)
+            trimming (live-cycle/finish-entry fx/document entering (:entry steps) (snapshots signal-mids) after-window)
+            trims (get-in trimming [:intents :trim])
+            deadline (+ (:scheduled-at-ms (first trims)) live-cycle/trim-deadline-ms)]
+        (is (seq trims))
+        (is (seq (live-cycle/due-intents trimming :trim deadline)))
+        (is (empty? (live-cycle/due-intents trimming :trim (inc deadline))))
+        (is (= trimming (live-cycle/finish-entry fx/document trimming (:entry steps) (snapshots signal-mids) deadline))
+            "the run waits while the trim may still be sent")
+        (let [held (live-cycle/finish-entry fx/document trimming (:entry steps) (snapshots signal-mids) (inc deadline))]
+          (is (= :holding (:state held)))
+          (is (= :trim-expired (:outcome (last (:step-log held))))))))
+    (testing "an entry child without a venue answer holds the basket without a trim"
+      (let [intents (get-in approved [:intents :entry])
+            outcomes (mapv (fn [{:keys [cloid size coin side]}]
+                             (if (= :buy side)
+                               {:cloid cloid :status :filled :filled-size size :avg-px (get signal-mids coin)}
+                               {:cloid cloid :status :unknown :filled-size 0 :error "timeout"}))
+                           intents)
+            entering (live-cycle/apply-placement approved :entry outcomes saturday-12-00)
+            held (live-cycle/finish-entry fx/document entering (:entry steps) (snapshots signal-mids) after-window)]
+        (is (= :holding (:state held)))
+        (is (= [] (get-in held [:intents :trim])))
+        (is (= :unknown-fills (:outcome (last (:step-log held)))))))))
+
+(deftest own-fills-match-by-cloid-or-oid-test
+  (let [run {:orders {"0xa" {:cloid "0xa" :oid 11 :kind :entry} "0xb" {:cloid "0xb" :oid 12 :kind :exit}}}
+        fills [{:cloid "0xa" :oid 11 :usd 1}
+               {:cloid nil :oid 12 :usd 2}
+               {:cloid nil :oid "12" :usd 3}
+               {:cloid "0xzzz" :oid 99 :usd 4}]]
+    (is (= [["0xa" 1] ["0xb" 2] ["0xb" 3]]
+           (mapv (juxt :cloid :usd) (live-cycle/own-fills run fills))))))
+
+(deftest flatten-ends-the-run-only-when-the-venue-is-flat-test
+  (let [run (holding-run)
+        residual (live-cycle/apply-flatten run {:intents [] :outcomes []
+                                                :read {:positions {"xyz:A" 1.0} :open-orders []}}
+                                           1 "Flattened by the user")]
+    (is (= :holding (:state residual)) "a residual keeps the run open")
+    (is (true? (:flatten-requested? residual)))
+    (is (= 1 (:flatten-passes residual)))
+    (is (empty? (live-cycle/due-intents (assoc residual :state :entering) :entry 0)))
+    (testing "a failed read after the sends never ends the run"
+      (let [unread (live-cycle/apply-flatten run {:intents [] :outcomes [] :read nil} 1 "Flattened by the user")]
+        (is (= :holding (:state unread)))
+        (is (true? (:flatten-requested? unread)))))
+    (testing "the pass limit stops the automatic passes"
+      (let [limit (live-cycle/apply-flatten (assoc run :flatten-passes (dec live-cycle/flatten-pass-limit))
+                                            {:intents [] :outcomes [] :read {:positions {"xyz:A" 1.0} :open-orders []}}
+                                            1 "Flattened by the user")]
+        (is (false? (:flatten-requested? limit)))
+        (is (= :holding (:state limit)))))
+    (testing "a flat read aborts the run"
+      (let [flat (live-cycle/apply-flatten residual {:intents [] :outcomes [] :read {:positions {} :open-orders []}} 2 "Flattened by the user")]
+        (is (= :aborted (:state flat)))
+        (is (false? (:flatten-requested? flat)))
+        (is (= {} (:positions flat)))))))
+
 (deftest abort-ends-any-open-run-test
   (let [run (holding-run)
         aborted (live-cycle/abort run 1 "Flattened by the user")]

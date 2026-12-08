@@ -70,14 +70,35 @@
 (defn- attempted? [run intent]
   (contains? (:orders run) (:cloid intent)))
 
+(def trim-deadline-ms
+  "A trim child not sent this long after its scheduled instant is dropped and
+  the basket is held as it filled."
+  600000)
+
+(defn- entry-window-open? [run now-ms]
+  (<= now-ms (or (:entry-window-end-ms run) 0)))
+
+(defn- trim-expired? [intent now-ms]
+  (> now-ms (+ (or (:scheduled-at-ms intent) 0) trim-deadline-ms)))
+
+(defn- still-due? [run kind intent now-ms]
+  (and (<= (or (:scheduled-at-ms intent) 0) now-ms)
+       (case kind
+         :entry (entry-window-open? run now-ms)
+         :trim (not (trim-expired? intent now-ms))
+         true)))
+
 (defn due-intents
   "Entry (or trim) children whose scheduled instant has passed and that have
-  no send outcome yet. Nothing is due until the entry is approved."
+  no send outcome yet. Nothing is due until the entry is approved, no entry
+  child is due once the entry window has closed, no trim after its deadline,
+  and nothing at all once a flatten has been requested."
   [run kind now-ms]
-  (if-not (contains? #{:entry-approved :entering} (:state run))
+  (if (or (not (contains? #{:entry-approved :entering} (:state run)))
+          (:flatten-requested? run))
     []
     (filterv #(and (not (attempted? run %))
-                   (<= (or (:scheduled-at-ms %) 0) now-ms))
+                   (still-due? run kind % now-ms))
              (get-in run [:intents kind]))))
 
 (defn- order-record [intent outcome now-ms]
@@ -121,22 +142,44 @@
               {:coin coin :side side :filled-usd (* (or filled-size 0) (or avg-px 0))
                :market (get-in run [:markets coin])}))))
 
+(defn- unknown-entry-count [run]
+  (count (filter #(and (= :entry (:kind %)) (= :unknown (:status %))) (vals (:orders run)))))
+
+(defn- hold-untrimmed [run step now-ms status message]
+  (-> run
+      (assoc-in [:intents :trim] (or (get-in run [:intents :trim]) []))
+      (assoc :imbalance (orders/imbalance (filled-rows run)) :state :holding)
+      (cycle/done step)
+      (cycle/log-step (:id step) status now-ms message)))
+
 (defn finish-entry
   "After the entry window: trim the larger side when the imbalance exceeds the
   tolerance (reduce-only intents under `:trim`, sent at once), else hold.
-  Called again once the trim has an outcome."
+  Called again once the trim has an outcome. A trim nobody sent before its
+  deadline is dropped; an entry child without a venue answer means the fills
+  are not known, so the basket is held untrimmed and the exit's venue read
+  decides."
   [document run step books now-ms]
   (let [policy (cycle/resolved-policy document (:parameters run))
-        trims (get-in run [:intents :trim])]
+        trims (get-in run [:intents :trim])
+        unsent-trims (remove #(attempted? run %) trims)]
     (cond
-      (and (seq trims) (not (every? #(attempted? run %) trims)))
+      (and (seq unsent-trims) (not (every? #(trim-expired? % now-ms) unsent-trims)))
       run
 
-      (and (nil? trims) (empty? (filled-rows run)))
+      (seq unsent-trims)
+      (hold-untrimmed run step now-ms :trim-expired
+                      (str (count unsent-trims) " trim orders missed their deadline; held as filled"))
+
+      (and (nil? trims) (empty? (filled-rows run)) (zero? (unknown-entry-count run)))
       (-> run
           (assoc :state :holding)
           (cycle/done step)
           (cycle/log-step (:id step) :nothing-filled now-ms "No entry order filled; nothing to hold."))
+
+      (and (nil? trims) (pos? (unknown-entry-count run)))
+      (hold-untrimmed run step now-ms :unknown-fills
+                      (str (unknown-entry-count run) " entry orders have no venue answer; held without a trim, the exit reads the venue"))
 
       (nil? trims)
       (let [intents (orders/imbalance-trim (filled-rows run) policy (:gross-usd run) books
@@ -222,14 +265,24 @@
 
 (defn- sum [f xs] (reduce + 0 (keep f xs)))
 
+(defn own-fills
+  "The venue fills that belong to the run's orders, matched by cloid or, when
+  the venue reports none, by the order id the send came back with. Each is
+  returned with the run's cloid."
+  [run venue-fills]
+  (let [orders (:orders run)
+        by-oid (into {} (keep (fn [[cloid o]] (when (some? (:oid o)) [(str (:oid o)) cloid]))) orders)
+        own-cloid (fn [{:keys [cloid oid]}]
+                    (cond (contains? orders cloid) cloid
+                          (some? oid) (get by-oid (str oid))))]
+    (into [] (keep (fn [f] (when-let [cloid (own-cloid f)] (assoc f :cloid cloid)))) venue-fills)))
+
 (defn live-result
   "Result from the venue's fills for the run's cloids: realised profit is the
   venue's closed P&L on the closes, fees are summed over every fill. The paper
   basket is priced from the signal mid to the exit pass's mid for comparison."
   [run venue-fills exit-at-ms]
-  (let [cloids (set (keys (:orders run)))
-        own (filterv #(contains? cloids (:cloid %)) venue-fills)
-        own (mapv #(assoc % :oracle-session (oracle-session exit-at-ms (:time-ms %))) own)
+  (let [own (mapv #(assoc % :oracle-session (oracle-session exit-at-ms (:time-ms %))) (own-fills run venue-fills))
         allocated (:allocated-usd run)
         pnl (sum :closed-pnl own)
         fees (sum :fee own)
@@ -277,3 +330,34 @@
     (-> run
         (assoc :state :aborted :abort-reason note)
         (cycle/log-step :flatten :aborted now-ms note))))
+
+(def flatten-pass-limit
+  "Flatten passes sent on the run's own initiative before it stops and waits
+  for the user to press Flatten again."
+  5)
+
+(defn apply-flatten
+  "A flatten pass came back: record its cancels and closes. The run ends
+  `:aborted` only once the fresh read shows no position in the universe and
+  no working order; otherwise it stays open and asks for another pass (up to
+  `flatten-pass-limit`), and no entry child is sent meanwhile."
+  [run {:keys [intents outcomes read]} now-ms note]
+  (let [passes (inc (or (:flatten-passes run) 0))
+        run* (-> run
+                 (update-in [:intents :flatten] (fnil into []) intents)
+                 (apply-placement :flatten outcomes now-ms)
+                 (assoc :flatten-passes passes)
+                 (cond-> read (assoc :venue-positions (:positions read) :open-orders (vec (:open-orders read)))))
+        held (universe-positions run* (:positions read))]
+    (if (and (some? read) (empty? held) (empty? (:open-orders read)))
+      (-> run*
+          (assoc :positions {} :flatten-requested? false)
+          (abort now-ms note))
+      (-> run*
+          (assoc :flatten-requested? (< passes flatten-pass-limit))
+          (cycle/log-step :flatten :residual now-ms
+                          (str (if read
+                                 (str (count held) " positions still open")
+                                 "the account could not be read")
+                               " after flatten pass " passes
+                               (if (< passes flatten-pass-limit) "; another pass follows" "; press Flatten again")))))))

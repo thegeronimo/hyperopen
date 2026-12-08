@@ -44,3 +44,11 @@
           result (journal/decode-run-rows [good bad-edn invalid])]
       (is (= {"r-1" run} (:runs result)))
       (is (= ["bad" "invalid"] (:unreadable result))))))
+
+(deftest attempted-cloids-test
+  (let [[_ attempt] (journal/attempt-row {:run-id "r" :kind :entry :nonce 7 :cloids ["0xa" "0xb"] :at-ms 1})
+        [_ cancel] (journal/attempt-row {:run-id "r" :kind :cancel :nonce 8 :oids [1] :at-ms 2})
+        [_ other] (journal/attempt-row {:run-id "s" :kind :entry :nonce 9 :cloids ["0xz"] :at-ms 3})
+        broken (assoc other :run-id "r" :edn "{")]
+    (is (= #{"0xa" "0xb"} (journal/attempted-cloids [attempt cancel other broken] "r")))
+    (is (= #{} (journal/attempted-cloids [] "r")))))

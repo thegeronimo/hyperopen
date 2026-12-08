@@ -58,12 +58,20 @@ describe("fetch handler", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("must not fetch"));
     const kv = memoryKv();
     await kv.put("last-run", JSON.stringify({ ok: 1 }));
-    const env = { STATUS: kv, ALLOWED_ORIGIN: "https://hyperopen.xyz" };
+    const env = { STATUS: kv, ALLOWED_ORIGIN: "https://hyperopen.xyz", STATUS_TOKEN: "s3cret" };
     const health = await handleFetch(new Request("https://w.example/health"), env);
     expect(await health.json()).toEqual({ ok: true });
-    const status = await handleFetch(new Request("https://w.example/status"), env);
+    const status = await handleFetch(new Request("https://w.example/status", { headers: { authorization: "Bearer s3cret" } }), env);
     expect(await status.json()).toEqual({ ok: 1 });
     expect(status.headers.get("access-control-allow-origin")).toBe("https://hyperopen.xyz");
+    const bare = await handleFetch(new Request("https://w.example/status"), env);
+    expect(bare.status).toBe(401);
+    const wrong = await handleFetch(new Request("https://w.example/status", { headers: { authorization: "Bearer nope" } }), env);
+    expect(wrong.status).toBe(401);
+    const noToken = await handleFetch(new Request("https://w.example/status", { headers: { authorization: "Bearer s3cret" } }), { STATUS: kv });
+    expect(noToken.status).toBe(401);
+    const preflight = await handleFetch(new Request("https://w.example/status", { method: "OPTIONS" }), env);
+    expect(preflight.status).toBe(204);
     for (const [method, path] of [
       ["POST", "/status"],
       ["POST", "/run"],
@@ -138,7 +146,7 @@ function fakeVenue({ positionsByRead, role = { role: "user" }, failFirst = {} })
   return { calls, fetchImpl };
 }
 
-const baseEnv = (kv) => ({ AGENT_PRIVATE_KEY: KEY, STRATEGY_ACCOUNT: ACCOUNT, DEX: "xyz", STATUS: kv });
+const baseEnv = (kv) => ({ AGENT_PRIVATE_KEY: KEY, STRATEGY_ACCOUNT: ACCOUNT, DEX: "xyz", UNIVERSE: "xyz:NVDA,xyz:TSLA", STATUS: kv });
 const at = () => new Date("2026-12-14T01:05:00Z");
 const quiet = () => {};
 
@@ -237,6 +245,11 @@ describe("runBackstop", () => {
 
   it("fails closed on bad config and on a subaccount without VAULT_ADDRESS", async () => {
     const venue = fakeVenue({ positionsByRead: [[{ coin: "xyz:NVDA", szi: "1" }]], role: { role: "subAccount", data: { master: "0x2" } } });
+    const noUniverse = await runBackstop({ env: { ...baseEnv(memoryKv()), UNIVERSE: "" }, now: at, fetchImpl: venue.fetchImpl, log: quiet });
+    expect(noUniverse.error).toMatch(/UNIVERSE missing/);
+    const wrongDex = await runBackstop({ env: { ...baseEnv(memoryKv()), UNIVERSE: "xyz:NVDA,NVDA" }, now: at, fetchImpl: venue.fetchImpl, log: quiet });
+    expect(wrongDex.error).toMatch(/not prefixed/);
+    expect(venue.calls.some((c) => c.url.endsWith("/exchange"))).toBe(false);
     const badKey = await runBackstop({ env: { ...baseEnv(memoryKv()), AGENT_PRIVATE_KEY: "nope" }, now: at, fetchImpl: venue.fetchImpl, log: quiet });
     expect(badKey.error).toMatch(/AGENT_PRIVATE_KEY/);
     const mismatch = await runBackstop({

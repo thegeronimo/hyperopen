@@ -50,6 +50,26 @@
       (not (or (= address owner) (contains? (set (map lower (:subaccounts live))) address))) :account/not-owned
       :else nil)))
 
+(defn closes-only?
+  "The gate is skipped only when the caller says so and every intent is in
+  fact reduce-only."
+  [reduce-only? intents]
+  (and (true? reduce-only?) (seq intents) (every? :reduce-only? intents) true))
+
+(defn entry-guard
+  "Why `intents` must not be sent for the run as the journal holds it right
+  now, or nil: the run is gone or no longer entering, or a cloid already has
+  an order record or a committed send attempt."
+  [{:keys [run attempted-cloids]} intents]
+  (cond
+    (nil? run) :run/missing
+    (not (contains? #{:entry-approved :entering} (:state run))) :run/stale
+    (:flatten-requested? run) :run/flattening
+    (some #(or (contains? (:orders run) (:cloid %))
+               (contains? (or attempted-cloids #{}) (:cloid %)))
+          intents) :run/already-sent
+    :else nil))
+
 (defn- barrier [deps request-kind]
   {:cache-ttl-ms 0 :priority :high :dedupe-key [:strategies-executor request-kind (now deps)]})
 
@@ -155,6 +175,7 @@
   send; refused and not-sent intents get no outcome."
   [deps {:keys [intents asset-ids account reduce-only? run-id kind]}]
   (let [live ((:live! deps))
+        reduce-only? (closes-only? reduce-only? intents)
         action (wire/order-action asset-ids intents)]
     (cond
       (refusal live account reduce-only?)
@@ -186,7 +207,8 @@
   `{:outcomes :books :markets :delivery :refused :error}`."
   [deps {:keys [intents account dex cap-bps depth-window-bps run-id kind reduce-only?]}]
   (let [live ((:live! deps))
-        refused (refusal live account (true? reduce-only?))]
+        reduce-only? (closes-only? reduce-only? intents)
+        refused (refusal live account reduce-only?)]
     (if refused
       (js/Promise.resolve {:delivery :not-sent :refused refused :outcomes []})
       (let [coins (vec (distinct (map :coin intents)))]
@@ -198,11 +220,20 @@
                            priced (reprice intents snapshots cap-bps markets)
                            asset-ids (wire/asset-ids dex-index markets)]
                        (-> (send-intents! deps {:intents priced :asset-ids asset-ids :account account
-                                                :reduce-only? (true? reduce-only?) :run-id run-id :kind kind})
+                                                :reduce-only? reduce-only? :run-id run-id :kind kind})
                            (.then (fn [sent]
                                     (assoc sent :books snapshots :markets markets
                                            :unpriced (vec (remove (set (map :coin priced)) coins)))))))))
             (.catch (fn [e] {:delivery :not-sent :error (error-text e) :outcomes []})))))))
+
+(defn- read-after-send
+  "The fresh account read that follows a send. When it fails the send's
+  outcomes are still returned, with `:read nil` and the failure under
+  `:read-error`, so nothing sent is ever forgotten."
+  [deps sent intents address dex snapshots]
+  (-> (read-account! deps address dex)
+      (.then (fn [after] (assoc sent :intents intents :read (assoc after :books snapshots))))
+      (.catch (fn [e] (assoc sent :intents intents :read nil :read-error (error-text e))))))
 
 (defn execute-exit!
   "One closing pass: read the account, size reduce-only closes from the
@@ -231,11 +262,7 @@
                            (send-intents! deps {:intents intents :asset-ids asset-ids :account account
                                                 :reduce-only? true :run-id (:id run) :kind :exit})
                            (js/Promise.resolve {:delivery :not-sent :outcomes []}))
-                         (.then (fn [sent]
-                                  (-> (read-account! deps address dex)
-                                      (.then (fn [after]
-                                               (assoc sent :intents intents
-                                                      :read (assoc after :books snapshots)))))))))))
+                         (.then (fn [sent] (read-after-send deps sent intents address dex snapshots)))))))
           (.catch (fn [e] {:error (error-text e) :intents [] :outcomes []}))))))
 
 (defn flatten!
@@ -279,11 +306,8 @@
                                                              :reduce-only? true :run-id (:id run) :kind :flatten})
                                         (js/Promise.resolve {:delivery :not-sent :outcomes []}))
                                       (.then (fn [sent]
-                                               (-> (read-account! deps address dex)
-                                                   (.then (fn [after]
-                                                            (assoc sent :cancelled (:delivery cancel-result)
-                                                                   :intents closes
-                                                                   :read (assoc after :books snapshots))))))))))))))
+                                               (read-after-send deps (assoc sent :cancelled (:delivery cancel-result))
+                                                                closes address dex snapshots))))))))))
           (.catch (fn [e] {:error (error-text e) :intents [] :outcomes []}))))))
 
 (defn- fill-of [row dex]

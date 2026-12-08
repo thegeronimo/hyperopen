@@ -142,6 +142,30 @@
                     (is (= 20 (count (get-in final [:result :venue-fills]))))
                     (is (empty? (get-in state run-actions/busy-path)))))))))))))
 
+(deftest exit-pass-without-a-read-keeps-its-closes-test
+  (let [{:keys [sunday-20-00]} fx/january
+        run (-> (signal-taken-run)
+                (assoc :state :exit-submitted :exit-attempt 0 :positions {(first coins) 1.0}
+                       :orders {} :intents {}))
+        state (base-state {:runs {(:id run) run} :busy #{sleeve-id}})
+        intents (live-cycle/exit-intents fx/document run (:positions run) signal-books sunday-20-00)
+        {:keys [effects]} (run-action state live-run-actions/exit-pass-applied sleeve-id
+                                      {:intents intents :outcomes (filled intents #(get-in signal-books [% :mid]))
+                                       :read nil :read-error "info unavailable"})
+        state (committed-run state effects)
+        after (get-in state (conj contracts/runs-path (:id run)))]
+    (is (seq intents))
+    (is (= :exit-submitted (:state after)))
+    (is (= (count intents) (count (:orders after))) "the sent closes are recorded")
+    (is (= 1 (:exit-attempt after)) "the next pass takes fresh cloids")
+    (is (= :read-error (:runner-health after)))
+    (is (re-find #"info unavailable" (:runner-note after)))
+    (testing "nothing sent and nothing read is a plain refusal"
+      (let [{:keys [state]} (run-action (base-state {:runs {(:id run) run} :busy #{sleeve-id}})
+                                        live-run-actions/exit-pass-applied sleeve-id {:refused :gate/off :intents [] :outcomes []})]
+        (is (empty? (get-in state run-actions/busy-path)))
+        (is (= :send-refused (get-in state (conj contracts/runs-path (:id run) :runner-health))))))))
+
 (deftest unapproved-entry-skips-at-window-end-test
   (let [{:keys [saturday-12-00]} fx/january
         run (signal-taken-run)
@@ -166,6 +190,24 @@
           state (committed-run state effects)]
       (is (= :aborted (get-in state (conj contracts/runs-path (:id run) :state))))
       (is (empty? (get-in state run-actions/busy-path))))
+    (testing "a refused flatten releases the sleeve and leaves the run as it was"
+      (let [busy (apply-effects state effects)
+            {:keys [state]} (run-action busy live-run-actions/flattened sleeve-id {:refused :signer/agent-not-ready :intents [] :outcomes []})]
+        (is (empty? (get-in state run-actions/busy-path)))
+        (is (= :signal-taken (get-in state (conj contracts/runs-path (:id run) :state))))
+        (is (= "flatten: refused (agent-not-ready)" (get-in state (conj contracts/runs-path (:id run) :runner-note))))))
+    (testing "a residual keeps the run open and the next tick sends another pass"
+      (let [busy (apply-effects state effects)
+            {:keys [effects]} (run-action busy live-run-actions/flattened sleeve-id
+                                          {:intents [] :outcomes [] :read {:positions {(first coins) 1.0} :open-orders []}})
+            state (committed-run busy effects)
+            open (get-in state (conj contracts/runs-path (:id run)))]
+        (is (= :signal-taken (:state open)))
+        (is (true? (:flatten-requested? open)))
+        (let [{:keys [effects]} (run-action state run-actions/tick (+ saturday-12-00 5000))
+              [[_ op params]] (io effects)]
+          (is (= :flatten op))
+          (is (= (:id run) (get-in params [:run :id]))))))
     (testing "a paper run is aborted without the executor"
       (let [paper (assoc run :provenance :paper)
             state (base-state {:runs {(:id paper) paper}})

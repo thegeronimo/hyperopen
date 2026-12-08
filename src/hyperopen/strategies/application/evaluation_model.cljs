@@ -131,22 +131,21 @@
        :idealised-fills? (= :replay (:provenance group))})))
 
 (defn- paper-runs-for
-  "Paper runs of the same strategy version as `group`, across its sleeves."
+  "Paper runs of the same strategy as `group`, across its sleeves."
   [groups group]
   (into []
         (comp (filter #(and (= :paper (:provenance %))
-                            (= (:strategy-id %) (:strategy-id group))
-                            (= (get-in % [:sleeve :strategy-version])
-                               (get-in group [:sleeve :strategy-version]))))
+                            (= (:strategy-id %) (:strategy-id group))))
               (mapcat :runs))
         groups))
 
 (defn- matched-on-cycle
-  "`[paper live]` restricted to cycles both sides completed."
+  "`[paper live]` restricted to cycles both sides completed on the same
+  document version, each run judged by the version it actually ran."
   [paper live]
-  (let [cycles (fn [runs] (set (map :cycle-id (evaluation/counted-runs runs))))
-        shared (set/intersection (cycles paper) (cycles live))
-        keep (fn [runs] (filterv #(contains? shared (:cycle-id %)) runs))]
+  (let [keys-of (fn [runs] (set (map (juxt :cycle-id :strategy-version) (evaluation/counted-runs runs))))
+        shared (set/intersection (keys-of paper) (keys-of live))
+        keep (fn [runs] (filterv #(contains? shared [(:cycle-id %) (:strategy-version %)]) runs))]
     [(keep paper) (keep live)]))
 
 (defn- compare-row

@@ -105,6 +105,32 @@
            (js/Promise.resolve true))
          (.then (fn [_] runs))))))
 
+(defn- attempt-kind? [row]
+  (= "attempt" (some-> (:kind row) name)))
+
+(defn- read-edn [row]
+  (try (reader/read-string (:edn row)) (catch :default _ nil)))
+
+(defn attempted-cloids
+  "Every cloid named by a committed send attempt of `run-id` in `rows`."
+  [rows run-id]
+  (into #{}
+        (comp (filter attempt-kind?)
+              (filter #(= run-id (:run-id %)))
+              (keep read-edn)
+              (mapcat :cloids))
+        rows))
+
+(defn load-run!
+  "Promise of `{:run run-or-nil :attempted-cloids #{cloid}}` for `run-id`,
+  read fresh from the journal. Rejects when the journal cannot be read."
+  ([run-id] (load-run! run-id {}))
+  ([run-id opts]
+   (-> (idb/get-all-json-strict! idb/strategies-journal-store opts)
+       (.then (fn [rows]
+                {:run (get-in (decode-run-rows rows) [:runs run-id])
+                 :attempted-cloids (attempted-cloids rows run-id)})))))
+
 (defn load-runs!
   "Promise of `{:runs {run-id run} :unreadable [record-id ...]}`. Rejects when
   the journal cannot be read, so an unreadable journal blocks new work rather

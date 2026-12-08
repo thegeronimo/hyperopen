@@ -315,15 +315,18 @@
 
 (defn apply-persisted
   "Merge stored documents into the registry and the stored sleeves under any
-  created before the load, and mark storage as loaded. Sleeves created before
-  the load are persisted now. Unreadable stored records are reported as the
-  load error."
+  created before the load, and mark storage as loaded. A stored document is
+  always imported, whatever its row says, and the build's documents win over
+  stored ones of the same key, so storage can never shadow a shipped
+  document. Sleeves created before the load are persisted now. Unreadable
+  stored records are reported as the load error."
   [state {:keys [sleeves documents runs unreadable]}]
   (let [current (sleeves/sleeves state)
         merged (merge (or sleeves {}) current)
-        unsaved? (seq (remove #(contains? (or sleeves {}) %) (keys current)))]
+        unsaved? (seq (remove #(contains? (or sleeves {}) %) (keys current)))
+        stored-documents (into {} (map (fn [[k document]] [k (assoc document :origin :imported)])) documents)]
     (cond-> [[:effects/save-many
-              [[registry-documents-path (merge (get-in state registry-documents-path) documents)]
+              [[registry-documents-path (merge stored-documents (get-in state registry-documents-path))]
                [contracts/sleeves-path merged]
                [contracts/runs-path (merge (or runs {}) (get-in state contracts/runs-path))]
                [persisted-path true]

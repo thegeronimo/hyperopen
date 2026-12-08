@@ -64,6 +64,7 @@ export function readConfig(env) {
     infoUrl: String(env.INFO_URL ?? "").trim() || "https://api.hyperliquid.xyz/info",
     exchangeUrl: String(env.EXCHANGE_URL ?? "").trim() || "https://api.hyperliquid.xyz/exchange",
     allowedOrigin: String(env.ALLOWED_ORIGIN ?? "").trim() || "https://hyperopen.xyz",
+    statusToken: String(env.STATUS_TOKEN ?? "").trim(),
   };
 }
 
@@ -76,6 +77,9 @@ export function configError(config) {
       return "VAULT_ADDRESS must equal STRATEGY_ACCOUNT (the subaccount being closed)";
     }
   }
+  if (config.universe.length === 0) return "UNIVERSE missing: name every coin the worker may close";
+  const badCoin = config.universe.find((coin) => !coin.startsWith(`${config.dex}:`) || coin.length <= config.dex.length + 1);
+  if (badCoin !== undefined) return `UNIVERSE coin "${badCoin}" is not prefixed with "${config.dex}:"`;
   return null;
 }
 
@@ -257,8 +261,15 @@ function corsHeaders(origin) {
   return {
     "access-control-allow-origin": origin,
     "access-control-allow-methods": "GET",
+    "access-control-allow-headers": "authorization",
     vary: "Origin",
   };
+}
+
+function statusAuthorized(request, config) {
+  if (config.statusToken === "") return false;
+  const header = request.headers.get("authorization") ?? "";
+  return header === `Bearer ${config.statusToken}`;
 }
 
 export async function handleFetch(request, env) {
@@ -267,7 +278,13 @@ export async function handleFetch(request, env) {
   if (request.method === "GET" && url.pathname === "/health") {
     return Response.json({ ok: true });
   }
+  if (request.method === "OPTIONS" && url.pathname === "/status") {
+    return new Response(null, { status: 204, headers: corsHeaders(config.allowedOrigin) });
+  }
   if (request.method === "GET" && url.pathname === "/status") {
+    if (!statusAuthorized(request, config)) {
+      return new Response("unauthorized", { status: 401, headers: corsHeaders(config.allowedOrigin) });
+    }
     const stored = env.STATUS ? await env.STATUS.get("last-run") : null;
     return new Response(stored ?? "null", {
       status: 200,
