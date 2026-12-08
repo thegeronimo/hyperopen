@@ -72,6 +72,11 @@
          total-weight))))
 
 (defn- interval-observations
+  "Per-interval observations for an expected return. :annualized-return scales
+  each simple return linearly by its own interval, the same scale the daily
+  fallback uses (periods per year times the mean), so the EW mean of one
+  2-day return sits beside its daily neighbours instead of being compounded
+  to an astronomical rate."
   [history instrument-id series {:keys [allow-subdaily?]}]
   (let [intervals (return-intervals history instrument-id)]
     (when (= (count intervals) (count series))
@@ -87,9 +92,7 @@
                                             (pos? dt-years))
                                    {:dt-years dt-years
                                     :log-return (js/Math.log (+ 1 simple-return))
-                                    :annualized-return (- (js/Math.exp (/ (js/Math.log (+ 1 simple-return))
-                                                                          dt-years))
-                                                          1)}))
+                                    :annualized-return (/ simple-return dt-years)}))
                                series
                                intervals)]
         (when (and (every? some? observations)

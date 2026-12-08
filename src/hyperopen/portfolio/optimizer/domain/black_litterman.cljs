@@ -56,13 +56,15 @@
   [row]
   (every? zero? row))
 
+(defn- normalized-id
+  [instrument-id]
+  (if (keyword? instrument-id)
+    (subs (str instrument-id) 1)
+    (str instrument-id)))
+
 (defn- view-instrument-ids
   [view]
-  (mapv (fn [instrument-id]
-          (if (keyword? instrument-id)
-            (subs (str instrument-id) 1)
-            (str instrument-id)))
-        (keys (:weights view))))
+  (mapv normalized-id (keys (:weights view))))
 
 (defn- invalid-view-row-warning
   [view]
@@ -119,7 +121,35 @@
          views
          view-rows)))
 
+(defn- straddles-universe?
+  "True when a view weighs some instruments in the solve and some outside it.
+  Truncating such a view to the instruments present would silently turn a
+  relative view into an absolute one."
+  [instrument-ids view]
+  (let [present (set instrument-ids)
+        ids (keep (fn [[id w]] (when (and (number? w) (not (zero? w))) (normalized-id id))) (:weights view))]
+    (boolean (and (some present ids) (some (complement present) ids)))))
+
+(defn- dropped-view-warning
+  [instrument-ids view]
+  {:code :black-litterman-view-names-excluded-instrument
+   :view-id (:id view)
+   :instrument-ids (vec (remove (set instrument-ids) (view-instrument-ids view)))
+   :message "This view compares assets that are not all in the optimization, so it was left out rather than read as a view on part of it."})
+
+(declare posterior-returns*)
+
 (defn posterior-returns
+  "Black-Litterman posterior over `instrument-ids`. A view that names an
+  instrument outside them is dropped with a warning."
+  [{:keys [instrument-ids views] :as inputs}]
+  (let [{dropped true kept false} (group-by (partial straddles-universe? instrument-ids) (vec (or views [])))
+        result (posterior-returns* (assoc inputs :views (vec kept)))]
+    (if (seq dropped)
+      (update result :warnings #(vec (concat % (map (partial dropped-view-warning instrument-ids) dropped))))
+      result)))
+
+(defn- posterior-returns*
   [{:keys [instrument-ids
            covariance
            prior-weights

@@ -281,6 +281,19 @@
       {:covariance covariance
        :warning nil})))
 
+(defn- calendar-periods-per-year
+  "Periods per year on the history's shared calendar: a period is a day, so
+  steps averaging more than a day (a missing day is a 2-day step) mean fewer
+  periods. Falls back to `periods-per-year` when steps and returns disagree."
+  [history series periods-per-year]
+  (let [intervals (:return-intervals history)
+        dt-days (keep :dt-days intervals)
+        mean-dt (when (seq dt-days) (/ (reduce + 0 dt-days) (count dt-days)))]
+    (if (and (seq series) (= (count intervals) (count dt-days) (count (first series)))
+             (math/finite-number? mean-dt) (pos? mean-dt))
+      (/ periods-per-year mean-dt)
+      periods-per-year)))
+
 (defn estimate-risk-model
   [{:keys [risk-model periods-per-year history]}]
   (let [risk-model* (or risk-model {:kind :diagonal-shrink})
@@ -347,6 +360,7 @@
           (assoc :shrinkage {:kind :diagonal
                              :shrinkage shrinkage})))
       (let [series (series-by-id history instrument-ids)
+            periods-per-year* (calendar-periods-per-year history series periods-per-year*)
             sample (delay (covariance-matrix series periods-per-year*))
             shrinkage (or (:shrinkage risk-model*) default-shrinkage)
             ledoit-wolf-result (when (= :ledoit-wolf-dense model-kind)

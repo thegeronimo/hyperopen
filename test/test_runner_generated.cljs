@@ -447,6 +447,7 @@
             [hyperopen.portfolio.optimizer.domain.leverage-risk-test]
             [hyperopen.portfolio.optimizer.domain.math-test]
             [hyperopen.portfolio.optimizer.domain.objectives-test]
+            [hyperopen.portfolio.optimizer.domain.optimizer-estimation-integrity-test]
             [hyperopen.portfolio.optimizer.domain.rebalance-test]
             [hyperopen.portfolio.optimizer.domain.rebalance-twap-venue-model-test]
             [hyperopen.portfolio.optimizer.domain.return-plausibility-test]
@@ -1637,6 +1638,7 @@
              'hyperopen.portfolio.optimizer.domain.leverage-risk-test
              'hyperopen.portfolio.optimizer.domain.math-test
              'hyperopen.portfolio.optimizer.domain.objectives-test
+             'hyperopen.portfolio.optimizer.domain.optimizer-estimation-integrity-test
              'hyperopen.portfolio.optimizer.domain.rebalance-test
              'hyperopen.portfolio.optimizer.domain.rebalance-twap-venue-model-test
              'hyperopen.portfolio.optimizer.domain.return-plausibility-test
