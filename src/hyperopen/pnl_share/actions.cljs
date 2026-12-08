@@ -133,7 +133,8 @@
 (defn close-pnl-share-card
   [_state]
   [[:effects/save-many [[[:pnl-share :open?] false]
-                        [[:pnl-share :position] nil]]]])
+                        [[:pnl-share :position] nil]]]
+   [:effects/restore-dialog-focus]])
 
 (defn set-pnl-share-option
   "One contract for every control in the right rail. The alternative was four
