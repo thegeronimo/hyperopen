@@ -44,10 +44,10 @@
   ["docs/exec-plans/" "docs/qa/" "tools/agent-text-eval/"])
 
 (def default-reference-code-roots
-  ["src" "dev" "tools"])
+  ["src" "dev" "tools" ".codex"])
 
 (def default-reference-code-extensions
-  #{"clj" "cljs" "cljc" "edn" "js" "mjs" "cjs" "ts" "json" "html" "css" "sh" "bb"})
+  #{"clj" "cljs" "cljc" "edn" "js" "mjs" "cjs" "ts" "json" "html" "css" "sh" "bb" "toml"})
 
 (def reference-walk-skip-dirs
   #{"node_modules" "out" ".git" ".shadow-cljs"})
@@ -620,7 +620,7 @@
   [prefixes]
   (re-pattern (str "(?<![A-Za-z0-9_./-])(?:/hyperopen/)?((?:"
                    (str/join "|" (map #(java.util.regex.Pattern/quote %) prefixes))
-                   ")[A-Za-z0-9_./-]*\\.md)(?![A-Za-z0-9_-])")))
+                   ")[A-Za-z0-9_./-]*\\.md|(?<=/hyperopen/)[A-Z][A-Z0-9_]*\\.md)(?![A-Za-z0-9_-])")))
 
 (defn code-dangling-errors
   [root files {:keys [reference-prefixes reference-code-roots reference-code-extensions]}]

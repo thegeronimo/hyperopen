@@ -440,7 +440,7 @@
          (err :forbidden-browser-storage
               path
               (str "browser storage access " sym
-                   " belongs in hyperopen.platform* or an allowlisted storage boundary (ARCHITECTURE.md, Browser Storage)")))))))
+                   " belongs in hyperopen.platform* or an allowlisted storage boundary")))))))
 
 (defn namespace-rules-errors
   [infos]

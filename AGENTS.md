@@ -22,5 +22,5 @@ Lints, tests and permission rules enforce most repo rules, and their failure mes
 - "Land the worktree" (or `$land`) means `npm run land:worktree -- --message "<msg>"`. It never pushes.
 
 ## Codex
-- Workflow skills are explicit-only: `$feature-flow` for complex features and multi-file behavior changes, `$bug-flow` for unclear bugs, `$ui-flow` for views and styles. Use exact agent `name` values from `.codex/config.toml`.
+- Use exact agent `name` values from `.codex/config.toml`.
 

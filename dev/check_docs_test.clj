@@ -496,6 +496,15 @@
                ["docs/notes.md" "references missing repo path: src/gone.cljs"]}
              (dangling-messages root))))))
 
+(deftest repo-rooted-root-files-and-codex-config-are-checked
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (write-file! root ".codex/agents/a.toml" "x = \"see /hyperopen/GONE.md and /hyperopen/AGENTS.md\"\n")
+      (write-file! root "dev/lint.clj" "(def m \"read ARCHITECTURE.md\")\n")
+      (is (= #{[".codex/agents/a.toml" "references missing repo path: GONE.md"]}
+             (dangling-messages root))))))
+
 (deftest test-files-naming-missing-paths-are-not-reported
   (with-temp-repo
     (fn [root]

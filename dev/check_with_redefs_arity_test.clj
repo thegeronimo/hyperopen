@@ -50,6 +50,12 @@
   \"doc\"
   ([a] a)
   ([a b] [a b]))
+(defn viewed
+  ([a] a)
+  ([a b] [a b]))
+(defn view
+  [x]
+  [:div (viewed x)])
 ")
 
 (def caller-text
@@ -84,6 +90,11 @@
 (deftest ignores-self-calls-and-shadowed-locals
   (is (empty? (check (test-ns "[app.fx :as fx]"
                               "(with-redefs [fx/calls-self (fn [a] a) fx/shadowed (fn [a] a)] (is true))")))))
+
+(deftest body-vectors-are-not-parameter-vectors
+  (is (= ["app.fx/viewed"]
+         (map :var (check (test-ns "[app.fx :as fx]"
+                                   "(with-redefs [fx/viewed (fn [a] a)] (is true))"))))))
 
 (deftest reports-call-site-location
   (let [errors (check (test-ns "[app.fx :as fx]"

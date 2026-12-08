@@ -4,7 +4,7 @@ Usage: python3 judge.py <ablation-root> [concurrency]
 
 Each item is judged by one headless `claude -p --model fable` call with no
 tools, run from an empty directory with no settings or MCP servers. The raw
-stream of every call is kept under <root>/judge/raw/<label>.jsonl, and a call
+stream of every call is kept under <root>/judge/raw/<label>.<attempt>.jsonl, and a call
 that used any tool is rejected and redone. Results are mapped back through
 labels.tsv into <root>/judge/<id>.json as a list of {a, b, c} judgments.
 """

@@ -31,7 +31,7 @@ The registration is in `PREREGISTRATION.md`, the run conditions and grading prot
 
 **Ceiling.** 13 of 18 replicates scored 20/20, so the eval could not detect help: the tasks were within reach of AGENTS.md alone. The judge is redundant to the outcome, because probes plus gates alone give the same medians.
 
-**T1/C.** The only sub-ceiling cell is T1/C (median 16), and all three of its runs hit the 60-minute cap under external load. Per the addendum it is reported and not interpreted.
+**T1/C.** Nine of 18 runs hit the 60-minute cap under external load (6 in T1, 3 in T2, 3 per arm). The only sub-ceiling cell is T1/C (median 16), and all three of its runs were capped. Per the addendum it is reported and not interpreted.
 
 ## Leak audit and doc use
 
@@ -57,9 +57,11 @@ Every failure traces to the replicate's own code. None is environmental.
 - **Namespace-size growth (2 replicates):** `lint:namespace-sizes` already caught it, which is working as intended.
 - **Single-arity `with-redefs` stubs of multi-arity fns (2 replicates):** this is now `lint:with-redefs-arity`. It flags such a stub only when `src` calls the var directly, because ClojureScript then emits a direct `$arity$N` call that a single-arity fn lacks; calls through a local or injected dependency fall back to `.call` and work. On the replicate trees it flags the `confetti!` and `rekt-overlay!` stubs in both failing runs but not the `sort-trade-history-by-column` stub, which src never calls directly by name, and it found one latent case in the base tree (`asset_cache_persistence_test.cljs`), which is fixed.
 
-## Archives
+## Archives: a deviation from the rule
 
-Read literally, step 2 of the rule also deletes `docs/exec-plans` and `docs/qa` (748 files). Step 3 exempts archives that a tool writes to. Several tools read these archives:
+Step 2 of the registered rule deletes everything arm A adds over the survivor, archives included. Step 3's exemption for archives that a tool writes to only applies inside a surviving set, and there is none. So the rule as registered deletes `docs/exec-plans` and `docs/qa` (748 files).
+
+They are kept anyway, as a disclosed deviation, pending the owner's decision. Several tools read or write these archives:
 
 - the browser-QA eval corpus, through `sourcePath`
 - design-review routing
@@ -67,4 +69,14 @@ Read literally, step 2 of the rule also deletes `docs/exec-plans` and `docs/qa` 
 - the bundle budget
 - metrics tooling
 
-The archives are kept pending the owner's decision.
+About 55 active ExecPlans still cite deleted specs and runbooks (for example the vol-range spec and its real-money runbook). `lint:docs` skips the archive dirs, so it does not report them.
+
+## Known limits of the new lints
+
+- **`lint:with-redefs-arity`**
+  - It does not check that a multi-arity stub covers the arity src actually calls.
+  - It treats `constantly` and other non-literal stubs as safe.
+  - Its shadowing check is per file, not per scope.
+- **`lint:docs` dangling references**
+  - It ignores bare root names such as `ARCHITECTURE.md` in code unless they are written `/hyperopen/ARCHITECTURE.md`.
+  - It ignores relative `./` and `../` paths in code, and paths inside fenced code or plain prose in markdown.

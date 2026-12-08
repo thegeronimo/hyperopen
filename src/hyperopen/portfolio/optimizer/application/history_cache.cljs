@@ -6,8 +6,7 @@
   normal history load runs in the background and replaces it when it lands.
 
   Pure record/hydration policy only — IndexedDB IO lives in
-  infrastructure.persistence and the restore effect adapter, per
-  ARCHITECTURE.md (Browser Storage)."
+  infrastructure.persistence and the restore effect adapter."
   (:require [hyperopen.account.context :as account-context]
             [hyperopen.portfolio.optimizer.contracts :as contracts]))
 

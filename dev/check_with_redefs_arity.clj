@@ -150,10 +150,12 @@
                      (mapcat (fn [[b _]] (syms b)) (partition-all 2 (second x)))
 
                      (and (seq? x) (#{'fn 'fn* 'defn 'defn-} (first x)))
-                     (->> (rest x)
-                          (filter #(or (vector? %)
-                                       (and (seq? %) (vector? (first %)))))
-                          (mapcat #(syms (if (vector? %) % (first %)))))
+                     (let [tail (drop-while #(or (symbol? %) (string? %) (map? %)) (rest x))]
+                       (if (vector? (first tail))
+                         (syms (first tail))
+                         (->> tail
+                              (filter #(and (seq? %) (vector? (first %))))
+                              (mapcat #(syms (first %))))))
 
                      :else nil)))
          set)))

@@ -3,5 +3,5 @@ description = "Use when UI expertise is needed to unblock implementation decisio
 model = "gpt-5.6-terra"
 model_reasoning_effort = "xhigh"
 developer_instructions = """
-Propose a UI direction with states, variants and responsive behavior per /hyperopen/docs/FRONTEND.md and /hyperopen/docs/agent-guides/trading-ui-policy.md; record the choice in the ExecPlan.
+Propose a UI direction with states, variants and responsive behavior; record the choice in the ExecPlan.
 """
