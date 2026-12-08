@@ -66,9 +66,12 @@ All 11 items are fixed with regression tests. `npm run gates` passed 33/34 with 
 
 Left open, not part of the 11:
 
-- A named-dex carryover entry can be dropped if an open-orders request that started before the order rested lands afterwards with different content.
-- A running TWAP is shown as resting on the book.
-- The duplicate-cloid handling in the execution adapter is now defensive only and still records such a row as submitted without an oid.
-- `hyperunit/fee-value->number` now uses the strict amount parser; HyperUnit fee strings in exponent form would read as nil.
 - The Lean `OrderFormOwnership` and `TradingSubmitPolicy` models still describe TWAP with TP/SL.
 - The remaining 43 high-severity audit findings.
+
+Follow-up on 2026-12-07 closed four items that were first left open:
+
+- Named-dex carryover: an entry is confirmed gone only by a snapshot whose request was sent after the entry's ledger completed. The request time is stored at `[:orders :open-orders-snapshot-requested-at-ms-by-dex]` by the order-mutation refresh; snapshots from other fetch paths carry no request time and prove nothing.
+- A running TWAP row reads "TWAP running" instead of "open".
+- A duplicate-cloid refusal is recorded as a failed row with an unknown outcome, never as a fill.
+- `hyperunit/fee-value->number` parses wire number strings, including exponent form.

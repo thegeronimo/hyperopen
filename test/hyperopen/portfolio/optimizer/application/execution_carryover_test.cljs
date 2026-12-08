@@ -104,17 +104,23 @@
   (let [recorded (first (carryover/record-resting-carryover
                          []
                          {:attempt-id "exec_1"
+                          :completed-at-ms 2000
                           :rows [{:row-id "perp:xyz:ORCL" :instrument-id "perp:xyz:ORCL"
                                   :coin "xyz:ORCL" :side :buy :quantity 3 :status :resting
                                   :request {:action {:type "order" :orders [{:a 110003}]}}
                                   :response {:status "ok"
-                                             :response {:data {:statuses [{:resting {:oid 9}}]}}}}]}
-                         {"xyz" [{:oid 7 :coin "TSLA"}]}))
-        same {:orders {:open-orders-snapshot-by-dex {"xyz" [{:oid 7 :coin "TSLA"}]}}}
-        later {:orders {:open-orders-snapshot-by-dex {"xyz" [{:oid 8 :coin "TSLA"}]}}}]
-    (is (= [9] (mapv :oid (carryover/live-resting-carryover same [recorded]))))
-    (is (= [] (carryover/live-resting-carryover later [recorded]))
-        "a snapshot taken after recording that lacks the oid proves it gone")))
+                                             :response {:data {:statuses [{:resting {:oid 9}}]}}}}]}))
+        snapshot (fn [requested-at-ms]
+                   {:orders (cond-> {:open-orders-snapshot-by-dex {"xyz" [{:oid 8 :coin "TSLA"}]}}
+                              requested-at-ms
+                              (assoc :open-orders-snapshot-requested-at-ms-by-dex
+                                     {"xyz" requested-at-ms}))})]
+    (is (= [9] (mapv :oid (carryover/live-resting-carryover (snapshot nil) [recorded])))
+        "a snapshot with no request time proves nothing")
+    (is (= [9] (mapv :oid (carryover/live-resting-carryover (snapshot 1500) [recorded])))
+        "a request sent before the entry was recorded can land late with a book that predates the order")
+    (is (= [] (carryover/live-resting-carryover (snapshot 2500) [recorded]))
+        "a snapshot requested after recording that lacks the oid proves it gone")))
 
 (deftest running-twap-is-carried-over-and-cancelled-by-twap-id-test
   (let [row {:row-id "perp:BTC" :instrument-id "perp:BTC" :coin "BTC" :side :buy

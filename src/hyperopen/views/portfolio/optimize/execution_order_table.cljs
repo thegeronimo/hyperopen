@@ -125,7 +125,10 @@
   [display-state row]
   (case display-state
     :filled [:span {:class ["text-trading-green"]} "filled"]
-    :resting [:span {:class ["text-info"]} "open"]
+    :resting [:span {:class ["text-info"]}
+              (if (some? (get-in row [:response :response :data :status :running :twapId]))
+                "TWAP running"
+                "open")]
     :failed (let [message (get-in row [:error :message])]
               [:span {:class ["text-trading-red"]
                       :title (when message (str message))}

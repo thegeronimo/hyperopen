@@ -118,7 +118,10 @@
     value
 
     (string? value)
-    (amounts/parse-input-amount value)
+    (let [text (str/trim value)
+          parsed (when (seq text) (js/Number text))]
+      (when (and (number? parsed) (amounts/finite-number? parsed))
+        parsed))
 
     :else nil))
 

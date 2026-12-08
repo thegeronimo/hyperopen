@@ -198,32 +198,30 @@
        (vec (remove #(contains? gone (entry-key %)) (or carryover [])))
        (vec (or carryover []))))))
 
-(defn- stamp-dex-book
-  [snapshots entry]
-  (let [dex (coin-dex (:coin entry))]
-    (if (and (seq dex) (some? (:oid entry)))
-      (assoc entry :dex-book-hash (hash (get snapshots dex)))
-      entry)))
-
 (defn record-resting-carryover
   "Folds a settled ledger into the carryover: prunes the oids and twapIds a successful
-   pre-run cancellation removed, then adds the ledger's own working rows. With
-   `dex-snapshots` (the per-dex open-order snapshots at record time), each named-dex
-   entry remembers which snapshot it was recorded against, so only a LATER snapshot can
-   prove it gone."
-  ([carryover ledger]
-   (record-resting-carryover carryover ledger nil))
-  ([carryover ledger dex-snapshots]
-   (let [entries (keep #(carryover-entry (:attempt-id ledger) %) (:rows ledger))]
-     (-> carryover
-         (cond->
-          (= :ok (get-in ledger [:cancellations :status]))
-           (prune-resting-carryover (get-in ledger [:cancellations :oids])
-                                    (get-in ledger [:cancellations :twap-ids])))
-         (merge-resting-carryover
-          (if (map? dex-snapshots)
-            (map #(stamp-dex-book dex-snapshots %) entries)
-            entries))))))
+   pre-run cancellation removed, then adds the ledger's own working rows. Each entry
+   remembers when its ledger completed (:recorded-at-ms), so only a named-dex snapshot
+   REQUESTED after that can prove it gone."
+  [carryover ledger]
+  (let [recorded-at-ms (:completed-at-ms ledger)
+        entries (keep #(carryover-entry (:attempt-id ledger) %) (:rows ledger))]
+    (-> carryover
+        (cond->
+         (= :ok (get-in ledger [:cancellations :status]))
+          (prune-resting-carryover (get-in ledger [:cancellations :oids])
+                                   (get-in ledger [:cancellations :twap-ids])))
+        (merge-resting-carryover
+         (if (number? recorded-at-ms)
+           (map #(assoc % :recorded-at-ms recorded-at-ms) entries)
+           entries)))))
+
+(defn- dex-snapshot-requested-after?
+  [state dex recorded-at-ms]
+  (let [requested-at-ms (get-in state [:orders :open-orders-snapshot-requested-at-ms-by-dex dex])]
+    (and (number? recorded-at-ms)
+         (number? requested-at-ms)
+         (> requested-at-ms recorded-at-ms))))
 
 (defn- confirmed-gone?
   [state entry]
@@ -233,14 +231,12 @@
     (and (set? book)
          (not (contains? book oid))
          (or (empty? dex)
-             (and (contains? entry :dex-book-hash)
-                  (not= (:dex-book-hash entry)
-                        (hash (get (snapshots-by-dex state) dex))))))))
+             (dex-snapshot-requested-after? state dex (:recorded-at-ms entry))))))
 
 (defn live-resting-carryover
   "Carryover entries still (as far as we can tell) working. An entry is dropped only
    when it is confirmed gone: its oid is absent from a hydrated source covering its
-   dex, and for a named dex that source is a snapshot taken after the entry was
+   dex, and for a named dex that source is a snapshot requested after the entry was
    recorded. Running TWAPs are never confirmed gone here. Every other entry is kept —
    attempting to cancel an already-gone order is a tolerated per-status error, whereas
    skipping a live one recreates the double-allocation bug the carryover exists to

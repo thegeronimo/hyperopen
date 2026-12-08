@@ -9,6 +9,7 @@
       (assoc-in [:orders :open-orders-hydrated?] false)
       (assoc-in [:orders :open-orders-snapshot] [])
       (assoc-in [:orders :open-orders-snapshot-by-dex] {})
+      (update :orders dissoc :open-orders-snapshot-requested-at-ms-by-dex)
       (assoc-in [:orders :open-error] nil)
       (assoc-in [:orders :open-error-category] nil)
       (assoc-in [:orders :fills] [])

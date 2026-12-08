@@ -2,6 +2,17 @@
   (:require [cljs.test :refer-macros [deftest is]]
             [hyperopen.api.projections.orders :as orders]))
 
+(deftest named-dex-snapshot-carries-its-request-time-only-when-given-test
+  (let [stamped (orders/apply-open-orders-success {:orders {}} "xyz" [{:oid 2}] 1500)
+        restamped (orders/apply-open-orders-success stamped "xyz" [{:oid 3}])
+        base (orders/apply-open-orders-success {:orders {}} nil [{:oid 1}] 1500)]
+    (is (= {"xyz" 1500} (get-in stamped orders/open-orders-snapshot-requested-at-path)))
+    (is (= {} (get-in restamped orders/open-orders-snapshot-requested-at-path))
+        "a snapshot stored without a request time does not inherit the previous one")
+    (is (nil? (get-in base orders/open-orders-snapshot-requested-at-path)))
+    (is (= {:open-orders-hydrated? true :open-orders-snapshot-by-dex {"vault" [{:oid 2}]}}
+           (:orders (orders/apply-open-orders-success {:orders {}} "vault" [{:oid 2}]))))))
+
 (deftest order-projections-target-expected-state-paths-test
   (let [state {:orders {}}
         open-orders (orders/apply-open-orders-success state nil [{:oid 1}])

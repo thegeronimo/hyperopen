@@ -201,9 +201,6 @@
                      :response resp)
         (some? realized) (assoc :realized realized)))
 
-    (recovery/duplicate-cloid-response? resp)
-    (recovery/already-placed-row row resp)
-
     :else
     (recovery/sent-order-failure row resp (execution-workflow/order-error-message resp))))
 

@@ -79,8 +79,7 @@
                                     {:message "Execution failed before any rows submitted."})})
                 (update-in contracts/execution-resting-carryover-path
                            carryover/record-resting-carryover
-                           ledger
-                           (or (get-in state [:orders :open-orders-snapshot-by-dex]) {}))
+                           ledger)
                 (assoc-in contracts/execution-modal-submitting-path false)
                 (assoc-in contracts/execution-modal-error-path
                           (when (= :failed scenario-status)

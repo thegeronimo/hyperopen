@@ -201,6 +201,7 @@
             [hyperopen.funding.application.transfer-commands-test]
             [hyperopen.funding.domain.evm-transfer-amounts-test]
             [hyperopen.funding.domain.evm-transfer-preview-test]
+            [hyperopen.funding.domain.hyperunit-fee-test]
             [hyperopen.funding.domain.named-dex-transfer-preview-test]
             [hyperopen.funding.domain.policy-preview-test]
             [hyperopen.funding.domain.policy-test]
@@ -336,6 +337,7 @@
             [hyperopen.portfolio.optimizer.application.execution-carryover-test]
             [hyperopen.portfolio.optimizer.application.execution-cloid-test]
             [hyperopen.portfolio.optimizer.application.execution-order-type-test]
+            [hyperopen.portfolio.optimizer.application.execution-recovery-test]
             [hyperopen.portfolio.optimizer.application.execution-test]
             [hyperopen.portfolio.optimizer.application.execution-workflow-test]
             [hyperopen.portfolio.optimizer.application.history-assumptions-io-test]
@@ -1379,6 +1381,7 @@
              'hyperopen.funding.application.transfer-commands-test
              'hyperopen.funding.domain.evm-transfer-amounts-test
              'hyperopen.funding.domain.evm-transfer-preview-test
+             'hyperopen.funding.domain.hyperunit-fee-test
              'hyperopen.funding.domain.named-dex-transfer-preview-test
              'hyperopen.funding.domain.policy-preview-test
              'hyperopen.funding.domain.policy-test
@@ -1514,6 +1517,7 @@
              'hyperopen.portfolio.optimizer.application.execution-carryover-test
              'hyperopen.portfolio.optimizer.application.execution-cloid-test
              'hyperopen.portfolio.optimizer.application.execution-order-type-test
+             'hyperopen.portfolio.optimizer.application.execution-recovery-test
              'hyperopen.portfolio.optimizer.application.execution-test
              'hyperopen.portfolio.optimizer.application.execution-workflow-test
              'hyperopen.portfolio.optimizer.application.history-assumptions-io-test

@@ -64,24 +64,18 @@
        (boolean (some #(and (map? %) (contains? % :error))
                       (response-statuses resp)))))
 
-(defn already-placed-row
-  "Row whose resubmission the venue refused as a duplicate cloid: the earlier attempt
-  was placed. Its fill size is unknown, so a revert leaves it alone."
-  [row resp]
-  (-> row
-      (dissoc :error :submit-outcome)
-      (assoc :status :submitted
-             :reason :already-placed
-             :response resp)))
-
 (defn sent-order-failure
   "Failed row for an order action that was handed to the venue. `resp` is the venue
   response, or nil when the request failed in transport. An explicit per-order
-  rejection proves nothing was placed; any other failure leaves the outcome
-  :unknown. The sent cloid is kept on the row whenever the outcome is unknown or the
+  rejection proves nothing was placed, unless it refuses the cloid as already used,
+  which means an earlier attempt was placed; that and any other failure leave the
+  outcome :unknown. The sent cloid is kept on the row whenever the outcome is unknown or the
   row was already retrying under that cloid, so a later Resume can only reuse it."
   [row resp message]
-  (let [outcome (if (explicitly-rejected? resp) :rejected :unknown)
+  (let [outcome (if (and (explicitly-rejected? resp)
+                         (not (duplicate-cloid-response? resp)))
+                  :rejected
+                  :unknown)
         cloid (request-cloid row)
         keep-cloid? (and cloid (or (= :unknown outcome) (some? (:cloid row))))]
     (cond-> (-> row
