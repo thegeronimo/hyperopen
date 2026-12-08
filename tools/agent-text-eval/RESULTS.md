@@ -55,7 +55,7 @@ Every failure traces to the replicate's own code. None is environmental.
 ## Recurring failures turned into checks
 
 - **Namespace-size growth (2 replicates):** `lint:namespace-sizes` already caught it, which is working as intended.
-- **Single-arity `with-redefs` stubs of multi-arity fns (2 replicates):** this is now `lint:with-redefs-arity`. It flags such a stub only when `src` calls the var directly, because ClojureScript then emits a direct `$arity$N` call that a single-arity fn lacks; calls through a local or injected dependency fall back to `.call` and work. On the replicate trees it flags exactly the stubs that failed, and it found one latent case in the base tree (`asset_cache_persistence_test.cljs`), which is fixed.
+- **Single-arity `with-redefs` stubs of multi-arity fns (2 replicates):** this is now `lint:with-redefs-arity`. It flags such a stub only when `src` calls the var directly, because ClojureScript then emits a direct `$arity$N` call that a single-arity fn lacks; calls through a local or injected dependency fall back to `.call` and work. On the replicate trees it flags the `confetti!` and `rekt-overlay!` stubs in both failing runs but not the `sort-trade-history-by-column` stub, which src never calls directly by name, and it found one latent case in the base tree (`asset_cache_persistence_test.cljs`), which is fixed.
 
 ## Archives
 
