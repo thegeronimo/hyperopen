@@ -33,6 +33,8 @@
 (s/def ::placement-applied-args (s/tuple ::sleeve-id ::placement-kind map?))
 (s/def ::sleeve-map-args (s/tuple ::sleeve-id map?))
 (s/def ::fills-read-args (s/tuple ::sleeve-id sequential?))
+(s/def ::portfolio-view-args (s/tuple (s/or :keyword keyword? :string ::common/non-empty-string)))
+(s/def ::review-rule-args (s/tuple ::sleeve-id ::parameter-key ::text))
 
 (def strategies-action-args-spec-by-id
   {:actions/load-strategies-route ::common/path-args
@@ -66,4 +68,9 @@
    :actions/strategies-fills-read ::fills-read-args
    :actions/strategies-execution-failed ::sleeve-message-args
    :actions/strategies-flatten ::sleeve-id-args
-   :actions/strategies-flattened ::sleeve-map-args})
+   :actions/strategies-flattened ::sleeve-map-args
+   :actions/strategies-ensure-loaded ::common/no-args
+   :actions/strategies-set-portfolio-view ::portfolio-view-args
+   :actions/strategies-select-report-group (s/tuple ::text)
+   :actions/strategies-set-review-rule ::review-rule-args
+   :actions/strategies-export-report ::common/no-args})

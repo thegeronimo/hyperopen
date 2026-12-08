@@ -20,7 +20,7 @@
 (s/def ::strategies-io-args
   (s/tuple #{:load-persisted :persist-sleeves :persist-documents
              :execute-entry :execute-exit :read-fills :flatten
-             :read-step :commit-run :commit-runs :replay}
+             :read-step :commit-run :commit-runs :replay :download-text}
            map?))
 
 (defn- confirm-api-submit-order-args?

@@ -612,6 +612,7 @@
             [hyperopen.state.trading.twap-venue-model-test]
             [hyperopen.state.trading.validation-and-scale-test]
             [hyperopen.strategies.actions-test]
+            [hyperopen.strategies.application.evaluation-model-test]
             [hyperopen.strategies.application.replay-test]
             [hyperopen.strategies.application.run-detail-model-test]
             [hyperopen.strategies.application.sleeves-test]
@@ -627,6 +628,7 @@
             [hyperopen.strategies.domain.schedule-test]
             [hyperopen.strategies.domain.sizing-test]
             [hyperopen.strategies.domain.validate-test]
+            [hyperopen.strategies.evaluation-actions-test]
             [hyperopen.strategies.infrastructure.executor-test]
             [hyperopen.strategies.infrastructure.journal-test]
             [hyperopen.strategies.infrastructure.watcher-test]
@@ -1810,6 +1812,7 @@
              'hyperopen.state.trading.twap-venue-model-test
              'hyperopen.state.trading.validation-and-scale-test
              'hyperopen.strategies.actions-test
+             'hyperopen.strategies.application.evaluation-model-test
              'hyperopen.strategies.application.replay-test
              'hyperopen.strategies.application.run-detail-model-test
              'hyperopen.strategies.application.sleeves-test
@@ -1825,6 +1828,7 @@
              'hyperopen.strategies.domain.schedule-test
              'hyperopen.strategies.domain.sizing-test
              'hyperopen.strategies.domain.validate-test
+             'hyperopen.strategies.evaluation-actions-test
              'hyperopen.strategies.infrastructure.executor-test
              'hyperopen.strategies.infrastructure.journal-test
              'hyperopen.strategies.infrastructure.watcher-test

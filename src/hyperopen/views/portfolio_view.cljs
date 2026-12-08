@@ -58,7 +58,8 @@
         custom-range-cache-key [(get-in state portfolio-actions/summary-custom-range-path)
                                 (get-in state portfolio-actions/summary-range-strip-path)
                                 (get-in state portfolio-actions/summary-range-drag-path)
-                                (get-in state [:vol-range :report])]
+                                (get-in state [:vol-range :report])
+                                (get-in state [:strategies])]
         vault-attribution (get-in state [:portfolio :vault-attribution])
         cached-entry @portfolio-view-cache
         sections (when-not optimizer-route?

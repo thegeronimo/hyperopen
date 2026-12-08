@@ -133,12 +133,27 @@
           (.catch (fn [e]
                     (nxr/dispatch store nil [[:actions/strategies-execution-failed sleeve-id (error-text e)]])))))))
 
+(defn- download-text!
+  [{:keys [filename text mime]}]
+  (when (and (exists? js/document) (exists? js/URL))
+    (let [blob (js/Blob. #js [text] #js {:type (or mime "text/plain;charset=utf-8")})
+          url (.createObjectURL js/URL blob)
+          link (.createElement js/document "a")]
+      (set! (.-href link) url)
+      (set! (.-download link) filename)
+      (.appendChild (.-body js/document) link)
+      (.click link)
+      (.removeChild (.-body js/document) link)
+      (.revokeObjectURL js/URL url)))
+  (js/Promise.resolve nil))
+
 (defn strategies-io
   "Effect `[:effects/strategies-io op params]`. Ops: :load-persisted {},
   :persist-sleeves {:sleeves {id sleeve}}, :persist-documents
   {:documents {[id version] document}}, :read-step, :commit-run, :commit-runs,
   :replay (run journal and read/replay ops), :execute-entry, :execute-exit,
-  :read-fills, :flatten (executor ops)."
+  :read-fills, :flatten (executor ops), :download-text {:filename :text
+  :mime} (a browser download of text built in the action)."
   [_ctx store op params]
   (case op
     :load-persisted (load-persisted! store)
@@ -152,4 +167,5 @@
     :execute-exit (execute-exit! store params)
     :read-fills (read-fills! store params)
     :flatten (flatten! store params)
+    :download-text (download-text! params)
     (js/Promise.resolve nil)))

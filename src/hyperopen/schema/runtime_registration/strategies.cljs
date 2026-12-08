@@ -39,6 +39,11 @@
    [:actions/strategies-fills-read :strategies-fills-read]
    [:actions/strategies-execution-failed :strategies-execution-failed]
    [:actions/strategies-flatten :strategies-flatten]
-   [:actions/strategies-flattened :strategies-flattened]])
+   [:actions/strategies-flattened :strategies-flattened]
+   [:actions/strategies-ensure-loaded :strategies-ensure-loaded]
+   [:actions/strategies-set-portfolio-view :strategies-set-portfolio-view]
+   [:actions/strategies-select-report-group :strategies-select-report-group]
+   [:actions/strategies-set-review-rule :strategies-set-review-rule]
+   [:actions/strategies-export-report :strategies-export-report]])
 
 (def effect-order-policy-required-action-ids #{})

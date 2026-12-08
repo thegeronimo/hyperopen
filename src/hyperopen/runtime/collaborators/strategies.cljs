@@ -1,5 +1,6 @@
 (ns hyperopen.runtime.collaborators.strategies
   (:require [hyperopen.strategies.actions :as strategies-actions]
+            [hyperopen.strategies.evaluation-actions :as evaluation-actions]
             [hyperopen.strategies.live-run-actions :as live-run-actions]
             [hyperopen.strategies.run-actions :as run-actions]))
 
@@ -39,4 +40,9 @@
    :strategies-fills-read live-run-actions/fills-read
    :strategies-execution-failed live-run-actions/execution-failed
    :strategies-flatten live-run-actions/flatten-sleeve
-   :strategies-flattened live-run-actions/flattened})
+   :strategies-flattened live-run-actions/flattened
+   :strategies-ensure-loaded evaluation-actions/ensure-loaded
+   :strategies-set-portfolio-view evaluation-actions/set-portfolio-view
+   :strategies-select-report-group evaluation-actions/select-report-group
+   :strategies-set-review-rule evaluation-actions/set-review-rule
+   :strategies-export-report evaluation-actions/export-report})

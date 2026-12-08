@@ -95,7 +95,7 @@
     :order-history
     :outcomes
     :monte-carlo
-    :vol-range :vaults})
+    :vol-range :vaults :strategies})
 
 (def ^:private account-info-tab-aliases
   {:performancemetrics :performance-metrics
@@ -108,7 +108,8 @@
    :orderhistory :order-history
    :montecarlo :monte-carlo
    :monte :monte-carlo
-   :volrange :vol-range})
+   :volrange :vol-range
+   :strategy :strategies})
 
 (defn- normalize-keyword-like
   [value]
