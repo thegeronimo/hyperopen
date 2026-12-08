@@ -69,7 +69,7 @@ They are kept anyway, as a disclosed deviation, pending the owner's decision. Se
 - the bundle budget
 - metrics tooling
 
-About 55 active ExecPlans still cite deleted specs and runbooks (for example the vol-range spec and its real-money runbook). `lint:docs` skips the archive dirs, so it does not report them.
+57 of the 72 active ExecPlans still cite deleted specs and runbooks (for example the vol-range spec and its real-money runbook). `lint:docs` skips the archive dirs, so it does not report them.
 
 ## Known limits of the new lints
 
