@@ -10,6 +10,8 @@
     "build-id:refresh": "node tools/release-assets/write_build_id_file.mjs",
     "shadow:stop": "npx shadow-cljs stop",
     "cljs:watch": "shadow-cljs watch app portfolio portfolio-worker portfolio-optimizer-worker vault-detail-worker",
+    "cljs:watch:strategies-live": "shadow-cljs watch app portfolio portfolio-worker portfolio-optimizer-worker vault-detail-worker --config-merge '{:closure-defines {hyperopen.config/STRATEGIES_EXECUTION true}}'",
+    "dev:strategies-live": "npm run build-id:refresh && concurrently -k -n TAILWIND,CLJS \"npm run css:watch\" \"npm run cljs:watch:strategies-live\"",
     "cljs:watch:portfolio": "shadow-cljs watch app portfolio portfolio-worker portfolio-optimizer-worker vault-detail-worker",
     "portfolio:watch": "shadow-cljs watch portfolio",
     "proxy:dev": "node tools/hyperunit-proxy/server.mjs",
