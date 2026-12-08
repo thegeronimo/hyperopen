@@ -88,7 +88,7 @@
                          :active-assets {:contexts {}
                                          :loading false}
                          :active-market nil})]
-        (with-redefs [active-ctx/subscribe-active-asset-ctx! (fn [_] nil)
+        (with-redefs [active-ctx/subscribe-active-asset-ctx! (fn ([_] nil) ([_ _] nil))
                       effect-adapters/fetch-candle-snapshot (fn [& _] nil)]
           (core/subscribe-active-asset nil store "ETH"))
         (let [cached (js->clj (js/JSON.parse (.getItem js/localStorage "active-market-display"))
