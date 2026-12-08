@@ -3,11 +3,11 @@
             [hyperopen.account.history.position-margin :as position-margin]
             [hyperopen.views.account-info.test-support.fixtures :as fixtures]))
 
-(deftest from-position-row-falls-back-to-default-clearinghouse-when-dex-state-lacks-summary-test
+(deftest from-position-row-derives-named-dex-availability-from-its-own-summary-test
   (let [row (fixtures/sample-position-row "xyz:GOLD" 20 "0.0185" "xyz")
-        state {:webdata2 {:clearinghouseState {:marginSummary {:accountValue "200"
-                                                                :totalMarginUsed "4.5"}}}
-               :perp-dex-clearinghouse {"xyz" {:assetPositions []}}}
+        state {:webdata2 {:clearinghouseState {:withdrawable "900"}}
+               :perp-dex-clearinghouse {"xyz" {:marginSummary {:accountValue "200"
+                                                               :totalMarginUsed "4.5"}}}}
         modal (position-margin/from-position-row state row)]
     (is (= 195.5 (:available-to-add modal)))))
 

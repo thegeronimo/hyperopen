@@ -2,7 +2,9 @@
   (:require [clojure.string :as str]
             [hyperopen.account.history.position-identity :as position-identity]
             [hyperopen.asset-selector.markets :as markets]
+            [hyperopen.domain.token-pricing :refer [normalized-token-name]]
             [hyperopen.domain.trading :as trading-domain]
+            [hyperopen.domain.trading.core :as trading-core]
             [hyperopen.utils.parse :as parse-utils]))
 
 (def ^:private anchor-keys
@@ -157,16 +159,18 @@
   [state]
   (= :unified (get-in state [:account :mode])))
 
-(defn- usdc-coin?
-  [coin]
-  (and (string? coin)
-       (str/starts-with? coin "USDC")))
+(defn- collateral-coin?
+  [token coin]
+  (let [coin* (normalized-token-name coin)]
+    (if (= "USDC" token)
+      (boolean (some-> coin* (str/starts-with? "USDC")))
+      (= token coin*))))
 
-(defn- unified-spot-usdc-available
-  [state]
+(defn- unified-spot-available
+  [state token]
   (when (unified-account-mode? state)
     (some (fn [balance]
-            (when (usdc-coin? (:coin balance))
+            (when (collateral-coin? token (:coin balance))
               (let [available-direct (some parse-num
                                            [(:available balance)
                                             (:availableBalance balance)
@@ -220,25 +224,43 @@
       :else
       (some summary-derived-withdrawable (summary-candidates clearinghouse-state)))))
 
-(defn- clearinghouse-state-candidates
-  [state dex]
-  (let [primary (clearinghouse-state-for-dex state dex)
-        default-state (get-in state [:webdata2 :clearinghouseState])]
-    (->> [primary default-state]
-         (filter map?)
-         distinct
-         vec)))
+(defn- candidate-market?
+  [market coin dex]
+  (let [coin* (normalize-display-text coin)
+        dex* (normalize-display-text dex)
+        market-coin* (normalize-display-text (:coin market))
+        market-dex* (normalize-display-text (:dex market))]
+    (and (= :perp (:market-type market))
+         (= coin* market-coin*)
+         (= (or dex* "") (or market-dex* "")))))
+
+(defn- resolve-market-by-coin-and-dex
+  [market-by-key coin dex]
+  (or (some #(when (candidate-market? % coin dex) %) (vals (or market-by-key {})))
+      (markets/resolve-perp-market-by-coin market-by-key coin)))
+
+(defn- position-collateral-token
+  [state position-data dex]
+  (let [market (resolve-market-by-coin-and-dex (get-in state [:asset-selector :market-by-key])
+                                               (get-in position-data [:position :coin])
+                                               dex)]
+    (or (normalized-token-name (:quote market))
+        (when-not (seq dex) "USDC"))))
 
 (defn- available-to-add
+  "Collateral free to add to an isolated position, from that position's own
+   pool only: in unified mode the spot balance of the dex's collateral token,
+   otherwise the dex's clearinghouse withdrawable. Never another dex's pool or
+   another token's balance, and 0 when the pool is unknown."
   [state position-data]
-  (let [position (or (:position position-data) {})
-        dex (or (:dex position-data)
-                (:dex position))
-        unified-available (unified-spot-usdc-available state)
-        clearinghouse-available (some clearinghouse-withdrawable
-                                   (clearinghouse-state-candidates state dex))]
-    (max 0 (or unified-available
-               clearinghouse-available
+  (let [dex (normalize-display-text (or (:dex position-data)
+                                        (get-in position-data [:position :dex])))]
+    (max 0 (or (if (unified-account-mode? state)
+                 (when-let [token (position-collateral-token state position-data dex)]
+                   (or (unified-spot-available state token)
+                       (when-not (seq dex)
+                         (clearinghouse-withdrawable (clearinghouse-state-for-dex state dex)))))
+                 (clearinghouse-withdrawable (clearinghouse-state-for-dex state dex)))
                0))))
 
 (defn default-modal-state
@@ -279,7 +301,7 @@
                     (:available-to-add modal))]
     (if (and (number? max-value)
              (js/isFinite max-value))
-      (max 0 max-value)
+      (/ (trading-core/floor-scaled (* (max 0 max-value) ntli-scale)) ntli-scale)
       0)))
 
 (defn- active-amount
@@ -379,24 +401,6 @@
        :display-message (if (= current-mode :remove)
                           "Remove"
                           "Add")})))
-
-(defn- candidate-market?
-  [market coin dex]
-  (let [coin* (normalize-display-text coin)
-        dex* (normalize-display-text dex)
-        market-coin* (normalize-display-text (:coin market))
-        market-dex* (normalize-display-text (:dex market))]
-    (and (= :perp (:market-type market))
-         (= coin* market-coin*)
-         (= (or dex* "")
-            (or market-dex* "")))))
-
-(defn- resolve-market-by-coin-and-dex
-  [market-by-key coin dex]
-  (let [markets* (vals (or market-by-key {}))
-        exact (some #(when (candidate-market? % coin dex) %) markets*)
-        fallback (markets/resolve-perp-market-by-coin market-by-key coin)]
-    (or exact fallback)))
 
 (defn- parse-int-value
   [value]
