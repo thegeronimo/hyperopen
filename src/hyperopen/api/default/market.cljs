@@ -150,7 +150,7 @@
    store
    opts))
 
-(defn request-asset-selector-markets!
+(defn- request-asset-selector-markets-now!
   [{:keys [opts
            store
            ensure-perp-dexs-data!
@@ -182,4 +182,14 @@
                                                                      spot-asset-ctxs
                                                                      perp-results
                                                                      outcome-meta))
+    :build-market-state! (partial market-gateway/build-market-state! now-ms-fn)
     :log-fn log-fn}))
+
+(defn request-asset-selector-markets!
+  [{:keys [active-api-service opts store] :as deps}]
+  (if active-api-service
+    (api-service/request-asset-selector-catalog! (active-api-service)
+                                                 store
+                                                 opts
+                                                 #(request-asset-selector-markets-now! deps))
+    (request-asset-selector-markets-now! deps)))

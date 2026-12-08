@@ -2,6 +2,17 @@
   (:require [hyperopen.account.context :as account-context]
             [hyperopen.api.promise-effects :as promise-effects]))
 
+(defn- apply-when-changed!
+  "Reset `store` to `(apply f @store args)` unless that is the state it
+   already holds. A catalog result shared by two callers of one in-flight load
+   is applied by the first; the second finds nothing new and leaves the store
+   and its watchers alone."
+  [store f & args]
+  (let [state @store
+        state* (apply f state args)]
+    (when-not (identical? state state*)
+      (reset! store state*))))
+
 (defn fetch-asset-selector-markets!
   [{:keys [store
            opts
@@ -17,8 +28,8 @@
     (-> (request-asset-selector-markets-fn store opts*)
         (.then (fn [{:keys [phase spot-meta market-state]}]
                  (when (and apply-spot-meta-success (seq spot-meta))
-                   (swap! store apply-spot-meta-success spot-meta))
-                 (swap! store apply-asset-selector-success phase market-state)
+                   (apply-when-changed! store apply-spot-meta-success spot-meta))
+                 (apply-when-changed! store apply-asset-selector-success phase market-state)
                  (when (fn? after-asset-selector-success!)
                    (after-asset-selector-success! store phase market-state))
                  (:markets market-state)))

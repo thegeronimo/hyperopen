@@ -4,7 +4,7 @@
             [hyperopen.borrow-lend.actions :as borrow-lend-actions]
             [hyperopen.funding-comparison.actions :as funding-comparison-actions]
             [hyperopen.portfolio.actions :as portfolio-actions]
-            [hyperopen.portfolio.optimizer.actions :as portfolio-optimizer-actions]
+            [hyperopen.portfolio.optimizer.actions.route :as optimizer-route-actions]
             [hyperopen.referrals.actions :as referrals-actions]
             [hyperopen.runtime.action-adapters.navigation :as navigation-adapters]
             [hyperopen.runtime.effect-order-contract :as effect-order-contract]
@@ -124,7 +124,7 @@
                 funding-comparison-actions/load-funding-comparison-route (fn [_state _path] [])
                 api-wallets-actions/load-api-wallet-route (fn [_state _path] [])
                 staking-actions/load-staking-route (fn [_state _path] [])
-                portfolio-optimizer-actions/load-portfolio-optimizer-route
+                optimizer-route-actions/load-portfolio-optimizer-route
                 (fn [_state path]
                   [[:effects/load-portfolio-optimizer-scenario "scn_route"]])]
     (is (= [[:effects/save [:router :path] "/portfolio/optimize/scn_route"]

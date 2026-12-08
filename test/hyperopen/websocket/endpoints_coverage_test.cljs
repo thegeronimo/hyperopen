@@ -200,10 +200,10 @@
                     (fn [_meta _asset-ctxs _token-by-index & {:keys [dex]}]
                       [{:key [:perp dex]
                         :coin (or dex "DEFAULT")}])
-                    hyperopen.asset-selector.markets/build-spot-markets
-                    (fn [_spot-meta _spot-asset-ctxs]
-                      [{:key [:spot "HYPE"]
-                        :coin "HYPE"}])
+                    hyperopen.asset-selector.markets/build-spot-market
+                    (fn [_context entry]
+                      {:key [:spot (:name entry)]
+                       :coin (:name entry)})
                     hyperopen.asset-selector.markets/resolve-market-by-coin
                     (fn [market-by-key _active-asset]
                       (get market-by-key [:perp "vault"]))]
@@ -212,7 +212,8 @@
                                                                  :live
                                                                  ["vault"]
                                                                  {:tokens [{:index 0
-                                                                            :name "HYPE"}]}
+                                                                            :name "HYPE"}]
+                                                                  :universe [{:name "HYPE"}]}
                                                                  {}
                                                                  [[{:meta :m0}
                                                                    {:ctx :c0}]

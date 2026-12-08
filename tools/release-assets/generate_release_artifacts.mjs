@@ -27,6 +27,11 @@ import {
   THEME_PRELOAD_INLINE_SOURCE,
   buildReleaseHeadersFile,
 } from "./security_headers.mjs";
+import {
+  MAIN_SCRIPT_BOOT_LOADER_FILE_NAME,
+  MAIN_SCRIPT_BOOT_LOADER_SOURCE,
+  buildMainScriptBootTag,
+} from "./main_script_boot_loader.mjs";
 
 export const DEFAULT_SOURCE_ROOT = path.resolve("resources/public");
 export const DEFAULT_OUTPUT_ROOT = path.resolve("out/release-public");
@@ -58,10 +63,46 @@ export function fingerprintFileName(fileName, fingerprint) {
   return `${baseName}.${fingerprint}${extension}`;
 }
 
+export function resolveBootModuleChain(manifest) {
+  const modulesById = new Map(
+    (Array.isArray(manifest) ? manifest : [])
+      .filter((moduleInfo) => typeof moduleInfo?.["module-id"] === "string")
+      .map((moduleInfo) => [moduleInfo["module-id"], moduleInfo])
+  );
+  if (!modulesById.has("main")) {
+    throw new Error("Expected manifest.json to contain a main module output.");
+  }
+
+  const chain = [];
+  const visiting = new Set();
+  const visit = (moduleId) => {
+    if (chain.some((moduleInfo) => moduleInfo["module-id"] === moduleId)) {
+      return;
+    }
+    if (visiting.has(moduleId)) {
+      throw new Error(`manifest.json has a module dependency cycle through "${moduleId}".`);
+    }
+    const moduleInfo = modulesById.get(moduleId);
+    if (!moduleInfo || typeof moduleInfo["output-name"] !== "string") {
+      throw new Error(`manifest.json has no output for module "${moduleId}" that main depends on.`);
+    }
+    visiting.add(moduleId);
+    for (const dependencyId of moduleInfo["depends-on"] || []) {
+      visit(String(dependencyId).replace(/^:/, ""));
+    }
+    visiting.delete(moduleId);
+    chain.push(moduleInfo);
+  };
+  visit("main");
+  return chain;
+}
+
 export function rewriteAppIndexHtml(indexHtml, {
   cssHref,
   releaseMetadataScriptHref,
+  bootLoaderScriptHref,
   mainScriptHref,
+  bootDependencyScriptHrefs = [],
   title,
   description,
   releaseSeoHeadMarkup,
@@ -76,6 +117,10 @@ export function rewriteAppIndexHtml(indexHtml, {
   const titlePattern = /<title>[\s\S]*?<\/title>/i;
   const bootstrapScriptPattern =
     /<script>\s*\(function \(\) \{(?:(?!<\/script>)[\s\S])*?const manifestUrl = ["']\/js\/manifest\.json["'];(?:(?!<\/script>)[\s\S])*?const defaultMainScriptUrl = ["']\/js\/main\.js["'];(?:(?!<\/script>)[\s\S])*?fetch\(manifestUrl, \{ cache: "no-cache" \}\)(?:(?!<\/script>)[\s\S])*?<\/script>/;
+
+  if (!bootLoaderScriptHref || !mainScriptHref) {
+    throw new Error("Expected both a boot loader script href and a main script href.");
+  }
 
   if (!stylesheetPattern.test(indexHtml)) {
     throw new Error("Expected app index.html to contain the default stylesheet link.");
@@ -139,7 +184,11 @@ export function rewriteAppIndexHtml(indexHtml, {
       bootstrapScriptPattern,
       [
         `<script defer src="${releaseMetadataScriptHref}"></script>`,
-        `<script defer src="${mainScriptHref}"></script>`,
+        buildMainScriptBootTag({
+          bootLoaderHref: bootLoaderScriptHref,
+          mainScriptHref,
+          dependencyScriptHrefs: bootDependencyScriptHrefs,
+        }),
       ].join("\n")
     );
 }
@@ -307,7 +356,7 @@ export function rewriteMainModuleLoaderRuntime(mainModuleSource) {
 
   if (!runtime) {
     throw new Error(
-      "Expected the main module to contain the shadow-cljs eval-based loader runtime."
+      "Expected the root boot module to contain the shadow-cljs eval-based loader runtime."
     );
   }
 
@@ -431,11 +480,8 @@ export async function generateReleaseArtifacts({
   const moduleLoaderPath = path.join(sourceRoot, JS_DIR, "module-loader.json");
   const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
   const moduleLoader = JSON.parse(await fs.readFile(moduleLoaderPath, "utf8"));
-  const mainModule = manifest.find((moduleInfo) => moduleInfo?.["module-id"] === "main");
-
-  if (!mainModule || typeof mainModule["output-name"] !== "string") {
-    throw new Error("Expected manifest.json to contain a main module output.");
-  }
+  const bootModuleChain = resolveBootModuleChain(manifest);
+  const bootScriptHrefs = bootModuleChain.map((moduleInfo) => `/js/${moduleInfo["output-name"]}`);
 
   await prepareOutputRoot(outputRoot);
 
@@ -462,17 +508,35 @@ export async function generateReleaseArtifacts({
   await fs.mkdir(path.dirname(releaseMetadataScriptOutputPath), { recursive: true });
   await fs.writeFile(releaseMetadataScriptOutputPath, releaseMetadataScriptSource);
 
+  const mainScriptHref = bootScriptHrefs[bootScriptHrefs.length - 1];
+  const bootDependencyScriptHrefs = bootScriptHrefs.slice(0, -1);
+  const bootLoaderScriptFileName = fingerprintFileName(
+    MAIN_SCRIPT_BOOT_LOADER_FILE_NAME,
+    hashContent(MAIN_SCRIPT_BOOT_LOADER_SOURCE)
+  );
+  const bootLoaderScriptHref = `/${path.posix.join(JS_DIR, bootLoaderScriptFileName)}`;
+
+  await fs.writeFile(
+    path.join(outputRoot, JS_DIR, bootLoaderScriptFileName),
+    MAIN_SCRIPT_BOOT_LOADER_SOURCE
+  );
+
   const generatedRouteHtmlFiles = [];
   for (const route of siteMetadata.routes) {
     const rewrittenRouteHtml = rewriteAppIndexHtml(sourceIndexHtml, {
       cssHref: `/css/${cssFileName}`,
       releaseMetadataScriptHref,
-      mainScriptHref: `/js/${mainModule["output-name"]}`,
+      bootLoaderScriptHref,
+      mainScriptHref,
+      bootDependencyScriptHrefs,
       title: route.title,
       description: route.description,
       releaseSeoHeadMarkup: [
         buildReleaseSeoHeadMarkup(siteMetadata, route),
-        buildRoutePerformanceHintsMarkup(route, moduleLoader),
+        buildRoutePerformanceHintsMarkup(route, moduleLoader, {
+          mainScriptHref,
+          bootDependencyScriptHrefs,
+        }),
       ].join("\n"),
       releaseAppShellMarkup: buildRouteLoadingShellMarkup(route),
     });
@@ -523,7 +587,7 @@ export async function generateReleaseArtifacts({
     const destinationPath = path.join(outputRoot, relativePath);
     await fs.mkdir(path.dirname(destinationPath), { recursive: true });
 
-    if (fileName === mainModule["output-name"]) {
+    if (fileName === bootModuleChain[0]["output-name"]) {
       const rewrittenMainModule = rewriteMainModuleLoaderRuntime(
         await fs.readFile(sourcePath, "utf8")
       );
@@ -536,6 +600,7 @@ export async function generateReleaseArtifacts({
 
   const immutableAssetPaths = [
     `/css/${cssFileName}`,
+    bootLoaderScriptHref,
     ...releaseJavaScriptFiles
       .filter((fileName) => isFingerprintedReleaseJavaScriptFile(fileName))
       .map((fileName) => `/${path.posix.join(JS_DIR, fileName)}`),
@@ -553,7 +618,8 @@ export async function generateReleaseArtifacts({
     cssFileName,
     cssHref: `/css/${cssFileName}`,
     immutableAssetPaths,
-    mainScriptHref: `/js/${mainModule["output-name"]}`,
+    mainScriptHref,
+    bootLoaderScriptHref,
     outputIndexPath,
     generatedRouteHtmlFiles: generatedRouteHtmlFiles.sort(),
     copiedRootAssetPaths: copiedRootAssetPaths.sort(),

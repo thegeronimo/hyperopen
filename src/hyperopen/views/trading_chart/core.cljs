@@ -122,7 +122,8 @@
                      :volume-indicator-deps volume-indicator-deps
                      :context-menu-deps context-menu-deps
                      :schedule-decoration-frame! *schedule-chart-decoration-frame!*
-                     :cancel-decoration-frame! *cancel-chart-decoration-frame!*})]
+                     :cancel-decoration-frame! *cancel-chart-decoration-frame!*
+                     :defer-mount? (true? (:candles-pending? chart-runtime-options))})]
      [:div {:class (cond-> ["w-full" "min-w-0" "relative" "flex-1" "min-h-[360px]" "lg:min-h-[12rem]"
                             "overflow-hidden" "bg-base-100" "trading-chart-host"]
                      history-backfill-loading?

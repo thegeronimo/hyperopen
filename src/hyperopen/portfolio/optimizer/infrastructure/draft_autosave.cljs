@@ -55,8 +55,20 @@
     (-> (merge default draft)
         (assoc :metadata (merge (:metadata default) (:metadata draft))))))
 
+(defn- watch-store!
+  "Install `on-change` as the store watch under `watch-key`. Given the
+  `baseline-state` the bootstrap recorded before the lazily loaded optimizer
+  module carrying this watcher arrived, replay the change from that baseline
+  to the current store value once, so a late install misses no transition."
+  [store watch-key baseline-state on-change]
+  (remove-watch store watch-key)
+  (add-watch store watch-key on-change)
+  (when (some? baseline-state)
+    (on-change watch-key store baseline-state @store)))
+
 (defn install-draft-autosave-watcher!
-  [{:keys [store save-draft! now-ms-fn set-timeout-fn clear-timeout-fn debounce-ms]
+  [{:keys [store save-draft! now-ms-fn set-timeout-fn clear-timeout-fn debounce-ms
+           baseline-state]
     :or {save-draft! persistence/save-draft!
          now-ms-fn platform/now-ms
          set-timeout-fn platform/set-timeout!
@@ -96,16 +108,15 @@
                                          (reset! pending nil)
                                          (flush! address)))
                                      debounce-ms)}))]
-    (remove-watch store autosave-watch-key)
-    (add-watch store autosave-watch-key
-               (fn [_ _ old-state new-state]
-                 (let [old-draft (get-in old-state contracts/draft-path)
-                       new-draft (get-in new-state contracts/draft-path)]
-                   (when (and (not= old-draft new-draft)
-                              (not (optimizer-defaults/untouched-draft? new-draft))
-                              (not= new-draft @last-persisted-draft))
-                     (when-let [address (account-context/effective-account-address new-state)]
-                       (schedule! address))))))
+    (watch-store! store autosave-watch-key baseline-state
+                  (fn [_ _ old-state new-state]
+                    (let [old-draft (get-in old-state contracts/draft-path)
+                          new-draft (get-in new-state contracts/draft-path)]
+                      (when (and (not= old-draft new-draft)
+                                 (not (optimizer-defaults/untouched-draft? new-draft))
+                                 (not= new-draft @last-persisted-draft))
+                        (when-let [address (account-context/effective-account-address new-state)]
+                          (schedule! address))))))
     store))
 
 (def history-cache-debounce-ms
@@ -122,7 +133,7 @@
   every store swap; the record itself is built at flush time from current
   state."
   [{:keys [store save-history-cache! now-ms-fn set-timeout-fn clear-timeout-fn
-           history-cache-debounce-ms*]
+           history-cache-debounce-ms* baseline-state]
     :or {save-history-cache! persistence/save-history-cache!
          now-ms-fn platform/now-ms
          set-timeout-fn platform/set-timeout!
@@ -153,32 +164,30 @@
                                (reset! pending nil)
                                (flush!))
                              history-cache-debounce-ms*)))]
-    (remove-watch store history-cache-watch-key)
-    (add-watch store history-cache-watch-key
-               (fn [_ _ old-state new-state]
-                 (let [path (conj contracts/history-data-path :loaded-at-ms)
-                       old-loaded (get-in old-state path)
-                       new-loaded (get-in new-state path)]
-                   (when (and new-loaded (not= old-loaded new-loaded))
-                     (schedule!)))))
+    (watch-store! store history-cache-watch-key baseline-state
+                  (fn [_ _ old-state new-state]
+                    (let [path (conj contracts/history-data-path :loaded-at-ms)
+                          old-loaded (get-in old-state path)
+                          new-loaded (get-in new-state path)]
+                      (when (and new-loaded (not= old-loaded new-loaded))
+                        (schedule!)))))
     store))
 
 (defn install-holdings-preseed-watcher!
-  [{:keys [store dispatch!]
+  [{:keys [store dispatch! route-baseline-state]
     :or {dispatch! nxr/dispatch}}]
-  (remove-watch store preseed-watch-key)
-  (add-watch store preseed-watch-key
-             (fn [_ _ old-state new-state]
-               (when (and (current-portfolio/holdings-source-arrived? old-state new-state)
-                          (optimizer-defaults/untouched-draft?
-                           (get-in new-state contracts/draft-path))
-                          (= :optimize-new
-                             (:kind (portfolio-routes/parse-portfolio-route
-                                     (get-in new-state [:router :path])))))
-                 (dispatch! store
-                            nil
-                            [[:actions/restore-or-preseed-portfolio-optimizer-draft
-                              (get-in new-state [:router :path])]]))))
+  (watch-store! store preseed-watch-key route-baseline-state
+                (fn [_ _ old-state new-state]
+                  (when (and (current-portfolio/holdings-source-arrived? old-state new-state)
+                             (optimizer-defaults/untouched-draft?
+                              (get-in new-state contracts/draft-path))
+                             (= :optimize-new
+                                (:kind (portfolio-routes/parse-portfolio-route
+                                        (get-in new-state [:router :path])))))
+                    (dispatch! store
+                               nil
+                               [[:actions/restore-or-preseed-portfolio-optimizer-draft
+                                 (get-in new-state [:router :path])]]))))
   store)
 
 (defn install-identity-restore-watcher!
@@ -190,24 +199,23 @@
   transitions — so without this watcher a reload loses a draft the UI claimed was
   saved, and a late-connecting account never auto-seeds. The untouched-draft gate
   keeps repeat dispatches idempotent, exactly like the holdings watcher."
-  [{:keys [store dispatch!]
+  [{:keys [store dispatch! route-baseline-state]
     :or {dispatch! nxr/dispatch}}]
-  (remove-watch store identity-restore-watch-key)
-  (add-watch store identity-restore-watch-key
-             (fn [_ _ old-state new-state]
-               (let [old-address (account-context/effective-account-address old-state)
-                     new-address (account-context/effective-account-address new-state)]
-                 (when (and (some? new-address)
-                            (not= old-address new-address)
-                            (optimizer-defaults/untouched-draft?
-                             (get-in new-state contracts/draft-path))
-                            (= :optimize-new
-                               (:kind (portfolio-routes/parse-portfolio-route
-                                       (get-in new-state [:router :path])))))
-                   (dispatch! store
-                              nil
-                              [[:actions/restore-or-preseed-portfolio-optimizer-draft
-                                (get-in new-state [:router :path])]])))))
+  (watch-store! store identity-restore-watch-key route-baseline-state
+                (fn [_ _ old-state new-state]
+                  (let [old-address (account-context/effective-account-address old-state)
+                        new-address (account-context/effective-account-address new-state)]
+                    (when (and (some? new-address)
+                               (not= old-address new-address)
+                               (optimizer-defaults/untouched-draft?
+                                (get-in new-state contracts/draft-path))
+                               (= :optimize-new
+                                  (:kind (portfolio-routes/parse-portfolio-route
+                                          (get-in new-state [:router :path])))))
+                      (dispatch! store
+                                 nil
+                                 [[:actions/restore-or-preseed-portfolio-optimizer-draft
+                                   (get-in new-state [:router :path])]])))))
   store)
 
 (defn- assumption-library-gap?
@@ -242,17 +250,16 @@
   repeat dispatches are idempotent; each fill closes the gap, so the watcher
   quiesces. Clear never resurrects: the library remove hits the state mirror
   before the draft write (see the actions-side ordering note)."
-  [{:keys [store dispatch!]
+  [{:keys [store dispatch! baseline-state]
     :or {dispatch! nxr/dispatch}}]
-  (remove-watch store assumption-hydrate-watch-key)
-  (add-watch store assumption-hydrate-watch-key
-             (fn [_ _ old-state new-state]
-               (when (and (not= (assumption-hydrate-inputs old-state)
-                                (assumption-hydrate-inputs new-state))
-                          (assumption-library-gap? new-state))
-                 (dispatch! store
-                            nil
-                            [[:actions/hydrate-portfolio-optimizer-history-assumption-library]]))))
+  (watch-store! store assumption-hydrate-watch-key baseline-state
+                (fn [_ _ old-state new-state]
+                  (when (and (not= (assumption-hydrate-inputs old-state)
+                                   (assumption-hydrate-inputs new-state))
+                             (assumption-library-gap? new-state))
+                    (dispatch! store
+                               nil
+                               [[:actions/hydrate-portfolio-optimizer-history-assumption-library]]))))
   store)
 
 (defn- view-library-gap?
@@ -287,17 +294,16 @@
   state mirror BEFORE the draft write (see the view-row actions' ordering
   note), so by the time this watcher sees the view disappear the library
   entry is already gone."
-  [{:keys [store dispatch!]
+  [{:keys [store dispatch! baseline-state]
     :or {dispatch! nxr/dispatch}}]
-  (remove-watch store view-library-hydrate-watch-key)
-  (add-watch store view-library-hydrate-watch-key
-             (fn [_ _ old-state new-state]
-               (when (and (not= (view-library-hydrate-inputs old-state)
-                                (view-library-hydrate-inputs new-state))
-                          (view-library-gap? new-state))
-                 (dispatch! store
-                            nil
-                            [[:actions/hydrate-portfolio-optimizer-view-library]]))))
+  (watch-store! store view-library-hydrate-watch-key baseline-state
+                (fn [_ _ old-state new-state]
+                  (when (and (not= (view-library-hydrate-inputs old-state)
+                                   (view-library-hydrate-inputs new-state))
+                             (view-library-gap? new-state))
+                    (dispatch! store
+                               nil
+                               [[:actions/hydrate-portfolio-optimizer-view-library]]))))
   store)
 
 (defn install-optimizer-draft-watchers!

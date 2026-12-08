@@ -3,49 +3,11 @@
             [hyperopen.funding.domain.assets :as assets-domain]
             [hyperopen.funding.domain.policy :as policy-domain]
             [hyperopen.funding.domain.lifecycle :as lifecycle-domain]
+            [hyperopen.funding.domain.modal-defaults :as modal-defaults]
             [hyperopen.funding.domain.transfer-route :as transfer-route]))
 
-(defn default-funding-modal-state
-  []
-  {:open? false
-   :mode nil
-   :legacy-kind nil
-   :anchor nil
-   :opener-data-role nil
-   :focus-return-data-role nil
-   :focus-return-token 0
-   :send-token nil
-   :send-symbol nil
-   :send-prefix-label nil
-   :send-max-amount nil
-   :send-max-display nil
-   :send-max-input ""
-   :deposit-step :asset-select
-   :deposit-search-input ""
-   :withdraw-step :asset-select
-   :withdraw-search-input ""
-   :deposit-selected-asset-key nil
-   :deposit-generated-address nil
-   :deposit-generated-signatures nil
-   :deposit-generated-asset-key nil
-   :amount-input ""
-   :to-perp? true
-   :transfer-dex ""
-   :transfer-destination-address ""
-   :transfer-from-subaccount ""
-   :transfer-from nil
-   :transfer-to nil
-   :transfer-asset nil
-   :transfer-evm nil
-   :transfer-gas-topup nil
-   :destination-input ""
-   :withdraw-selected-asset-key assets-domain/withdraw-default-asset-key
-   :withdraw-generated-address nil
-   :hyperunit-lifecycle (lifecycle-domain/default-hyperunit-lifecycle-state)
-   :hyperunit-fee-estimate (lifecycle-domain/default-hyperunit-fee-estimate-state)
-   :hyperunit-withdrawal-queue (lifecycle-domain/default-hyperunit-withdrawal-queue-state)
-   :submitting? false
-   :error nil})
+(def default-funding-modal-state
+  modal-defaults/default-funding-modal-state)
 
 (defn normalize-data-role
   [value]

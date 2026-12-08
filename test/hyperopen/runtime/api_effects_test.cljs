@@ -57,6 +57,54 @@
                   (is false (str "Unexpected error: " err))
                   (done)))))))
 
+(deftest fetch-asset-selector-markets-applies-a-shared-result-once-and-runs-every-callers-hook-test
+  (async done
+    (let [store (atom {})
+          shared (js/Promise.resolve
+                  {:phase :full
+                   :spot-meta {:tokens [{:index 0 :name "USDC"}]}
+                   :market-state {:markets [{:key "perp:BTC"}] :loaded-at-ms 1}})
+          applies (atom 0)
+          after-success (atom [])
+          notifications (atom 0)
+          deps {:store store
+                :request-asset-selector-markets-fn (fn [_store _opts] shared)
+                :begin-asset-selector-load (fn [state phase]
+                                             (-> state
+                                                 (assoc-in [:asset-selector :loading?] true)
+                                                 (assoc-in [:asset-selector :phase] phase)))
+                :apply-spot-meta-success (fn [state spot-meta]
+                                           (assoc-in state [:spot :meta] spot-meta))
+                :apply-asset-selector-success (fn [state _phase market-state]
+                                                (swap! applies inc)
+                                                (-> state
+                                                    (assoc-in [:asset-selector :markets] (:markets market-state))
+                                                    (assoc-in [:asset-selector :loading?] false)))
+                :apply-asset-selector-error (fn [state _] state)
+                :after-asset-selector-success! (fn [_store phase _market-state]
+                                                 (swap! after-success conj [:startup phase]))}
+          first-load (api-effects/fetch-asset-selector-markets! deps)
+          second-load (api-effects/fetch-asset-selector-markets!
+                       (assoc deps :after-asset-selector-success!
+                              (fn [_store phase _market-state]
+                                (swap! after-success conj [:effect phase]))))]
+      (add-watch store ::count (fn [_ _ _ _] (swap! notifications inc)))
+      (-> (js/Promise.all #js [first-load second-load])
+          (.then (fn [results]
+                   (is (= [[{:key "perp:BTC"}] [{:key "perp:BTC"}]] (vec results)))
+                   (is (= 2 @applies))
+                   (is (= [[:startup :full] [:effect :full]] @after-success))
+                   (is (= 2 @notifications) "spot meta and catalog of the first apply only")
+                   (is (= {:spot {:meta {:tokens [{:index 0 :name "USDC"}]}}
+                           :asset-selector {:loading? false
+                                            :phase :full
+                                            :markets [{:key "perp:BTC"}]}}
+                          @store))
+                   (done)))
+          (.catch (fn [err]
+                    (is false (str "Unexpected error: " err))
+                    (done)))))))
+
 (deftest load-user-data-issues-fetches-only-when-address-present-test
   (let [open-orders-calls (atom [])
         fills-calls (atom [])

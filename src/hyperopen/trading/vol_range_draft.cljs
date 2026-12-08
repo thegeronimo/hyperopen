@@ -83,6 +83,22 @@
     :volatility-range
     :price-range))
 
+(defn- keyword-of [x]
+  (cond (keyword? x) x
+        (string? x) (keyword x)
+        :else nil))
+
+(defn ticket-visible?
+  "The Vol Range ticket shows for a Scale order type (Pro entry) in Volatility
+  range mode."
+  [state]
+  (let [order-type (keyword-of (get-in state [:order-form :type]))
+        entry-mode (keyword-of (or (get-in state [:order-form :entry-mode])
+                                   (get-in state [:order-form-ui :entry-mode])))]
+    (and (= :scale order-type)
+         (not (contains? #{:market :limit} entry-mode))
+         (= :volatility-range (scale-mode (:order-form state))))))
+
 (defn- numeric-string
   "Strings stay as typed; finite numbers become their canonical decimal
   string; anything else falls back to `default`."

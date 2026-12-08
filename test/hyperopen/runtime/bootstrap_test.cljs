@@ -71,6 +71,30 @@
     (is (= [[store :event [[:actions/navigate "/trade"]]]] @dispatch-calls))
     (is (= [{:count 2} {:count 3}] @render-calls))))
 
+(deftest install-render-loop-ignores-identical-states-and-renders-equal-rebuilds-test
+  (let [shared {:markets (vec (range 3))}
+        store (atom shared)
+        render-calls (atom [])
+        scheduled-frame-callbacks (atom [])]
+    (runtime-bootstrap/install-render-loop!
+     {:store store
+      :render-watch-key ::render-identity
+      :set-dispatch! (fn [_] nil)
+      :dispatch! (fn [_ _ _] nil)
+      :render! (fn [state]
+                 (swap! render-calls conj state))
+      :document? true
+      :request-animation-frame! (fn [cb]
+                                  (swap! scheduled-frame-callbacks conj cb)
+                                  :frame-id)})
+    (reset! store shared)
+    (swap! store identity)
+    (is (empty? @scheduled-frame-callbacks))
+    (reset! store {:markets (vec (range 3))})
+    (is (= 1 (count @scheduled-frame-callbacks)))
+    ((first @scheduled-frame-callbacks) 0)
+    (is (= [{:markets [0 1 2]}] @render-calls))))
+
 (deftest install-render-loop-skips-watch-registration-when-document-missing-test
   (let [store (atom {:count 0})
         render-calls (atom [])

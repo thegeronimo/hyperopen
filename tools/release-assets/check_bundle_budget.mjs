@@ -4,6 +4,8 @@ import process from "node:process";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 
+import { resolveBootModuleChain } from "./generate_release_artifacts.mjs";
+
 const TOOL_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(TOOL_DIR, "..", "..");
 const JS_OUTPUT_DIR = path.join(REPO_ROOT, "resources", "public", "js");
@@ -40,6 +42,10 @@ export function measureGzipBytes(buffer) {
   return zlib.gzipSync(buffer, { level: 9 }).length;
 }
 
+export function measureBootChainGzipBytes(buffers) {
+  return buffers.reduce((total, buffer) => total + measureGzipBytes(buffer), 0);
+}
+
 export function checkBudget({ moduleId, actualGzipBytes, budgetGzipBytes }) {
   if (!Number.isFinite(budgetGzipBytes) || budgetGzipBytes <= 0) {
     return {
@@ -68,7 +74,7 @@ export function renderBudgetFile({ gzipBytes, recordedAt, outputName }) {
   return `${JSON.stringify(
     {
       comment:
-        "Soft gzip target for the release main module — advisory only; exceeding it warns (and annotates CI) but never fails the build. Tracked by docs/exec-plans/active/2026-06-11-pagespeed-desktop-performance-90.md; lower it as the bundle diets.",
+        "Soft gzip target for the release boot chain (main plus the modules it depends on, each gzipped separately) — advisory only; exceeding it warns (and annotates CI) but never fails the build. Tracked by docs/exec-plans/active/2026-06-11-pagespeed-desktop-performance-90.md; lower it as the bundle diets.",
       main: {
         gzipBytes,
         recordedAt,
@@ -120,13 +126,18 @@ function main() {
     process.exit(1);
   }
 
-  const artifactPath = path.join(JS_OUTPUT_DIR, outputName);
-  if (!fs.existsSync(artifactPath)) {
-    console.error(`bundle budget: manifest names ${outputName} but ${artifactPath} does not exist`);
-    process.exit(1);
+  const bootOutputNames = resolveBootModuleChain(manifest).map((entry) => entry["output-name"]);
+  for (const bootOutputName of bootOutputNames) {
+    const artifactPath = path.join(JS_OUTPUT_DIR, bootOutputName);
+    if (!fs.existsSync(artifactPath)) {
+      console.error(`bundle budget: manifest names ${bootOutputName} but ${artifactPath} does not exist`);
+      process.exit(1);
+    }
   }
 
-  const actualGzipBytes = measureGzipBytes(fs.readFileSync(artifactPath));
+  const actualGzipBytes = measureBootChainGzipBytes(
+    bootOutputNames.map((bootOutputName) => fs.readFileSync(path.join(JS_OUTPUT_DIR, bootOutputName)))
+  );
 
   if (update) {
     fs.writeFileSync(
@@ -137,13 +148,13 @@ function main() {
         outputName,
       })
     );
-    console.log(`bundle budget: recorded main gzipBytes=${actualGzipBytes} from ${outputName}`);
+    console.log(`bundle budget: recorded boot chain gzipBytes=${actualGzipBytes} from ${bootOutputNames.join(", ")}`);
     return;
   }
 
   const budget = loadBudget();
   const result = checkBudget({
-    moduleId: "main",
+    moduleId: "boot chain",
     actualGzipBytes,
     budgetGzipBytes: budget?.main?.gzipBytes,
   });

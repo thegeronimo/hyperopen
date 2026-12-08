@@ -21,21 +21,10 @@
 (def vwap-gap-explanation
   "Assumes matched quantities. It compares the two quoted VWAPs and is not expected profit.")
 
-(defn- keyword-of [x]
-  (cond (keyword? x) x
-        (string? x) (keyword x)
-        :else nil))
-
-(defn visible?
+(def visible?
   "The Vol Range ticket shows for a Scale order type (Pro entry) in Volatility
   range mode."
-  [state]
-  (let [order-type (keyword-of (get-in state [:order-form :type]))
-        entry-mode (keyword-of (or (get-in state [:order-form :entry-mode])
-                                   (get-in state [:order-form-ui :entry-mode])))]
-    (and (= :scale order-type)
-         (not (contains? #{:market :limit} entry-mode))
-         (= :volatility-range (vol-range-draft/scale-mode (:order-form state))))))
+  vol-range-draft/ticket-visible?)
 
 (defn ui-flags [state]
   {:show-bands? (if (contains? (or (get-in state [:vol-range :ui]) {}) :show-bands?)

@@ -163,7 +163,9 @@ The release-ready static artifact is generated at `out/release-public`. Smoke-te
 npm run test:playwright:seo
 ```
 
-This command builds `out/release-public`, serves it through the repo's Pages-style static server, and runs the release-only SEO smoke suite. That keeps `/robots.txt`, `/sitemap.xml`, route directories like `/trade`, and the generated Cloudflare Pages `_headers` policy on the same path the release artifact is meant to use.
+This command builds `out/release-public`, serves it through the repo's Pages-style static server, and runs the release-only SEO smoke suite. That keeps `/robots.txt`, `/sitemap.xml`, route directories like `/trade`, and the generated Cloudflare Pages `_headers` policy on the same path the release artifact is meant to use. The suite also boots `/trade` in a browser to confirm that the static route shell paints before `main.js` runs, and that the app still loads when the tab starts hidden.
+
+Release HTML never carries a parser-inserted `main.js` tag. Release builds split the startup code into a chain of modules: `boot_lib`, `boot_infra`, `boot_streams`, `boot_runtime`, `boot_views`, then `main`. The chain is defined under the `:app` build's `:release` key in `shadow-cljs.edn`; dev builds keep a single `main`. The head preloads every chain module (`data-hyperopen-perf="main-preload"`). The body ends with two deferred scripts: `/js/release-route-metadata.js`, then a content-hashed `/js/boot.<HASH>.js` whose `data-hyperopen-main-src` attribute lists the chain in dependency order, `main` last. The boot loader waits until the browser reports the first contentful paint, using a `largest-contentful-paint` or `paint` PerformanceObserver entry, or one animation frame where neither is supported. Only then does it append the chain's scripts, in order. It appends at once if the document is hidden, and after 500ms if no paint is reported. The source and the tag contract live in `tools/release-assets/main_script_boot_loader.mjs`.
 
 For the bridge-based interactive browser smoke suite, use:
 

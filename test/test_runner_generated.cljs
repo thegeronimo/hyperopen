@@ -112,6 +112,8 @@
             [hyperopen.asset-selector.market-coin-validity-test]
             [hyperopen.asset-selector.market-info-test]
             [hyperopen.asset-selector.market-live-projection-test]
+            [hyperopen.asset-selector.market-state-test]
+            [hyperopen.asset-selector.markets-cache-order-test]
             [hyperopen.asset-selector.markets-cache-test]
             [hyperopen.asset-selector.markets-test]
             [hyperopen.asset-selector.outcome-actions-test]
@@ -170,6 +172,7 @@
             [hyperopen.domain.trading.precision-test]
             [hyperopen.funding-comparison.actions-test]
             [hyperopen.funding-comparison.effects-test]
+            [hyperopen.funding-modules-test]
             [hyperopen.funding.actions-test]
             [hyperopen.funding.application.deposit-submit-test]
             [hyperopen.funding.application.hyperevm-review-fixes-test]
@@ -461,6 +464,7 @@
             [hyperopen.portfolio.optimizer.frontier-actions-test]
             [hyperopen.portfolio.optimizer.history-assumptions-io-actions-test]
             [hyperopen.portfolio.optimizer.ids-test]
+            [hyperopen.portfolio.optimizer.infrastructure.deferred-watchers-test]
             [hyperopen.portfolio.optimizer.infrastructure.draft-autosave-test]
             [hyperopen.portfolio.optimizer.infrastructure.history-api-v2-client-test]
             [hyperopen.portfolio.optimizer.infrastructure.history-client-fallback-test]
@@ -650,6 +654,7 @@
             [hyperopen.utils.hl-signing-test]
             [hyperopen.utils.interval-test]
             [hyperopen.utils.parse-test]
+            [hyperopen.utils.work-plan-test]
             [hyperopen.vaults.actions-test]
             [hyperopen.vaults.adapters.webdata-test]
             [hyperopen.vaults.application.detail-commands-test]
@@ -909,6 +914,7 @@
             [hyperopen.views.staking-view-test]
             [hyperopen.views.subaccounts-view-test]
             [hyperopen.views.trade-view.account-equity-slice-test]
+            [hyperopen.views.trade-view.chart-shell-reconcile-test]
             [hyperopen.views.trade-view.hyperevm-funds-cost-test]
             [hyperopen.views.trade-view.hyperevm-line-repaint-test]
             [hyperopen.views.trade-view.hyperevm-slice-repaint-test]
@@ -951,6 +957,7 @@
             [hyperopen.views.trading-chart.chart-type-dropdown-test]
             [hyperopen.views.trading-chart.core-test]
             [hyperopen.views.trading-chart.derived-cache-test]
+            [hyperopen.views.trading-chart.runtime-deferred-mount-test]
             [hyperopen.views.trading-chart.runtime-edge-test]
             [hyperopen.views.trading-chart.runtime-history-backfill-test]
             [hyperopen.views.trading-chart.runtime-state-test]
@@ -1017,6 +1024,7 @@
             [hyperopen.views.vaults.startup-preview-test]
             [hyperopen.views.vaults.vm-test]
             [hyperopen.views.workbench-render-seams-test]
+            [hyperopen.vol-range-modules-test]
             [hyperopen.vol-range.a0-boundary-test]
             [hyperopen.vol-range.actions-test]
             [hyperopen.vol-range.application.campaign-test]
@@ -1088,6 +1096,7 @@
             [hyperopen.vol-range.replace-actions-test]
             [hyperopen.vol-range.report-actions-test]
             [hyperopen.vol-range.report-boundary-test]
+            [hyperopen.vol-range.runtime-module-test]
             [hyperopen.wallet.actions-test]
             [hyperopen.wallet.address-watcher-lifecycle-test]
             [hyperopen.wallet.address-watcher-test]
@@ -1287,6 +1296,8 @@
              'hyperopen.asset-selector.market-coin-validity-test
              'hyperopen.asset-selector.market-info-test
              'hyperopen.asset-selector.market-live-projection-test
+             'hyperopen.asset-selector.market-state-test
+             'hyperopen.asset-selector.markets-cache-order-test
              'hyperopen.asset-selector.markets-cache-test
              'hyperopen.asset-selector.markets-test
              'hyperopen.asset-selector.outcome-actions-test
@@ -1345,6 +1356,7 @@
              'hyperopen.domain.trading.precision-test
              'hyperopen.funding-comparison.actions-test
              'hyperopen.funding-comparison.effects-test
+             'hyperopen.funding-modules-test
              'hyperopen.funding.actions-test
              'hyperopen.funding.application.deposit-submit-test
              'hyperopen.funding.application.hyperevm-review-fixes-test
@@ -1636,6 +1648,7 @@
              'hyperopen.portfolio.optimizer.frontier-actions-test
              'hyperopen.portfolio.optimizer.history-assumptions-io-actions-test
              'hyperopen.portfolio.optimizer.ids-test
+             'hyperopen.portfolio.optimizer.infrastructure.deferred-watchers-test
              'hyperopen.portfolio.optimizer.infrastructure.draft-autosave-test
              'hyperopen.portfolio.optimizer.infrastructure.history-api-v2-client-test
              'hyperopen.portfolio.optimizer.infrastructure.history-client-fallback-test
@@ -1825,6 +1838,7 @@
              'hyperopen.utils.hl-signing-test
              'hyperopen.utils.interval-test
              'hyperopen.utils.parse-test
+             'hyperopen.utils.work-plan-test
              'hyperopen.vaults.actions-test
              'hyperopen.vaults.adapters.webdata-test
              'hyperopen.vaults.application.detail-commands-test
@@ -2084,6 +2098,7 @@
              'hyperopen.views.staking-view-test
              'hyperopen.views.subaccounts-view-test
              'hyperopen.views.trade-view.account-equity-slice-test
+             'hyperopen.views.trade-view.chart-shell-reconcile-test
              'hyperopen.views.trade-view.hyperevm-funds-cost-test
              'hyperopen.views.trade-view.hyperevm-line-repaint-test
              'hyperopen.views.trade-view.hyperevm-slice-repaint-test
@@ -2126,6 +2141,7 @@
              'hyperopen.views.trading-chart.chart-type-dropdown-test
              'hyperopen.views.trading-chart.core-test
              'hyperopen.views.trading-chart.derived-cache-test
+             'hyperopen.views.trading-chart.runtime-deferred-mount-test
              'hyperopen.views.trading-chart.runtime-edge-test
              'hyperopen.views.trading-chart.runtime-history-backfill-test
              'hyperopen.views.trading-chart.runtime-state-test
@@ -2192,6 +2208,7 @@
              'hyperopen.views.vaults.startup-preview-test
              'hyperopen.views.vaults.vm-test
              'hyperopen.views.workbench-render-seams-test
+             'hyperopen.vol-range-modules-test
              'hyperopen.vol-range.a0-boundary-test
              'hyperopen.vol-range.actions-test
              'hyperopen.vol-range.application.campaign-test
@@ -2263,6 +2280,7 @@
              'hyperopen.vol-range.replace-actions-test
              'hyperopen.vol-range.report-actions-test
              'hyperopen.vol-range.report-boundary-test
+             'hyperopen.vol-range.runtime-module-test
              'hyperopen.wallet.actions-test
              'hyperopen.wallet.address-watcher-lifecycle-test
              'hyperopen.wallet.address-watcher-test

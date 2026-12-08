@@ -3,7 +3,6 @@
             [hyperopen.hyperevm.panel-slice :as hyperevm-panel-slice]
             [hyperopen.surface-modules :as surface-modules]
             [hyperopen.trade-modules :as trade-modules]
-            [hyperopen.vol-range.application.projections :as vol-range-projections]
             [hyperopen.views.active-asset.outcome-header-vm :as outcome-header-vm]
             [hyperopen.views.active-asset.vm :as active-asset-vm]
             [hyperopen.views.active-asset-view :as active-asset-view]
@@ -14,11 +13,12 @@
             [hyperopen.views.l2-orderbook.own-orders :as own-orders]
             [hyperopen.views.trade.book-impact :as book-impact]
             [hyperopen.views.trade.order-form-view :as order-form-view]
-            [hyperopen.views.trade.vol-range.dock :as vol-dock]
+            [hyperopen.views.trade.vol-range.dock-shell :as vol-dock]
             [hyperopen.views.trade-view.layout-state :as layout-state]
             [hyperopen.views.trade-view.loading-shell :as loading-shell]
             [hyperopen.views.trade-view.market-lookup :as market-lookup]
-            [hyperopen.views.trade-view.shell :as shell]))
+            [hyperopen.views.trade-view.shell :as shell]
+            [hyperopen.vol-range-modules :as vol-range-modules]))
 
 (def ^:private trade-chart-view-base-state-keys
   [:active-asset
@@ -53,6 +53,7 @@
    :spot
    :staking
    :trading-settings
+   :vol-range-module
    :wallet
    :webdata2])
 
@@ -81,6 +82,7 @@
    :perp-dex-clearinghouse
    :spot
    :trading-settings
+   :vol-range-module
    :wallet
    :webdata2])
 
@@ -125,7 +127,7 @@
   (cond-> (merge (select-view-state state trade-chart-view-base-state-keys)
                  (asset-selector-market-lookup-state state)
                  {:active-market (market-lookup/stable-active-market (:active-market state))}
-                 {:vol-range-chart (vol-range-projections/stable-chart-model state (.now js/Date))})
+                 {:vol-range-chart (vol-range-modules/stable-chart-model state (.now js/Date))})
     (surface-freshness-cues-enabled? state)
     (assoc :websocket (:websocket state)
            :websocket-ui (:websocket-ui state))))

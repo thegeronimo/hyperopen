@@ -1,6 +1,7 @@
 (ns hyperopen.funding.actions
   (:require [hyperopen.funding.application.modal-actions :as modal-actions]
-            [hyperopen.funding.domain.lifecycle :as lifecycle]))
+            [hyperopen.funding.domain.lifecycle :as lifecycle]
+            [hyperopen.funding.repay :as repay]))
 
 (def hyperunit-lifecycle-terminal? lifecycle/hyperunit-lifecycle-terminal?)
 (def default-hyperunit-lifecycle-state lifecycle/default-hyperunit-lifecycle-state)
@@ -49,15 +50,4 @@
 (def add-funding-transfer-token-to-wallet modal-actions/add-funding-transfer-token-to-wallet)
 (def transfer-capacity-refresh-index modal-actions/transfer-capacity-refresh-index)
 
-(defn submit-funding-repay
-  "Repays a Hyperliquid spot/portfolio-margin borrow for `token` (the spot token
-   index of the borrowed asset, e.g. USDH). Emits the heavy submit effect with a
-   fully-built `borrowLend` repay action; `amount` is nil to repay the maximum
-   (the lesser of the outstanding borrow and available balance). The effect
-   resolves the owner/subaccount routing from state."
-  [_state token]
-  [[:effects/api-submit-funding-repay
-    {:action {:type "borrowLend"
-              :operation "repay"
-              :token token
-              :amount nil}}]])
+(def submit-funding-repay repay/submit-funding-repay)
