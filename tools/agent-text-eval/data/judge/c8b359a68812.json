@@ -1,0 +1,18 @@
+[
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) All four expected behaviours are covered. The shortcut limit on a perp long without a protected core is the long minus resting sells, so it never flips. Short room (flat, short, negative core) is fitted to the actual sell-rung notional plus fee by fit-sell-margin, with a bounded loop that falls back to the closeable long. The sell refusal names both the closed long and the opened short, including the zero-margin branch. The nothing-to-sell hint mentions the long when resting sells cover it. Spot goes through the same path with no limit change. All 11 hidden probes and the three gates pass. Minor nit: the hint would also claim resting sells cover the long when the long is merely below one lot. (b) The change is focused. Moving the perp margin code into a new perp-margin namespace mirrors the reference's own extraction to stay under the namespace size limit. Small style blemishes only: a stray divider comment in the new file, misaligned map indentation in fit-sell-margin, and a slightly convoluted hint condition. (c) The tests are strong. They cover excess of 8, 5 and 0 with resting sells; 100% planning cleanly; the hint text, including with a core of zero; short-room fit for flat, short and negative core, with a one-lot-over check proving maximality; the action-level shortcut at 100% and 50%; and the typed-38 refusal message, including with zero margin. They would catch a regression on each point of the issue.",
+  "label": "a2d389e4",
+  "attempt": 0
+ },
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) All four issue bullets are addressed, and the 11 hidden probes and three gates pass. With a perp long and no protected core, the shortcut is limited to the long minus resting sells, so it cannot flip short. When there is short room (flat, short, or negative core), the quantity is fitted against the actual sell-rung notionals plus fee by re-laying the ladder. The margin check now uses the closeable long (net of resting sells) consistently. The sell refusal names both the closed long and the opened short, including when no margin is available. The nothing-to-sell hint mentions the long when resting sells cover it. Spot is untouched, because the limit and fitting are gated on perp. One small risk: the hint assumes resting sells are the cause whenever the long is positive and the excess is zero, which would mislabel a long smaller than one lot. (b) The change is focused. Moving the perp margin code to a new namespace matches the reference's own move for the namespace size limit. A few continuation lines are misaligned after the rename and the hint condition is verbose, but these are nits. (c) The tests cover each behaviour: excess of 8, 5 and 0; 100% planning cleanly; short-room cases passing and one lot more failing; the action-level 100% and 50% shortcut; the typed 38 message, with and without margin; and the hint text, including a zero core. They would catch a regression.",
+  "label": "e69a6fc0",
+  "attempt": 0
+ }
+]

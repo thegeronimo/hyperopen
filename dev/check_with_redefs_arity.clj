@@ -161,11 +161,11 @@
          set)))
 
 (defn call-heads
-  "Seq of [head-symbol row] for every list form with a symbol head."
+  "Seq of [head-symbol row argc] for every list form with a symbol head."
   [form]
   (->> (tree-seq coll? seq form)
        (filter #(and (seq? %) (symbol? (first %))))
-       (map (fn [x] [(first x) (or (:row (meta x)) (:row (meta (first x))) 1)]))))
+       (map (fn [x] [(first x) (or (:row (meta x)) (:row (meta (first x))) 1) (dec (count x))]))))
 
 (defn direct-calls-in-file
   "Seq of {:var \"ns/name\" :path rel :line n} for direct calls in one src file."
@@ -177,7 +177,7 @@
     (when resolution
       (for [form forms
             :let [defining (when (defn-arity-bodies form) (second form))]
-            [head row] (call-heads form)
+            [head row argc] (call-heads form)
             :let [prefix (namespace head)
                   resolved (cond
                              prefix (resolve-target resolution head)
@@ -188,7 +188,8 @@
                        (not (and defining (= resolved [ns-name (with-meta defining nil)]))))]
         {:var (str (first resolved) "/" (second resolved))
          :path rel
-         :line row}))))
+         :line row
+         :argc argc}))))
 
 (defn build-src-index
   "Map of {:multi {ns-sym #{var-sym}} :calls {\"ns/var\" [{:path :line}]}}."
@@ -225,10 +226,33 @@
         (list-form? (first tail)) (count (filter list-form? tail))
         :else nil))))
 
-(defn flaggable-replacement?
+(defn fn-param-vectors
+  "Parameter vectors of a fn/fn* literal, else nil."
   [form]
-  (when-let [n (arity-bodies-of-fn form)]
-    (= 1 n)))
+  (when (and (list-form? form) (#{'fn 'fn*} (first form)))
+    (let [tail (rest form)
+          tail (if (symbol? (first tail)) (rest tail) tail)]
+      (if (vector? (first tail))
+        [(first tail)]
+        (keep #(when (and (list-form? %) (vector? (first %))) (first %)) tail)))))
+
+(defn covers-arity?
+  [params argc]
+  (let [fixed (take-while #(not= '& %) params)]
+    (if (some #{'&} params)
+      (>= argc (count fixed))
+      (= argc (count fixed)))))
+
+(defn uncovered-call
+  "The first direct call the replacement cannot serve, or nil. A single-body
+  fn literal serves none, because only multi-arity fns get the
+  cljs$core$IFn$_invoke$arity$N properties those calls use."
+  [form calls]
+  (let [vectors (fn-param-vectors form)]
+    (cond
+      (empty? vectors) nil
+      (= 1 (count vectors)) (first calls)
+      :else (first (remove (fn [{:keys [argc]}] (some #(covers-arity? % argc) vectors)) calls)))))
 
 (defn find-with-redefs
   [form]
@@ -260,22 +284,25 @@
             [target replacement] (partition 2 bindings)
             :let [resolved (resolve-target resolution target)]
             :let [var-name (when resolved (str (first resolved) "/" (second resolved)))
-                  site (first (get (:calls src-index) var-name))]
-            :when (and resolved
-                       (contains? (get (:multi src-index) (first resolved) #{})
-                                  (second resolved))
-                       site
-                       (flaggable-replacement? replacement))]
+                  single? (= 1 (count (fn-param-vectors replacement)))
+                  site (when (and resolved
+                                  (contains? (get (:multi src-index) (first resolved) #{})
+                                             (second resolved)))
+                         (uncovered-call replacement (get (:calls src-index) var-name)))]
+            :when site]
         {:code :single-arity-stub
          :path rel-file
          :line (row-of target (row-of wr 1))
          :var (str (first resolved) "/" (second resolved))
          :message (str "with-redefs replaces multi-arity "
                        (first resolved) "/" (second resolved)
-                       " with a single-arity fn, but src calls it directly at "
+                       (if single?
+                         " with a single-arity fn"
+                         (str " with a fn lacking arity " (:argc site)))
+                       ", but src calls it directly with " (:argc site) " args at "
                        (:path site) ":" (:line site)
-                       "; that call compiles to f.cljs$core$IFn$_invoke$arity$N,"
-                       " so use a multi-arity fn or a non-literal stub")}))))
+                       "; that call compiles to f.cljs$core$IFn$_invoke$arity$" (:argc site)
+                       ", so the stub needs that arity")}))))
 
 (defn read-allowlist
   [root allowlist-path]

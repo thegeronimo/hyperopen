@@ -1,6 +1,6 @@
 # Agent-text ablation: results
 
-The registration is in `PREREGISTRATION.md`, the run conditions and grading protocol are in `ADDENDUM.md`, and the raw scorecard is `scorecard.json` in the ablation root.
+The registration is in `PREREGISTRATION.md`, and the run conditions and grading protocol are in `ADDENDUM.md`. The task prompts the replicates got are `tasks/T1/prompt.md` and `tasks/T2/prompt.md`. The raw data is in `data/`: `scorecard.json`, `key.tsv` (run id to task, arm and replicate), the judge label map and judgments, and the per-run leak audits, with machine paths masked.
 
 ## Scorecard (0-20)
 
@@ -55,7 +55,12 @@ Every failure traces to the replicate's own code. None is environmental.
 ## Recurring failures turned into checks
 
 - **Namespace-size growth (2 replicates):** `lint:namespace-sizes` already caught it, which is working as intended.
-- **Single-arity `with-redefs` stubs of multi-arity fns (2 replicates):** this is now `lint:with-redefs-arity`. It flags such a stub only when `src` calls the var directly, because ClojureScript then emits a direct `$arity$N` call that a single-arity fn lacks; calls through a local or injected dependency fall back to `.call` and work. On the replicate trees it flags the `confetti!` and `rekt-overlay!` stubs in both failing runs but not the `sort-trade-history-by-column` stub, which src never calls directly by name, and it found one latent case in the base tree (`asset_cache_persistence_test.cljs`), which is fixed.
+- **`with-redefs` stubs that lack an arity src calls directly (2 replicates):** this is now `lint:with-redefs-arity`.
+  - ClojureScript compiles a direct call to a multi-arity var as `f.cljs$core$IFn$_invoke$arity$N`.
+  - A single-body fn literal has no such property, and a multi-body one has it only for the arities it defines.
+  - On both failing replicate trees, the lint flags every stub that broke: `confetti!`, `rekt-overlay!`, and `sort-trade-history-by-column`, which lacked arity 5.
+  - It found one latent case in the base tree (`asset_cache_persistence_test.cljs`), which is fixed.
+  - On a passing replicate it flags the same latent cases. That replicate's tests never reach the uncovered call.
 
 ## Archives: a deviation from the rule
 
@@ -74,9 +79,23 @@ They are kept anyway, as a disclosed deviation, pending the owner's decision. Se
 ## Known limits of the new lints
 
 - **`lint:with-redefs-arity`**
-  - It does not check that a multi-arity stub covers the arity src actually calls.
   - It treats `constantly` and other non-literal stubs as safe.
+  - It counts only calls with a symbol head, so not `->` threading or `apply`.
   - Its shadowing check is per file, not per scope.
 - **`lint:docs` dangling references**
   - It ignores bare root names such as `ARCHITECTURE.md` in code unless they are written `/hyperopen/ARCHITECTURE.md`.
   - It ignores relative `./` and `../` paths in code, and paths inside fenced code or plain prose in markdown.
+
+## Where the final tree differs from what was tested
+
+- **`AGENTS.md`** is the arm C file minus two lines that pointed at deleted files: the `.agents/PLANS.md` pointer and the Codex `$feature-flow`/`$bug-flow`/`$ui-flow` skills line.
+- **`.codex/**`** was registered as held constant. Two agent prompts (`architect-review.toml`, `ui-designer.toml`) and the multi-agent planner prompts in `tools/multi-agent/src/manager.mjs` were edited, only to drop references to deleted docs.
+- **Only Claude Code on opus was tested.** The Codex workflow skills, `docs/MULTI_AGENT.md` and `.agents/PLANS.md` were deleted on that evidence, and Codex use of them was never measured.
+
+## Deleted files that are not only agent text
+
+These were in arm A's list and fell under the rule, but people may want them back. Each can be restored from the parent of commit `31b964e21`:
+
+- `docs/async_audit.md`: an open async-correctness backlog.
+- `docs/product-specs/product-roadmap.md`.
+- `docs/runbooks/vol-range-local-money-test.md`: a real-money test procedure that active vol-range plans still cite.

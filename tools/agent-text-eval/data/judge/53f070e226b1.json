@@ -1,0 +1,18 @@
+[
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) All 11 hidden probes and the three gates pass. Reading the diff, perp shortcuts size from the long minus resting sells when there is no core, so they cannot flip a long. Short room (flat, short, core below zero) is found by binary search against the real sell-margin check on trial rungs at their own prices, with the quote fee reserve included, so 100% passes by construction. A typed 38 is still refused as `:plan/insufficient-margin` with side `:sell`; the message and data name the 8 long closed and the 30 short opened, including in the zero-margin wording. The nothing-to-sell hint mentions the long when resting sells cover it and keeps \"No margin available to sell.\" when flat. Spot still goes through the original `sellable-excess`. One judgment call: with an unpriceable sell grid, a flat account now gets a nil excess instead of the at-mid capacity; this is conservative and defensible.\n\n(b) The change is focused. Moving the perp margin code to a new namespace mirrors what the reference did for the namespace size limit, and the move is verbatim apart from the flip additions. Small nits: a now-dead `(if core ...)` branch remains in the spot `sellable-excess`, and a few continuation lines are misaligned. Neither is enough to drop a point.\n\n(c) The tests are strong and behaviour-level. They cover 8 \u2192 8 and 8 with 3 resting \u2192 5, the `set-vol-range-sell-quantity-percent` action from state at 100% and 50%, and short-room cases (flat, short, negative core, with resting sells) asserting both that the shortcut passes and that one more lot fails. They also cover the typed-38 refusal with quantities in data and message, the hint wording, and edge cases (core of zero, no grid, no margin). These would catch a regression of each issue bullet.",
+  "label": "8918c49d",
+  "attempt": 0
+ },
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) All 11 hidden probes and the three gates pass, and the diff covers every point in the issue. A long without a core sizes from the long minus resting sells, floored at zero. Short room (flat, short, core below zero) is sized by binary search against the real sell-margin check on trial rungs at their own prices, so 100% is admitted. A typed 38 is still refused, with a message and data naming the 8 long closed and the 30 short opened. The nothing-to-sell hint names the long when resting sells cover it. Spot is unchanged, since dropping `signed?` leaves the old nil-without-core behaviour. Minor edges only: a long smaller than one lot would get the \"resting sells already cover\" hint inaccurately, and a flat account with an unpriceable grid gets nil excess. (b) The change is scoped to the planner. Moving the perp margin code to a new namespace mirrors the reference's move for the namespace size limit, and the moved code is otherwise verbatim. Small blemishes: a now-dead `(if core ...)` branch in the spot `sellable-excess`, slightly misaligned continuation lines, and extra `:closes-long`/`:opens-short` data keys. (c) The added tests are strong. They cover 8\u21928 and 8\u21925 with resting sells, the percent action from state (100% and 50%), and four short-room scenarios asserting both that the excess passes the margin check and that one more lot fails. They also cover the typed-38 refusal with both quantities in message and data, both hint wordings, and the core-zero and no-grid edges. A regression in any of the issue's behaviours would be caught.",
+  "label": "f0845820",
+  "attempt": 0
+ }
+]

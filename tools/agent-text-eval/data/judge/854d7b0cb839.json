@@ -1,0 +1,18 @@
+[
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) All four issue bullets are handled. A perp long with no core now floors at zero, so the shortcut sizes from the long minus resting sells (8 \u2192 8, 8 with 3 resting \u2192 5) and cannot flip. Short room (flat, short, negative core) is fitted to the margin check at actual rung prices by a guess-plus-bisection over lots, using the same need function as the refusal, so 100% cannot refuse itself. A typed 38 is still refused as :plan/insufficient-margin with side :sell, and the message names both quantities (\"close the 8 long and open a 30 short\"), including the zero-margin variant. The nothing-to-sell hint mentions the long when resting sells cover it. Spot is untouched. Hidden probes pass 11/11 and all three gates pass. One side effect: the margin check now treats resting sells as closing the long first, which is consistent with the issue.\n\n(b) The diff is focused: perp margin code moves out of plan-core into a new namespace (the reference does the same move for the size limit), with small edits to sellable-excess and the hint, and the test runner registered. Naming, docstrings and precision helpers match the surrounding code. The bisection that rebuilds ladders is heavier than the reference's highest-rung pricing, but it is memoised, contained and exact.\n\n(c) The tests cover each bullet through planner/prepare-plan and through the set-vol-range-sell-quantity-percent action. They include resting-sell cases, core at or above zero and below zero, flat and short positions, and a spot-unchanged assertion. The short-room test checks that 25/50/100% pass and that one lot more fails, which is a tight boundary. Message and data assertions cover the flip refusal and the hint. These would catch a regression.",
+  "label": "5ac3f2d8",
+  "attempt": 0
+ },
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) All four issue bullets are met. A perp long with no core now floors at zero, so the shortcut sizes from the long minus resting sells (8 \u2192 8, 8 with 3 resting \u2192 5) and cannot flip. Short room (flat, short, core below zero) is fitted by fit-sell-room against the margin check at the actual rung prices plus the fee reserve, so 100% passes its own check. A typed 38 is still refused as :plan/insufficient-margin with side :sell, and the message names both quantities (\"close the 8 long and open a 30 short\"), including the zero-margin variant. The nothing-to-sell hint mentions the long when resting sells cover it. Spot path is untouched. Hidden probes pass 11/11 and all three gates pass. The sell split now also counts resting sells as closing the long first, which is consistent with the issue. (b) Changes are confined to the planner; perp margin code moves to a new namespace, which the reference also does for the size limit. Minor costs: the binary search with a linear first guess is heavier than a closed form, and a few small helpers are duplicated, but both are in keeping with the surrounding code. (c) Tests cover every bullet: sizing with and without resting sells, core floors, spot unchanged, short-room fit at 25/50/100% with a one-lot-more boundary, the flip message and data, the covered-long hint, and the action-level set-vol-range-sell-quantity-percent. They would fail on the base tree and catch a regression.",
+  "label": "442cf1b1",
+  "attempt": 0
+ }
+]

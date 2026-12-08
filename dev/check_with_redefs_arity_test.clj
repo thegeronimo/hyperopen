@@ -96,6 +96,20 @@
          (map :var (check (test-ns "[app.fx :as fx]"
                                    "(with-redefs [fx/viewed (fn [a] a)] (is true))"))))))
 
+(deftest flags-multi-arity-stub-missing-a-called-arity
+  (let [errors (check (test-ns "[app.fx :as fx]"
+                               "(with-redefs [fx/multi (fn ([a b] a) ([a b c] a))] (is true))"))]
+    (is (= ["app.fx/multi"] (map :var errors)))
+    (is (re-find #"lacking arity 1" (:message (first errors))))))
+
+(deftest multi-arity-stub-covering-called-arities-passes
+  (is (empty? (check (test-ns "[app.fx :as fx]"
+                              "(with-redefs [fx/multi (fn ([a] a) ([a b c] a))] (is true))")))))
+
+(deftest variadic-body-covers-higher-arities
+  (is (empty? (check (test-ns "[app.fx :as fx]"
+                              "(with-redefs [fx/multi (fn ([a] a) ([a & more] a))] (is true))")))))
+
 (deftest reports-call-site-location
   (let [errors (check (test-ns "[app.fx :as fx]"
                                "(with-redefs [fx/multi (fn [a] a)] (is true))"))]
