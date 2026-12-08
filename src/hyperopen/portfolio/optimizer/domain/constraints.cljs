@@ -465,7 +465,7 @@
                       :gross-floor (:min floor-spec)
                       :gross-max gross-max}])
                   (when (and floor-spec
-                             (> (:min floor-spec) capacity))
+                             (> (:min floor-spec) (+ capacity 1e-9)))
                     [{:code :gross-floor-exceeds-capacity
                       :gross-floor (:min floor-spec)
                       :gross-capacity capacity}])

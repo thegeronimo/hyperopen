@@ -38,8 +38,13 @@
 (defn- floor-to-decimals
   [value decimals]
   (let [n (or (optional-number value) 0)
-        factor (js/Math.pow 10 decimals)]
-    (/ (js/Math.floor (* (max 0 n) factor)) factor)))
+        factor (js/Math.pow 10 decimals)
+        scaled (* (max 0 n) factor)
+        nearest (js/Math.round scaled)]
+    (/ (if (<= (js/Math.abs (- scaled nearest)) (* scaled 1e-12))
+         nearest
+         (js/Math.floor scaled))
+       factor)))
 
 (defn- format-usdc-display
   [value]

@@ -86,19 +86,19 @@
   A single corrupt price produces TWO bad returns, not one: the spike and the
   revert. Only the spike breaks the bound - a price jumping to 400x gives +40000%
   (rejected) and then -99.75% coming back, which is inside any sane bound yet
-  just as poisonous to a variance. So an implausible return at i also condemns
-  the return at i+1, which shares the same suspect price.
+  just as poisonous to a variance.
 
-  This is symmetric in direction. A price collapsing to near zero gives -99.99%
-  first (bounded, kept on its own) and then +10000% (rejected), so condemning
-  i+1 alone would be wrong; the pass below also condemns the neighbour BEFORE a
-  rejected return via the two-sided sweep in `contaminated-pair-indices`. For a
-  flat return series the price at i is the shared one, so i and i+1 suffice."
+  The direction of the spike decides which neighbour is the poisoned one. A
+  price collapsing to near zero gives -99.99% first (bounded, kept on its own)
+  and then +10000% (rejected), so the bad neighbour comes BEFORE the rejected
+  return. We cannot tell the two cases apart, so an implausible return at i
+  condemns i-1, i and i+1, the same two-sided sweep as
+  `contaminated-pair-indices`."
   [returns]
   (into #{}
         (mapcat (fn [idx]
                   (when (implausible-return? (nth returns idx nil))
-                    [idx (inc idx)])))
+                    (filter #(<= 0 %) [(dec idx) idx (inc idx)]))))
         (range (count returns))))
 
 (defn contaminated-pair-indices

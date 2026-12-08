@@ -1,7 +1,8 @@
 (ns hyperopen.vol-range.application.plan-margin
   "Perp margin for the Vol Range planning core: the margin refusals and the
   sell room the percent shortcuts size from. Pure; split from `plan-core`."
-  (:require [hyperopen.domain.trading.precision :as precision]
+  (:require [clojure.string :as str]
+            [hyperopen.domain.trading.precision :as precision]
             [hyperopen.vol-range.application.display :as display]
             [hyperopen.vol-range.contracts :as contracts]))
 
@@ -23,7 +24,7 @@
                     (str "These sells are larger than your " (:closing flip)
                          (when base-symbol (str " " base-symbol)) " long: they would close it and open a "
                          (:opening flip) (when base-symbol (str " " base-symbol)) " short. "))
-        account (if (seq dex) (str "your " dex " perps account") "your perps account")
+        account (if (str/blank? dex) "your perps account" (str "your " (str/trim dex) " perps account"))
         lev (d leverage)
         avail (d available)]
     (if (precision/zero-dec? avail)
@@ -77,18 +78,21 @@
 (defn sell-room
   "Base quantity a perp can sell, for the percent shortcuts: the long (closing
   it needs no margin) plus the short the margin can open. The short is priced
-  at the highest sell rung plus the quote fee, so a shortcut's own quantity
-  always passes the rung-priced margin check; the snapshot's base capacity is
-  priced at the mid, which sells normally rest above. Without rung prices only
-  the long counts; nil when there is neither."
+  at the highest sell rung, and the quote fee is budgeted on the whole sell,
+  closing part included, so a shortcut's own quantity always passes the
+  rung-priced margin check; the snapshot's base capacity is priced at the mid,
+  which sells normally rest above. Without rung prices only the long counts;
+  nil when there is neither."
   [{:keys [q margin sell-prices fee-f]}]
   (when q
     (let [long-q (precision/dec-max zero q)
           short-room (when (and margin (seq sell-prices))
                        (let [top (reduce precision/dec-max sell-prices)
                              fee (precision/dec-max zero (or fee-f zero))
-                             per-unit (precision/mul top (precision/add (d "1") fee))]
+                             per-unit (precision/mul top (precision/add (d "1") fee))
+                             closing-fee (precision/mul long-q (precision/mul top fee))
+                             capacity (precision/dec-max zero (precision/sub (d (:notional-capacity margin)) closing-fee))]
                          (when (precision/pos-dec? per-unit)
-                           (precision/divide (d (:notional-capacity margin)) per-unit 20 :floor))))]
+                           (precision/divide capacity per-unit 20 :floor))))]
       (cond short-room (precision/add long-q short-room)
             (precision/pos-dec? long-q) long-q))))
