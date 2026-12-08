@@ -5,8 +5,7 @@
    Everything here is pure so the card is unit-testable in the node suite, and
    every optional field resolves to nil rather than an empty string when it
    cannot be derived. A share card is the most public thing this app renders:
-   docs/agent-guides/trading-ui-policy.md forbids showing a fake zero as real
-   data, so a field with no honest value is simply absent from the card."
+   it must never show a fake zero as real data, so a field with no honest value is simply absent from the card."
   (:require [clojure.string :as str]
             [hyperopen.pnl-share.actions :as pnl-share-actions]
             [hyperopen.pnl-share.naming :as naming]

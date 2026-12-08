@@ -2,6 +2,7 @@
 
 (ns dev.check-docs-test
   (:require [clojure.java.io :as io]
+            [clojure.java.shell :as shell]
             [clojure.string :as str]
             [clojure.test :refer [deftest is run-tests]]
             [dev.check-docs :as docs]))
@@ -373,8 +374,6 @@
 (deftest machine-path-is-reported-in-extended-scope
   (doseq [rel-path ["NOTES.md"
                     "docs/NOTES.md"
-                    "docs/runbooks/run.md"
-                    "docs/agent-guides/sub/guide.md"
                     ".agents/PLANS.md"
                     ".codex/agents/worker.toml"
                     "src/hyperopen/foo/BOUNDARY.md"]]
@@ -425,6 +424,83 @@
       (write-file! root ".agents/skills/bug-flow/SKILL.md" "# Bug flow\n")
       (is (contains? (codes-for root) :skill-missing-front-matter)))))
 
+(defn dangling-messages
+  [root]
+  (->> (docs/check-repo root (test-config))
+       (filter #(= :dangling-reference (:code %)))
+       (map (juxt :path :message))
+       set))
+
+(deftest dangling-backtick-path-in-doc-is-reported
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (write-file! root "docs/notes.md" "See `src/hyperopen/missing.cljs:42` for details.\n")
+      (is (contains? (dangling-messages root)
+                     ["docs/notes.md" "references missing repo path: src/hyperopen/missing.cljs"])))))
+
+(deftest existing-backtick-path-in-doc-is-not-reported
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (write-file! root "src/hyperopen/real.cljs" "(ns hyperopen.real)\n")
+      (write-file! root "docs/notes.md" "See `src/hyperopen/real.cljs#L3` and `src/hyperopen/` and `AGENTS.md`.\n")
+      (is (empty? (dangling-messages root))))))
+
+(deftest relative-link-resolves-against-doc-dir
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (write-file! root "docs/guides/real.md" "# Real\n")
+      (write-file! root "docs/guides/a.md" "[ok](real.md) and [bad](../gone/missing.md) and [web](https://example.com/docs/x.md)\n")
+      (is (= #{["docs/guides/a.md" "references missing repo path: docs/gone/missing.md"]}
+             (dangling-messages root))))))
+
+(deftest archives-are-skipped-for-dangling-references
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (write-file! root "docs/exec-plans/completed/old.md" "See `src/gone.cljs`.\n")
+      (write-file! root "docs/qa/report.md" "See `docs/gone.md`.\n")
+      (is (empty? (dangling-messages root))))))
+
+(deftest globs-and-placeholders-are-skipped
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (write-file! root
+                   "docs/notes.md"
+                   (str "`src/**/*.cljs` `src/<ns>/x.cljs` `docs/{a,b}.md` `$ROOT/src/x.cljs` "
+                        "`src/foo/...` `src/a b.cljs` `npm test` `NOT_A_FILE.txt`\n"))
+      (is (empty? (dangling-messages root))))))
+
+(deftest src-docstring-naming-missing-doc-is-reported
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (write-file! root "docs/real.md" "# Real\n")
+      (write-file! root
+                   "src/hyperopen/core.cljs"
+                   "(defn f\n  \"See docs/real.md and docs/missing-spec.md.\"\n  [])\n")
+      (is (= #{["src/hyperopen/core.cljs" "references missing repo path: docs/missing-spec.md"]}
+             (dangling-messages root))))))
+
+(deftest test-files-naming-missing-paths-are-not-reported
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (write-file! root "dev/thing_test.clj" "(def p \"docs/missing.md\")\n")
+      (write-file! root "tools/x/check.test.mjs" "const p = 'docs/missing.md'\n")
+      (write-file! root "tools/x/test/fixture.clj" "(def p \"docs/missing.md\")\n")
+      (is (empty? (dangling-messages root))))))
+
+(deftest all-caps-bare-name-in-code-is-not-reported
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (write-file! root "src/hyperopen/core.cljs" "(def note \"see API_CONTRACT.md in the other repo\")\n")
+      (is (empty? (dangling-messages root))))))
+
 (defn -main
   [& _args]
   (let [{:keys [fail error]} (run-tests 'dev.check-docs-test)]
@@ -432,3 +508,15 @@
 
 (when (= *file* (System/getProperty "babashka.file"))
   (-main))
+
+(deftest git-ignored-directories-are-skipped-for-dangling-references
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (shell/sh "git" "-C" (str root) "init" "-q")
+      (write-file! root ".gitignore" "nested/\n")
+      (write-file! root "nested/worktree/docs/plan.md" "See `src/hyperopen/gone.cljs`.\n")
+      (write-file! root "docs/live.md" "See `src/hyperopen/also_gone.cljs`.\n")
+      (let [messages (dangling-messages root)]
+        (is (contains? messages ["docs/live.md" "references missing repo path: src/hyperopen/also_gone.cljs"]))
+        (is (not-any? #(str/starts-with? (first %) "nested/") messages))))))

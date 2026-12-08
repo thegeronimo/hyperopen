@@ -2,39 +2,26 @@
 
 (ns dev.check-docs
   (:require [clojure.java.io :as io]
+            [clojure.java.shell :as shell]
             [clojure.string :as str]))
 
 (def default-required-files
   ["AGENTS.md"])
 
 (def default-governed-explicit
-  ["AGENTS.md"
-   "ARCHITECTURE.md"
-   "docs/FRONTEND.md"
-   "docs/PRODUCT_SENSE.md"
-   "docs/BROWSER_TESTING.md"])
+  ["AGENTS.md"])
 
 (def default-governed-dirs
-  ["docs/agent-guides"
-   "docs/design-docs"
-   "docs/product-specs"])
+  [])
 
 (def default-index-rules
-  [{:index "docs/design-docs/index.md"
-    :dir "docs/design-docs"}
-   {:index "docs/product-specs/index.md"
-    :dir "docs/product-specs"}])
+  [])
 
 (def default-active-exec-plan-dir
   "docs/exec-plans/active")
 
 (def default-work-tracking-policy-files
   ["AGENTS.md"
-   ".agents/PLANS.md"
-   ".agents/skills/feature-flow/SKILL.md"
-   ".agents/skills/bug-flow/SKILL.md"
-   "docs/MULTI_AGENT.md"
-   "docs/tools.md"
    "docs/qa/agent-first-ui-manual-exceptions.md"])
 
 (def default-entry-docs
@@ -43,15 +30,27 @@
 
 (def default-machine-path-scope
   {:flat-markdown-dirs ["" "docs"]
-   :markdown-dirs ["docs/agent-guides"
-                   "docs/design-docs"
-                   "docs/runbooks"
-                   "docs/product-specs"]
+   :markdown-dirs []
    :all-file-dirs [".agents" ".codex"]
    :named-file-roots [{:dir "src" :file-name "BOUNDARY.md"}]})
 
 (def default-skills-dir
   ".agents/skills")
+
+(def default-reference-prefixes
+  ["src/" "test/" "dev/" "tools/" "docs/" ".agents/" ".codex/" ".github/"])
+
+(def default-reference-archive-dirs
+  ["docs/exec-plans/" "docs/qa/" "tools/agent-text-eval/"])
+
+(def default-reference-code-roots
+  ["src" "dev" "tools"])
+
+(def default-reference-code-extensions
+  #{"clj" "cljs" "cljc" "edn" "js" "mjs" "cjs" "ts" "json" "html" "css" "sh" "bb"})
+
+(def reference-walk-skip-dirs
+  #{"node_modules" "out" ".git" ".shadow-cljs"})
 
 (defn utc-today
   []
@@ -68,6 +67,10 @@
    :skills-dir default-skills-dir
    :active-exec-plan-dir default-active-exec-plan-dir
    :work-tracking-policy-files default-work-tracking-policy-files
+   :reference-prefixes default-reference-prefixes
+   :reference-archive-dirs default-reference-archive-dirs
+   :reference-code-roots default-reference-code-roots
+   :reference-code-extensions default-reference-code-extensions
    :today (utc-today)})
 
 (defn normalize-path
@@ -507,6 +510,140 @@
             missing (sort (remove index-links files))]
         (mapv #(err :missing-index-link index (str "index missing link to " %)) missing)))))
 
+(defn git-listed-files
+  "Tracked and untracked-but-not-ignored files as repo-relative paths, or nil
+  when root is not the top of a git work tree."
+  [root]
+  (let [top (shell/sh "git" "-C" (str root) "rev-parse" "--show-toplevel")]
+    (when (and (zero? (:exit top))
+               (= (.getCanonicalPath (io/file (str/trim (:out top))))
+                  (.getCanonicalPath (io/file root))))
+      (let [{:keys [exit out]} (shell/sh "git" "-C" (str root) "ls-files" "-co" "--exclude-standard")]
+        (when (zero? exit)
+          (->> (str/split-lines out)
+               (remove str/blank?)
+               (filter #(.isFile (io/file root %)))
+               sort
+               vec))))))
+
+(defn walk-repo-files
+  "Every file under root as a repo-relative path, pruning dependency and build
+  output directories."
+  [root]
+  (let [root-file (io/file root)
+        root-path (.toPath (.getCanonicalFile root-file))]
+    (->> (tree-seq (fn [f] (and (.isDirectory f)
+                                (not (contains? reference-walk-skip-dirs (.getName f)))))
+                   (fn [f] (or (.listFiles f) []))
+                   root-file)
+         (filter #(.isFile %))
+         (map #(normalize-path (.toString (.relativize root-path (.toPath %)))))
+         sort
+         vec)))
+
+(defn reference-glob-or-placeholder?
+  [s]
+  (boolean (or (re-find #"[*<>{$\s]" s)
+               (str/includes? s "..."))))
+
+(defn all-caps-root-file?
+  [s]
+  (boolean (re-matches #"[A-Z][A-Z0-9_]*\.md" s)))
+
+(defn strip-reference-suffix
+  [s]
+  (-> s
+      (str/replace #"#.*$" "")
+      (str/replace #"(?::\d+)+(?:-\d+)?$" "")))
+
+(defn repo-reference
+  "Normalizes a candidate string into a repo path reference, or nil when it does
+  not look like one."
+  [prefixes raw]
+  (let [candidate (str/trim raw)]
+    (when-not (or (str/blank? candidate) (reference-glob-or-placeholder? candidate))
+      (let [clean (strip-reference-suffix candidate)]
+        (when (and (not (str/blank? clean))
+                   (or (some #(str/starts-with? clean %) prefixes)
+                       (all-caps-root-file? clean)))
+          clean)))))
+
+(defn without-fenced-code
+  [markdown]
+  (str/replace markdown #"(?ms)^\s*(```|~~~).*?^\s*\1[^\n]*$" ""))
+
+(defn markdown-reference-candidates
+  [root doc-rel prefixes markdown]
+  (let [body (without-fenced-code markdown)
+        spans (map second (re-seq #"`([^`\n]+)`" body))
+        links (keep #(resolve-link root doc-rel %) (link-targets body))]
+    (->> (concat (keep #(repo-reference prefixes %) spans)
+                 (keep #(repo-reference prefixes %) links))
+         distinct)))
+
+(defn reference-exists?
+  [root doc-rel ref]
+  (let [doc-parent (.getParentFile (io/file root doc-rel))]
+    (or (path-exists? root ref)
+        (and doc-parent (.exists (io/file doc-parent ref))))))
+
+(defn archived-path?
+  [archive-dirs path]
+  (boolean (some #(str/starts-with? path %) archive-dirs)))
+
+(defn markdown-dangling-errors
+  [root files {:keys [reference-prefixes reference-archive-dirs]}]
+  (let [prefixes (or reference-prefixes default-reference-prefixes)
+        archives (or reference-archive-dirs default-reference-archive-dirs)]
+    (->> files
+         (filter markdown-path?)
+         (remove #(archived-path? archives %))
+         (mapcat (fn [doc]
+                   (->> (markdown-reference-candidates root doc prefixes (file-text root doc))
+                        (remove #(reference-exists? root doc %))
+                        (map #(err :dangling-reference doc (str "references missing repo path: " %))))))
+         vec)))
+
+(defn test-source-path?
+  [path]
+  (boolean (or (re-find #"_test\.cljs?c?$" path)
+               (re-find #"\.test\.(mjs|js)$" path)
+               (some #{"test"} (butlast (str/split path #"/"))))))
+
+(defn code-source-path?
+  [roots extensions path]
+  (boolean (and (some #(str/starts-with? path (str % "/")) roots)
+                (contains? extensions (last (str/split path #"\.")))
+                (not (test-source-path? path)))))
+
+(defn code-reference-pattern
+  [prefixes]
+  (re-pattern (str "(?<![A-Za-z0-9_./-])((?:"
+                   (str/join "|" (map #(java.util.regex.Pattern/quote %) prefixes))
+                   ")[A-Za-z0-9_./-]*\\.md)(?![A-Za-z0-9_-])")))
+
+(defn code-dangling-errors
+  [root files {:keys [reference-prefixes reference-code-roots reference-code-extensions]}]
+  (let [prefixes (or reference-prefixes default-reference-prefixes)
+        pattern (code-reference-pattern prefixes)
+        roots (or reference-code-roots default-reference-code-roots)
+        extensions (or reference-code-extensions default-reference-code-extensions)]
+    (->> files
+         (filter #(code-source-path? roots extensions %))
+         (mapcat (fn [path]
+                   (->> (re-seq pattern (file-text root path))
+                        (map second)
+                        distinct
+                        (remove #(path-exists? root %))
+                        (map #(err :dangling-reference path (str "references missing repo path: " %))))))
+         vec)))
+
+(defn dangling-reference-errors
+  [root config]
+  (let [files (or (git-listed-files root) (walk-repo-files root))]
+    (into (markdown-dangling-errors root files config)
+          (code-dangling-errors root files config))))
+
 (defn check-repo
   ([root]
    (check-repo root (default-config)))
@@ -520,7 +657,8 @@
                   (active-exec-plan-errors root config)
                   (stale-bd-requirement-errors root (:work-tracking-policy-files config))
                   (entry-doc-errors root (or (:entry-docs config) default-entry-docs))
-                  (skill-errors root (:skills-dir config)))
+                  (skill-errors root (:skills-dir config))
+                  (dangling-reference-errors root config))
           distinct
           vec))))
 

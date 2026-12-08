@@ -211,15 +211,6 @@ Hyperopen is a community-driven trading interface built around a simple idea: **
 
 Hyperopen is **under active development**. APIs, UX details, and internal boundaries are still evolving, but the project already enforces strict validation gates for reliability and signing-sensitive changes.
 
-Start here to understand the project:
-
-| Document | What it covers |
-|---|---|
-| [Architecture Map](ARCHITECTURE.md) | Layering, boundaries, and governance |
-| [Architecture: Security](ARCHITECTURE.md#security) | Crypto signing rules and credential handling |
-| [Architecture: Runtime](ARCHITECTURE.md#runtime) | Runtime guarantees and validation gates |
-| [Product Specs](docs/product-specs/index.md) | Roadmap and feature specifications |
-
 ---
 
 ## Architecture Overview
@@ -272,8 +263,6 @@ Market topics get sliding buffers while lossless topics (orders, fills) get regu
 
 **Boundaries** are pushed to the edge: raw provider payloads are normalized once in [`websocket/acl/hyperliquid.cljs`](src/hyperopen/websocket/acl/hyperliquid.cljs), and mutable browser objects stay out of core reducer state.
 
-For the full architecture, see [ARCHITECTURE.md](ARCHITECTURE.md).
-
 </details>
 
 ---
@@ -293,11 +282,7 @@ For the full architecture, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Contributing
 
-Contributions are welcome. Start with:
-
-- [Architecture Map](ARCHITECTURE.md) — understand the layering and boundaries
-- [Frontend Policy](docs/FRONTEND.md) — conventions and code style
-- [Planning and Execution](.agents/PLANS.md) — how complex work is planned
+Contributions are welcome.
 
 Public backlog and work tracking use GitHub Issues and PRs. Beads (`bd`) is optional local scratch tracking only.
 

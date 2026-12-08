@@ -10,7 +10,7 @@
  * Token formats: `colors` are hex (emitted as RGB channel triplets for
  * Tailwind alpha support), `chart` are complete CSS color strings (read by
  * ClojureScript at runtime), `radius` are CSS lengths, `fonts` are optional
- * CSS font-family overrides. See docs/THEMING.md.
+ * CSS font-family overrides.
  *
  * The `answer-1`..`answer-8` chart tokens are the outcome-event answer lines,
  * in plan order: neighbours differ in lightness as well as hue, and each keeps

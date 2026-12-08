@@ -60,10 +60,6 @@ function buildSpecPrompt({ issue, repoRoot, artifactPaths, execPlanPath }) {
 
 Create or refresh the active ExecPlan at ${execPlanPath}.
 
-Follow these documents:
-- /hyperopen/docs/MULTI_AGENT.md
-- /hyperopen/.agents/PLANS.md
-
 Touch only:
 - ${execPlanPath}
 - tmp/multi-agent/**
@@ -291,7 +287,6 @@ export function buildDryRunArtifacts({ issue, repoRoot }) {
       "Real runs enforce role-specific path gates and browser QA skip semantics."
     ],
     touchedAreas: [
-      "docs/MULTI_AGENT.md",
       ".codex/config.toml",
       ".codex/agents/*.toml",
       "tools/multi-agent/**"
