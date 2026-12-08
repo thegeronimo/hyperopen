@@ -362,6 +362,7 @@
             [hyperopen.portfolio.optimizer.application.history-workflow-test]
             [hyperopen.portfolio.optimizer.application.instrument-labels-test]
             [hyperopen.portfolio.optimizer.application.orderbook-loader-test]
+            [hyperopen.portfolio.optimizer.application.paused-run-resume-test]
             [hyperopen.portfolio.optimizer.application.pipeline-workflow-test]
             [hyperopen.portfolio.optimizer.application.progress-test]
             [hyperopen.portfolio.optimizer.application.rebalance-preview-test]
@@ -392,6 +393,7 @@
             [hyperopen.portfolio.optimizer.application.universe-candidates-vault-ordering-test]
             [hyperopen.portfolio.optimizer.application.universe-duplicates-test]
             [hyperopen.portfolio.optimizer.application.universe-search-test]
+            [hyperopen.portfolio.optimizer.application.vault-funding-commission-test]
             [hyperopen.portfolio.optimizer.application.vault-funding-plan-test]
             [hyperopen.portfolio.optimizer.application.vault-history-window-test]
             [hyperopen.portfolio.optimizer.application.view-library-test]
@@ -1549,6 +1551,7 @@
              'hyperopen.portfolio.optimizer.application.history-workflow-test
              'hyperopen.portfolio.optimizer.application.instrument-labels-test
              'hyperopen.portfolio.optimizer.application.orderbook-loader-test
+             'hyperopen.portfolio.optimizer.application.paused-run-resume-test
              'hyperopen.portfolio.optimizer.application.pipeline-workflow-test
              'hyperopen.portfolio.optimizer.application.progress-test
              'hyperopen.portfolio.optimizer.application.rebalance-preview-test
@@ -1579,6 +1582,7 @@
              'hyperopen.portfolio.optimizer.application.universe-candidates-vault-ordering-test
              'hyperopen.portfolio.optimizer.application.universe-duplicates-test
              'hyperopen.portfolio.optimizer.application.universe-search-test
+             'hyperopen.portfolio.optimizer.application.vault-funding-commission-test
              'hyperopen.portfolio.optimizer.application.vault-funding-plan-test
              'hyperopen.portfolio.optimizer.application.vault-history-window-test
              'hyperopen.portfolio.optimizer.application.view-library-test

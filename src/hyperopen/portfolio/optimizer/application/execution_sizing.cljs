@@ -58,12 +58,24 @@
     (number? quantity) (min quantity cap)
     :else quantity))
 
+(declare scale-cost)
+
+(defn- with-quantity
+  "The row at `quantity`, its notional and cost scaled with it, so a capped leg
+  shows what it will actually trade."
+  [row quantity]
+  (let [before (:quantity row)
+        factor (when (and (number? before) (pos? before) (number? quantity)) (/ quantity before))]
+    (cond-> (assoc row :quantity quantity)
+      (and factor (not= 1 factor) (number? (:delta-notional-usd row))) (update :delta-notional-usd * factor)
+      (and factor (not= 1 factor) (map? (:cost row))) (update :cost scale-cost factor))))
+
 (defn sized-row
   "Caps a shrinking leg at what is held. A perp leg that reduces a position whose
   signed size is known never trades more than |size|, and a full exit (target weight
   0) trades exactly |size|. A spot sell never sells more than the available
-  (unheld) balance, and a full spot exit sells exactly that balance. Other legs pass
-  through unchanged."
+  (unheld) balance, and a full spot exit sells exactly that balance. A capped leg's
+  notional and cost follow its quantity. Other legs pass through unchanged."
   [row]
   (let [held (when (number? (:current-signed-size row))
                (js/Math.abs (:current-signed-size row)))
@@ -72,12 +84,12 @@
                     (zero? (:target-weight row)))]
     (cond
       (and (reduce-only-leg? row) (non-negative-number? held) (pos? held))
-      (assoc row :quantity (capped-quantity (:quantity row) held close?))
+      (with-quantity row (capped-quantity (:quantity row) held close?))
 
       (and (= :spot (:instrument-type row))
            (= :sell (:side row))
            (non-negative-number? available))
-      (assoc row :quantity (capped-quantity (:quantity row) available close?))
+      (with-quantity row (capped-quantity (:quantity row) available close?))
 
       :else row)))
 

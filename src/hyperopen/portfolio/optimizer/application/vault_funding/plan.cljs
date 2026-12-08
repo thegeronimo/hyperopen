@@ -30,6 +30,9 @@
   - A leg's `:max-deposit` (Hyperliquid refuses a deposit that takes the
     leader's share of the vault below 5%) caps what it is sent; cash a capped
     vault cannot take stays as cash.
+  - A withdrawal pays out net of the leader's commission on its profit, so
+    only that net is shared out as deposits. Each holding's `:withdraw-fee`
+    is the fraction of a withdrawal the leader keeps (0 when absent).
   - Each row carries when its money can next be withdrawn: a deposit locks
     the whole position for the vault's lock-up from now; an untouched locked
     position keeps its lock; anything else is free now.
@@ -136,7 +139,7 @@
 
     :targets            [{:address :id :label :weight :lock-days :max-deposit}]
     :split              :target (optimizer weights, default) | :equal
-    :holdings           {address {:equity :locked-until-ms}}
+    :holdings           {address {:equity :locked-until-ms :withdraw-fee}}
     :amount             new cash to add, USD
     :available          USDC the account can spend on deposits, USD (or nil)
     :include-existing?  count holdings toward the target (default true)
@@ -159,6 +162,7 @@
                             held (max 0 (or (:equity holding) 0))]
                         (assoc leg
                                :held held
+                               :withdraw-fee (min 1 (max 0 (or (:withdraw-fee holding) 0)))
                                :hold (if include-existing? held 0)
                                :locked-until-ms (:locked-until-ms holding)
                                :locked? (locked? holding now-ms)
@@ -178,11 +182,13 @@
                                  :target-usd target
                                  :over over
                                  :withdraw withdraw
+                                 :commission (* withdraw (:withdraw-fee row))
                                  :capped? capped?
                                  :need (if capped? (max 0 cap) gap)))))
                     rows0
                     (targets-usd rows0 total closed-mode*))
-        pool (+ cash (reduce + 0 (map :withdraw rows1)))
+        commission (reduce + 0 (map :commission rows1))
+        pool (max 0 (- (+ cash (reduce + 0 (map :withdraw rows1))) commission))
         base (share-out pool (into {} (map (juxt :address :need)) rows1))
         rows (mapv (fn [{:keys [address held withdraw] :as row}]
                      (let [deposit (floor-cents (get base address 0))
@@ -209,6 +215,7 @@
      :totals {:cash cash
               :total total
               :withdraw total-withdraw
+              :commission commission
               :deposit total-deposit
               :leftover (max 0 (- pool total-deposit))}
      :include-existing? include-existing?

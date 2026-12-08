@@ -102,11 +102,38 @@
 (def ^:private limit-margin
   0.98)
 
+(declare deposit-limit*)
+
+(defn withdraw-fee
+  "The fraction of a withdrawal by `wallet` the vault's leader keeps: the
+  leader's profit share times the part of the position that is profit (pnl
+  over equity, from this wallet's own follower state). The whole withdrawal
+  counts as profit when that follower state is missing. 0 when the wallet
+  leads the vault; nil when the leader's profit share is unknown."
+  [details wallet]
+  (let [raw (:leader-commission details)
+        rate (when (and (number? raw) (not (neg? raw))) (if (> raw 1) (/ raw 100) raw))
+        {:keys [vault-equity pnl user]} (:follower-state details)
+        own? (and wallet (= wallet (some-> user str str/lower-case)))
+        profit-share (if (and own? (number? vault-equity) (pos? vault-equity) (number? pnl))
+                       (min 1 (max 0 (/ pnl vault-equity)))
+                       1)]
+    (cond
+      (and wallet (= wallet (some-> (:leader details) str str/lower-case))) 0
+      (nil? rate) nil
+      :else (* (min 1 rate) profit-share))))
+
 (defn deposit-limit
   "What a vault will accept, from its vaultDetails: whether deposits are on,
   its leader, and the most a follower can deposit before the leader's share
   falls under 5% (nil when the leader's equity is not listed, and for a
-  protocol vault such as HLP, whose leader is exempt from the 5% rule)."
+  protocol vault such as HLP, whose leader is exempt from the 5% rule). With
+  `wallet`, also the fraction of its withdrawals the leader keeps."
+  ([details] (deposit-limit details nil))
+  ([details wallet]
+   (assoc (deposit-limit* details) :withdraw-fee (withdraw-fee details wallet))))
+
+(defn- deposit-limit*
   [details]
   (let [fraction (:leader-fraction details)
         protocol? (= :parent (get-in details [:relationship :type]))
@@ -149,6 +176,28 @@
                       :lock-days (transfer-policy/deposit-lockup-days address details-name)
                       :max-deposit (:max-deposit (limit-for state address))}))))
          vec)))
+
+(defn- withdraw-fees
+  "{address fee} for each vault, the fraction of a withdrawal its leader keeps:
+  from the sheet's fresh read of the vault, else from the vault details already
+  loaded; nil when the leader's profit share is unknown."
+  [state addresses]
+  (let [wallet* (wallet state)
+        fresh (:by-address (limits state))]
+    (into {}
+          (map (fn [address]
+                 [address (let [fee (get-in fresh [address :withdraw-fee])]
+                            (if (some? fee) fee (withdraw-fee (vault-details state address) wallet*)))]))
+          addresses)))
+
+(defn- holdings-with-fees
+  "Holdings with each one's withdrawal fee. An unknown fee counts the whole
+  withdrawal as kept, so its proceeds are never planned as deposits."
+  [holdings fees]
+  (reduce-kv (fn [acc address holding]
+               (assoc acc address (assoc holding :withdraw-fee (or (get fees address) 1))))
+             {}
+             holdings))
 
 (defn closed-reasons
   "{address reason} for vaults that take no deposits from this wallet:
@@ -222,10 +271,11 @@
         closed-reasons* (closed-reasons state (map :address legs))
         closed (set (keys closed-reasons*))
         skipped (into #{} (filter (:skipped opts)) (map :address legs))
+        fees (withdraw-fees state (map :address legs))
         plan-for (fn [split]
                    (plan/build-plan {:targets legs
                                      :split split
-                                     :holdings (or holdings {})
+                                     :holdings (holdings-with-fees (or holdings {}) fees)
                                      :amount (or amount 0)
                                      :available available
                                      :include-existing? include?
@@ -248,6 +298,9 @@
                                (when (and row (not (and (number? (:equity row)) (js/isFinite (:equity row)))))
                                  label)))
                            legs))
+        fee-unknown (some (fn [{:keys [address label withdraw]}]
+                            (when (and (pos? withdraw) (nil? (get fees address))) label))
+                          (:rows funding-plan))
         open-legs (remove #(or (contains? closed (:address %)) (contains? skipped (:address %))) legs)
         steps (:steps funding-plan)
         account-block* (account-block state)
@@ -258,6 +311,7 @@
                                     "Loading your vault holdings…")
                 unreadable (str "Couldn't read your holding in " unreadable ". Close and reopen to retry.")
                 (= :loading (:status (limits state))) "Checking each vault's deposit limit…"
+                fee-unknown (str "Couldn't read " fee-unknown "'s leader commission. Close and reopen to retry.")
                 (some #{:no-vaults} (:errors funding-plan)) "This run holds no vaults."
                 (and amount (pos? amount) (not (number? available))) "Loading your USDC balance…"
                 (some #{:over-available} (:errors funding-plan)) "That is more USDC than you can spend on deposits."

@@ -19,6 +19,7 @@
         resting (get by :resting 0)
         failed (get by :failed 0)
         blocked (get by :blocked 0)
+        paused (count (filter #(= :aborted (:reason %)) (:rows ledger)))
         blocked-note (when (pos? blocked) (str " · " blocked " below minimum"))]
     (cond
       (and (pos? failed) (pos? resting))
@@ -29,6 +30,11 @@
       [:error {:headline "Execution halted"
                :subline (str filled " filled · " failed
                              " failed — review and resume from the Execution tab.")}]
+      (pos? paused)
+      [:info {:headline "Execution paused"
+              :subline (str filled " filled"
+                            (when (pos? resting) (str " · " resting " resting"))
+                            " · " paused " not sent — resume from the Execution tab.")}]
       (pos? resting)
       [:info {:headline "Orders resting on the book"
               :subline (str resting " resting"

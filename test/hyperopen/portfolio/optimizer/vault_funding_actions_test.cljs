@@ -23,7 +23,9 @@
        :webdata2 {:clearinghouseState {:withdrawable "24180"}}
        :vaults {:user-equities [{:vault-address vb :equity 6000}]
                 :user-equity-by-address {vb {:vault-address vb :equity 6000 :locked-until-ms nil}}
-                :user-equities-for-address owner}}
+                :user-equities-for-address owner
+                :details-by-address {vb {:leader-commission 0.1
+                                         :follower-state {:user owner :vault-equity 6000 :pnl 0}}}}}
       (assoc-in contracts/last-successful-run-path
                 {:request-signature signature
                  :result {:status :solved

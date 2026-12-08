@@ -486,10 +486,12 @@
         resting-count (count (filter #(= :resting (:status %)) rows))
         failed-count (count (filter #(= :failed (:status %)) rows))
         blocked-count (count (filter #(= :blocked (:status %)) rows))
+        paused-count (count (filter #(= :aborted (:reason %)) rows))
         accepted-count (+ filled-count resting-count)]
     (cond
-      (and (pos? failed-count) (pos? accepted-count)) :partially-executed
+      (and (pos? (+ failed-count paused-count)) (pos? accepted-count)) :partially-executed
       (pos? failed-count) :failed
+      (pos? paused-count) :blocked
       (and (pos? filled-count) (zero? resting-count)) :executed
       (pos? accepted-count) :resting
       (pos? blocked-count) :blocked
@@ -501,10 +503,14 @@
   may have been placed), already-submitted rows
   become :skipped :already-filled and already-resting rows become :skipped
   :already-resting — both already live on the exchange, so they can NEVER be
-  re-submitted — and everything else passes through unchanged."
+  re-submitted. Rows a pause held back (:skipped :aborted) were never sent and are
+  re-armed :ready; everything else passes through unchanged."
   [row]
   (case (:status row)
     :failed (execution-recovery/recover-failed-row row)
+    :skipped (if (= :aborted (:reason row))
+               (-> row (assoc :status :ready) (dissoc :reason :request :response :error :pre-action-responses))
+               row)
     :submitted (-> row
                    (assoc :status :skipped :reason :already-filled)
                    (dissoc :intent :request :response :error :pre-action-responses))
@@ -515,7 +521,7 @@
 
 (defn build-resume-plan
   "Builds a retry plan from the original plan + the latest execution ledger. Only
-  still-recoverable rows (previously :failed) are armed :ready; already-:submitted rows
+  still-recoverable rows (previously :failed, or held back by a pause) are armed :ready; already-:submitted rows
   are demoted to :skipped :already-filled so a Resume can never double-submit a filled
   order. Summary counts and gross-ready notional are recomputed from the recovered set."
   [plan ledger]

@@ -459,6 +459,36 @@
     (is (some? (node-by-role view-node "portfolio-optimizer-execution-resume"))
         "the recovery actions stay available while resting orders work")))
 
+(deftest execution-tab-paused-run-reads-paused-not-rejected-test
+  (let [view-node (scenario-view :execution
+                                 {:execution {:status :partially-executed
+                                              :history [{:attempt-id "exec_4000"
+                                                         :status :partially-executed
+                                                         :rows [{:instrument-id "perp:BTC" :status :submitted
+                                                                 :side :buy :delta-notional-usd 1000}
+                                                                {:instrument-id "perp:ETH" :status :skipped
+                                                                 :reason :aborted :side :sell
+                                                                 :delta-notional-usd -500}]}]}
+                                  :execution-modal {:open? true :phase :staged :plan staged-plan}})
+        band (node-by-role view-node "portfolio-optimizer-execution-control-band")
+        strings (set (collect-strings band))]
+    (is (= "halted" (get-in band [1 :data-phase])))
+    (is (contains? strings "Execution paused — 1 filled · 1 not sent"))
+    (is (not-any? #(str/includes? % "rejected") strings))
+    (is (= [[:actions/resume-portfolio-optimizer-execution]]
+           (click-actions (node-by-role view-node "portfolio-optimizer-execution-resume")))))
+  (let [view-node (scenario-view :execution
+                                 {:execution {:status :blocked
+                                              :history [{:attempt-id "exec_4001" :status :blocked
+                                                         :rows [{:instrument-id "perp:ETH" :status :skipped
+                                                                 :reason :aborted :side :sell
+                                                                 :delta-notional-usd -500}]}]}
+                                  :execution-modal {:open? true :phase :staged :plan staged-plan}})
+        band (node-by-role view-node "portfolio-optimizer-execution-control-band")]
+    (is (= "halted" (get-in band [1 :data-phase])) "paused before any send")
+    (is (contains? (set (collect-strings band)) "Execution paused — 0 filled · 1 not sent"))
+    (is (some? (node-by-role view-node "portfolio-optimizer-execution-resume")))))
+
 (deftest execution-tab-read-only-disables-arm-and-shows-message-test
   (let [message "Spectate Mode is read-only. Stop Spectate Mode to place trades or move funds."
         view-node (scenario-view :execution

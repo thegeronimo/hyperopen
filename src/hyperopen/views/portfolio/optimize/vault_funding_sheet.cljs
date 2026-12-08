@@ -225,7 +225,7 @@
   (let [rows (:rows plan)
         after-total (reduce + 0 (map :after rows))
         held-total (reduce + 0 (map :held rows))
-        {:keys [withdraw deposit leftover]} (:totals plan)
+        {:keys [withdraw commission deposit leftover]} (:totals plan)
         n-steps (count (:steps plan))]
     [:div {:class ["flex" "flex-col"]}
      (vault-funding-split/split-picker funding state)
@@ -289,6 +289,10 @@
       [:div {:class ["flex" "flex-wrap" "gap-6"]}
        [:div [:div {:class ["text-xs" "text-trading-muted"]} "Withdraw"]
         [:div {:class ["num" "text-base" "text-[#e2b545]"] :data-role "portfolio-optimizer-vault-funding-total-withdraw"} (usd withdraw)]]
+       (when (and (number? commission) (>= commission 0.01))
+         [:div {:title "The vault leader's share of the profit in what you withdraw. It is kept back from the withdrawal, so it is not planned as a deposit."}
+          [:div {:class ["text-xs" "text-trading-muted"]} "Leader commission (est.)"]
+          [:div {:class ["num" "text-base"] :data-role "portfolio-optimizer-vault-funding-total-commission"} (usd commission)]])
        [:div [:div {:class ["text-xs" "text-trading-muted"]} "Deposit"]
         [:div {:class ["num" "text-base" "text-ho-accent-bright"] :data-role "portfolio-optimizer-vault-funding-total-deposit"} (usd deposit)]]
        [:div [:div {:class ["text-xs" "text-trading-muted"]} "Stays as cash"]
