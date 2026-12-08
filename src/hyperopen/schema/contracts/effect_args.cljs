@@ -319,7 +319,8 @@
                   #(contains? % :coin)
                   #(contains? % :side)
                   #(or (nil? (:coin %)) (string? (:coin %)))
-                  #(contains? #{:long :short} (:side %)))))
+                  #(contains? #{:long :short} (:side %))
+                  #(or (nil? (:stamp-ms %)) (number? (:stamp-ms %))))))
 (s/def ::copy-pnl-share-link-args (s/tuple (s/nilable string?)))
 (s/def ::resolve-pnl-share-icon-args (s/tuple ::common/non-empty-string))
 

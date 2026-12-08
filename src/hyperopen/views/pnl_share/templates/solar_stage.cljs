@@ -41,11 +41,12 @@
       :else (str "+" digits))))
 
 (defn status-text
-  [outcome]
-  (case outcome
-    :profit "UNREALIZED PROFIT"
-    :loss "UNREALIZED LOSS"
-    "UNREALIZED P&L"))
+  [{:keys [outcome realized?]}]
+  (str (if realized? "REALIZED" "UNREALIZED")
+       (case outcome
+         :profit " PROFIT"
+         :loss " LOSS"
+         " P&L")))
 
 (defn held-label
   [{:keys [held-text]}]
