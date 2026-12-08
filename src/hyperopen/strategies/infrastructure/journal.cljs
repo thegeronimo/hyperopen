@@ -155,13 +155,16 @@
 
 (defn journaled-run
   "The run as every guard should see it: the run row with the committed
-  kill-switch request latched onto it."
+  kill-switch request latched onto it. A request the run row does not know
+  yet is a pending one, so the passes start from it."
   [rows run-id]
   (let [run (get-in (decode-run-rows rows) [:runs run-id])
         requested-at (flatten-requested-at rows run-id)]
     (cond-> run
       (and run requested-at (nil? (:flatten-requested-at-ms run)))
-      (assoc :flatten-requested-at-ms requested-at))))
+      (assoc :flatten-requested-at-ms requested-at
+             :flatten-requested? (not (or (contracts/terminal-run-state? (:state run)) (= :flat (:state run))))
+             :flatten-passes 0))))
 
 (defn load-run!
   "Promise of `{:run run-or-nil :attempted-cloids #{cloid} :attempt-counts
@@ -175,6 +178,13 @@
                  :attempted-cloids (attempted-cloids rows run-id)
                  :attempt-counts (attempt-counts rows run-id)})))))
 
+(defn decode-run-rows-with-requests
+  "`decode-run-rows`, with every run carrying its committed kill-switch
+  request, so a reload never forgets a Flatten whose run commit did not land."
+  [rows]
+  (let [decoded (decode-run-rows rows)]
+    (assoc decoded :runs (into {} (map (fn [[id _]] [id (journaled-run rows id)])) (:runs decoded)))))
+
 (defn load-runs!
   "Promise of `{:runs {run-id run} :unreadable [record-id ...]}`. Rejects when
   the journal cannot be read, so an unreadable journal blocks new work rather
@@ -182,4 +192,4 @@
   ([] (load-runs! {}))
   ([opts]
    (-> (idb/get-all-json-strict! idb/strategies-journal-store opts)
-       (.then decode-run-rows))))
+       (.then decode-run-rows-with-requests))))

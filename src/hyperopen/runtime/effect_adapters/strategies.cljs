@@ -65,7 +65,7 @@
   commit replaces the tab's copy with the journal's. A flatten request is
   first written as its own row without the lock, so a send already past its
   first guard sees it before HTTP."
-  [store {:keys [run step-id]}]
+  [store {:keys [run step-id press?]}]
   (-> (if (and (live-cycle/flatten-latched? run) (live-cycle/live-run? run))
         (journal/commit-flatten-request! (:id run) (:flatten-requested-at-ms run))
         (js/Promise.resolve nil))
@@ -74,7 +74,7 @@
                  (fn []
                    (-> (journal/load-run! (:id run))
                        (.then (fn [journaled]
-                                (let [{:keys [refused] reconciled :run} (live-cycle/reconcile-commit (:run journaled) run (platform/now-ms))]
+                                (let [{:keys [refused] reconciled :run} (live-cycle/reconcile-commit (:run journaled) run (platform/now-ms) (true? press?))]
                                   (if refused
                                     (nxr/dispatch store nil
                                                   [[:actions/strategies-run-committed

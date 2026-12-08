@@ -61,7 +61,13 @@
         [_ a2] (journal/attempt-row {:run-id "r" :kind :exit :nonce 2 :cloids ["0xb"] :at-ms 2})
         [_ a3] (journal/attempt-row {:run-id "r" :kind :flatten :nonce 3 :cloids ["0xc"] :at-ms 3})]
     (is (= 42 (:flatten-requested-at-ms (journal/journaled-run [run-row request] "r"))))
+    (is (true? (:flatten-requested? (journal/journaled-run [run-row request] "r"))) "a request the run row lacks is pending")
+    (is (= 0 (:flatten-passes (journal/journaled-run [run-row request] "r"))))
+    (is (false? (:flatten-requested? (journal/journaled-run [(second (journal/run-row (assoc run :state :flat) 1)) request] "r"))))
     (is (nil? (:flatten-requested-at-ms (journal/journaled-run [run-row] "r"))))
     (is (nil? (journal/journaled-run [request] "r")) "a request without a run is not a run")
     (is (= {:exit 2 :flatten 1} (journal/attempt-counts [run-row request a1 a2 a3] "r")))
+    (is (true? (get-in (journal/decode-run-rows-with-requests [run-row request a1]) [:runs "r" :flatten-requested?]))
+        "a reload carries the pending request")
+    (is (nil? (get-in (journal/decode-run-rows-with-requests [run-row]) [:runs "r" :flatten-requested?])))
     (is (= {} (journal/attempt-counts [run-row] "r")))))

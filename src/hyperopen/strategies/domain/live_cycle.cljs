@@ -401,15 +401,19 @@
   the journal holds now: `{:run run}` or `{:refused reason}`. A tab
   commits from its own projection, which may be behind another tab's, so a
   run that has ended is never written again, a run is never moved backwards
-  in state or in `:revision` (except that a flatten request pressed on a
-  stale copy is applied to the current one), the flatten latch and the pass
-  count are carried forward, and order records the journal has are kept.
-  Every accepted commit takes the next revision."
-  [journaled incoming now-ms]
+  in state or in `:revision` (a behind commit that carries order records the
+  journal lacks gives them to the journal's run instead), a Flatten press
+  (`press?`) is applied to the journal's run whenever no request is pending
+  there, the flatten latch and the pass count of a pending request are
+  carried forward, and order records the journal has are kept. Every
+  accepted commit takes the next revision."
+  ([journaled incoming now-ms] (reconcile-commit journaled incoming now-ms false))
+  ([journaled incoming now-ms press?]
   (let [revision (fn [run] (or (:revision run) 0))
         behind? (or (contracts/run-state-after? (:state journaled) (:state incoming))
                     (< (revision incoming) (revision journaled)))
-        new-request? (and (flatten-latched? incoming) (not (flatten-latched? journaled)))]
+        new-request? (and press? (not (true? (:flatten-requested? journaled))))
+        missing-orders (apply dissoc (:orders incoming) (keys (:orders journaled)))]
     (cond
       (nil? journaled)
       {:run (assoc incoming :revision 1)}
@@ -417,17 +421,26 @@
       (contracts/terminal-run-state? (:state journaled))
       {:refused :run/ended}
 
+      new-request?
+      {:run (assoc (request-flatten journaled now-ms) :revision (inc (revision journaled)))}
+
+      (and behind? (seq missing-orders))
+      {:run (-> journaled
+                (update :orders merge missing-orders)
+                (assoc :revision (inc (revision journaled))))}
+
       behind?
-      (if new-request?
-        {:run (assoc (request-flatten journaled now-ms) :revision (inc (revision journaled)))}
-        {:refused :run/stale})
+      {:refused :run/stale}
 
       :else
       {:run (cond-> (-> incoming
                         (update :orders #(merge % (:orders journaled)))
                         (assoc :revision (inc (revision journaled))
-                               :flatten-passes (max (or (:flatten-passes incoming) 0) (or (:flatten-passes journaled) 0))))
+                               :flatten-passes (if (and (true? (:flatten-requested? incoming))
+                                                        (false? (:flatten-requested? journaled)))
+                                                 (or (:flatten-passes incoming) 0)
+                                                 (max (or (:flatten-passes incoming) 0) (or (:flatten-passes journaled) 0)))))
               (and (flatten-latched? journaled) (not (flatten-latched? incoming)))
               (assoc :flatten-requested-at-ms (:flatten-requested-at-ms journaled)
                      :flatten-requested? (and (not (contracts/terminal-run-state? (:state incoming)))
-                                              (true? (:flatten-requested? journaled)))))})))
+                                              (true? (:flatten-requested? journaled)))))}))))

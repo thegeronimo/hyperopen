@@ -270,10 +270,28 @@
         "the pass count never goes backwards")
     (testing "a flatten pressed on a stale copy is applied to the journal's run"
       (let [stale (live-cycle/request-flatten (assoc run :state :entry-approved) now)
-            {:keys [run] :as result} (live-cycle/reconcile-commit run stale now)]
+            {:keys [run] :as result} (live-cycle/reconcile-commit run stale now true)]
         (is (nil? (:refused result)))
         (is (= :holding (:state run)))
         (is (= now (:flatten-requested-at-ms run)))))
+    (testing "a press re-arms an exhausted request even from a behind copy, but a stale pass commit does not"
+      (let [spent (assoc (live-cycle/request-flatten run 3) :flatten-requested? false :flatten-passes 5 :revision 10)
+            behind-press (live-cycle/request-flatten (assoc run :revision 7) 9)
+            {:keys [run] :as result} (live-cycle/reconcile-commit spent behind-press 9 true)]
+        (is (nil? (:refused result)))
+        (is (true? (:flatten-requested? run)))
+        (is (= 0 (:flatten-passes run)))
+        (is (= 3 (:flatten-requested-at-ms run)) "the first latch stays")
+        (is (= 11 (:revision run)))
+        (is (= {:refused :run/stale} (live-cycle/reconcile-commit spent behind-press 9)) "without the press mark it is just a stale commit")))
+    (testing "a behind commit that carries order records the journal lacks gives them to the journal's run"
+      (let [ahead (assoc run :revision 5 :state :exit-submitted)
+            behind (-> run (assoc :revision 4 :state :entering) (assoc-in [:orders "0xlate"] {:cloid "0xlate" :status :filled}))
+            {:keys [run] :as result} (live-cycle/reconcile-commit ahead behind now)]
+        (is (nil? (:refused result)))
+        (is (= :exit-submitted (:state run)))
+        (is (contains? (:orders run) "0xlate"))
+        (is (= 6 (:revision run)))))
     (testing "the latch and the journal's order records are carried forward"
       (let [journaled (-> run (live-cycle/request-flatten 3) (assoc-in [:orders "0xnew"] {:cloid "0xnew" :status :unknown}))
             {:keys [run]} (live-cycle/reconcile-commit journaled (assoc run :state :exit-submitted) now)]

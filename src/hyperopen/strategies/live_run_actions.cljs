@@ -119,7 +119,7 @@
     (cond
       (= :flat (:state run)) []
       (true? (:flatten-requested? run)) []
-      (live-cycle/live-run? run) [(run-actions/commit-effect (live-cycle/request-flatten run now-ms) :flatten)]
+      (live-cycle/live-run? run) [(assoc-in (run-actions/commit-effect (live-cycle/request-flatten run now-ms) :flatten) [2 :press?] true)]
       :else [(run-actions/commit-effect (live-cycle/abort run now-ms "Flattened by the user") :flatten)])
     []))
 

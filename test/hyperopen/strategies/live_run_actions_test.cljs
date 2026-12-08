@@ -5,6 +5,7 @@
             [hyperopen.strategies.domain.cycle :as cycle]
             [hyperopen.strategies.domain.live-cycle :as live-cycle]
             [hyperopen.strategies.fixtures :as fx]
+            [hyperopen.strategies.infrastructure.journal :as journal]
             [hyperopen.strategies.live-run-actions :as live-run-actions]
             [hyperopen.strategies.application.sleeves :as sleeves]
             [hyperopen.strategies.registry :as registry]
@@ -182,6 +183,7 @@
   [state at-ms]
   (let [effects (:effects (run-action state live-run-actions/flatten-sleeve sleeve-id))
         _ (is (= [:commit-run] (mapv second (io effects))) "the request is a journal commit and nothing else")
+        _ (is (true? (get-in (first (io effects)) [2 :press?])) "marked as a press so the journal re-arms an exhausted request")
         state (committed-run state effects)
         {:keys [effects] ticked :state} (run-action state run-actions/tick at-ms)]
     {:state ticked :effects effects :run (sleeves/current-run state sleeve-id)}))
@@ -249,6 +251,29 @@
         "a flat run only needs its reconcile")
     (is (= [] (live-run-actions/flatten-sleeve (base-state {:runs {(:id run) (:run pressed)}}) sleeve-id))
         "pressing again while passes are pending changes nothing")))
+
+(deftest a-flatten-pressed-on-a-behind-copy-still-flattens-test
+  (let [{:keys [saturday-12-00]} fx/january
+        run (signal-taken-run)
+        ahead (assoc run :state :entry-pending :revision 3)
+        behind (live-cycle/request-flatten (assoc run :revision 2) saturday-12-00)
+        [_ run-row] (journal/run-row ahead 1)
+        [_ request] (journal/flatten-request-row (:id run) saturday-12-00)
+        journaled (journal/journaled-run [run-row request] (:id run))
+        result (live-cycle/reconcile-commit journaled behind saturday-12-00)
+        shown (or (:run result) journaled)
+        state (base-state {:runs {(:id run) shown}})
+        {:keys [effects]} (run-action state run-actions/tick (+ saturday-12-00 1000))]
+    (is (= :run/stale (:refused result)) "the behind copy is refused and the tab takes the journal's run")
+    (is (= :entry-pending (:state shown)))
+    (is (true? (:flatten-requested? shown)))
+    (is (= [:flatten] (mapv second (io effects))) "the next tick flattens rather than waiting for approval")
+    (testing "a press after an exhausted request starts the passes again"
+      (let [spent (assoc (live-cycle/request-flatten ahead 1) :flatten-requested? false :flatten-passes 5)
+            again (live-cycle/request-flatten (assoc spent :flatten-requested? false) 9)
+            {:keys [run]} (live-cycle/reconcile-commit spent again 9 true)]
+        (is (= 0 (:flatten-passes run)))
+        (is (true? (:flatten-requested? run)))))))
 
 (deftest trims-are-sent-by-the-tick-test
   (let [{:keys [saturday-12-00]} fx/january
