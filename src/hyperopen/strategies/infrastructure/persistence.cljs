@@ -1,6 +1,6 @@
 (ns hyperopen.strategies.infrastructure.persistence
   "Strategies sleeves and imported documents in IndexedDB through the shared
-  boundary (HO-SPEC-015 13.3, `docs/BROWSER_STORAGE.md`).
+  boundary (HO-SPEC-015 13.3).
 
   Each row is `{:record-id :schema-version :saved-at-ms :edn}` where `:edn`
   is the sleeve or document printed as EDN, so keywords, keyword-keyed maps

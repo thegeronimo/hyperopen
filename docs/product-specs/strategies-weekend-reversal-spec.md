@@ -261,4 +261,4 @@ Code-tier documents, when that release exists, additionally show a warning that 
 
 ## 14 Sources
 
-Research note: "Weekend relative-reversal strategy on Hyperliquid equity perps: implementation spec", 7 December 2026. Hyperliquid public info API. Vol Range specification [HO-SPEC-014](/hyperopen/docs/product-specs/vol-range-implementation-spec.md) for the execution foundations this sleeve reuses.
+Research note: "Weekend relative-reversal strategy on Hyperliquid equity perps: implementation spec", 7 December 2026. Hyperliquid public info API. The Vol Range specification (HO-SPEC-014, since pruned from the repository) for the execution foundations this sleeve reuses.
