@@ -85,6 +85,19 @@
                             (margin-errors-of out)))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
+(deftest a-blank-dex-name-reads-as-the-plain-perps-account-property-test
+  (let [result (tc/quick-check
+                100
+                (prop/for-all [dex (gen/elements [nil "" " " "   " "\t"])
+                               leverage leverage-gen
+                               available available-gen
+                               error funds-error-gen]
+                  (let [[e] (plan-margin/margin-errors {:leverage leverage :available available}
+                                                       {:dex dex :quote-symbol "USDC"} [error])]
+                    (and (str/includes? (:message e) " your perps account.")
+                         (not (re-find #"your\s+\s" (:message e)))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
 (deftest margin-errors-state-the-margin-needed-only-for-quote-notional-shortfalls-property-test
   (let [result (tc/quick-check
                 200

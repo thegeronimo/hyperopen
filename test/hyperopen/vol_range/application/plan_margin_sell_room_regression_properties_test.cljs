@@ -47,12 +47,15 @@
                   (let [room (num-of (room-of q capacity prices fee))
                         long-q (max 0 (js/parseFloat q))
                         top (apply max (map js/parseFloat prices))
-                        per-unit (* top (+ 1 (max 0 (if fee (js/parseFloat fee) 0))))
-                        expected (+ long-q (/ (js/parseFloat capacity) per-unit))]
+                        fee-rate (max 0 (if fee (js/parseFloat fee) 0))
+                        per-unit (* top (+ 1 fee-rate))
+                        short-capacity (max 0 (- (js/parseFloat capacity) (* long-q top fee-rate)))
+                        expected (+ long-q (/ short-capacity per-unit))]
                     (and (close? room expected)
                          (>= room long-q)
-                         (<= (* (- room long-q) per-unit)
-                             (* (js/parseFloat capacity) (+ 1 1e-12)))))))]
+                         (or (= room long-q)
+                             (<= (+ (* (- room long-q) top) (* room top fee-rate))
+                                 (* (js/parseFloat capacity) (+ 1 1e-9))))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (deftest perp-sell-room-without-margin-or-rung-prices-is-the-long-property-test
@@ -182,6 +185,21 @@
                     (and (or sellable? (pos? position) (some? core) (< withdrawable 100))
                          (or (not sellable?)
                              (empty? (sell-margin-errors (sell-plan (assoc c :quantity excess)))))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(def ^:private cored-long-gen
+  (gen/let [position (gen/choose 1 30)
+            withdrawable (gen/choose 0 40)
+            core (gen/elements [-10 -30])]
+    {:position position :withdrawable withdrawable :core core :resting 0}))
+
+(deftest a-sell-shortcut-through-a-long-into-a-protected-short-is-never-refused-for-margin-property-test
+  (let [result (tc/quick-check
+                100
+                (prop/for-all [c cored-long-gen]
+                  (let [excess (excess-of c)]
+                    (or (not (pos? (js/parseFloat excess)))
+                        (empty? (sell-margin-errors (sell-plan (assoc c :quantity excess))))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (deftest a-long-without-a-protected-core-never-shortcuts-past-the-long-property-test
