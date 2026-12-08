@@ -554,6 +554,21 @@ def submitPolicyVectors : Clj :=
                                       (some "Placement isn't available yet.")
                                       false)]
     ,mapClj
+       -- A TWAP request has no TP/SL children, so an enabled leg left on a TWAP form
+       -- is dropped before validation: it neither blocks submit nor is checked.
+       [kv "id" (.keyword "submit-twap-drops-enabled-tpsl-legs")
+       ,kv "context" basePerpContext
+       ,kv "identity" (identity false)
+       ,kv "spectate-mode-message" .nil
+       ,kv "form" (form "twap" "buy" "1" "" none none
+                        (some (tpSlLeg true none))
+                        (some (tpSlLeg true none))
+                        (some (twapClj 0 30 false))
+                        none)
+       ,kv "options" (options "submit" none (some true))
+       ,kv "expected" (submitExpected "twap" "buy" "1" "" false [] []
+                                      none false none true)]
+    ,mapClj
        [kv "id" (.keyword "submit-ready")
        ,kv "context" basePerpContext
        ,kv "identity" (identity false)

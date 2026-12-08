@@ -174,3 +174,25 @@
         (is (= (get-in expected [:order-form-runtime :error])
                (get-in actual [:order-form-runtime :error])))))))
 )
+
+(deftest twap-vectors-conform-to-generated-spec-test
+  (doseq [{:keys [id input expected]} vectors/twap-vectors]
+    (testing (name id)
+      (let [state (state-with (:order-form input) (:order-form-ui input))
+            actual (transitions/update-order-form state [:type] :twap)
+            projection (contracts/transition-projection actual)]
+        (contracts/assert-transition-projection!
+         projection
+         {:vector id})
+        (is (= (get-in expected [:order-form :type])
+               (get-in actual [:order-form :type])))
+        (is (= (get-in expected [:order-form :tp :enabled?])
+               (get-in actual [:order-form :tp :enabled?])))
+        (is (= (get-in expected [:order-form :sl :enabled?])
+               (get-in actual [:order-form :sl :enabled?])))
+        (is (= (get-in expected [:order-form-ui :entry-mode])
+               (get-in actual [:order-form-ui :entry-mode])))
+        (is (= (get-in expected [:order-form-ui :tpsl-panel-open?])
+               (get-in actual [:order-form-ui :tpsl-panel-open?])))
+        (is (= (get-in expected [:order-form-ui :tpsl-unit-dropdown-open?])
+               (get-in actual [:order-form-ui :tpsl-unit-dropdown-open?])))))))

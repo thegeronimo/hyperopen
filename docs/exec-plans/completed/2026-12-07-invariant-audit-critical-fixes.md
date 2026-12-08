@@ -66,7 +66,6 @@ All 11 items are fixed with regression tests. `npm run gates` passed 33/34 with 
 
 Left open, not part of the 11:
 
-- The Lean `OrderFormOwnership` and `TradingSubmitPolicy` models still describe TWAP with TP/SL.
 - The remaining 43 high-severity audit findings.
 
 Follow-up on 2026-12-07 closed four items that were first left open:
@@ -75,3 +74,8 @@ Follow-up on 2026-12-07 closed four items that were first left open:
 - A running TWAP row reads "TWAP running" instead of "open".
 - A duplicate-cloid refusal is recorded as a failed row with an unknown outcome, never as a fill.
 - `hyperunit/fee-value->number` parses wire number strings, including exponent form.
+
+Follow-up on 2026-12-08 for the formal surfaces:
+
+- `OrderFormOwnership` gained an effective-UI vector (TWAP closes the TP/SL panel) and a transition vector (switching to TWAP disables both legs), with a new conformance check.
+- `TradingSubmitPolicy` gained a submit vector: a TWAP form with enabled TP/SL legs is submittable with no TP/SL errors. To make it hold at the kernel, `prepare-order-form-for-submit` now disables TP/SL legs on order types whose request cannot carry them, instead of trusting the caller's normalization. The vector fails without that change.

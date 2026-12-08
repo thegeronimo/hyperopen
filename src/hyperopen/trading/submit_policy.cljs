@@ -3,6 +3,7 @@
             [hyperopen.domain.trading :as trading-domain]
             [hyperopen.domain.trading.market :as trading-market]
             [hyperopen.trading.order-form-state :as order-form-state]
+            [hyperopen.trading.order-type-registry :as order-type-registry]
             [hyperopen.trading.vol-range-draft :as vol-range-draft]))
 
 (def ^:private isolated-only-margin-modes
@@ -57,11 +58,21 @@
   [trading-context]
   (trading-market/outcome-market-context? trading-context))
 
+(defn- without-unsupported-tpsl-legs
+  [form]
+  (if (order-type-registry/supports-tpsl? (:type form))
+    form
+    (cond-> form
+      (map? (:tp form)) (assoc-in [:tp :enabled?] false)
+      (map? (:sl form)) (assoc-in [:sl :enabled?] false))))
+
 (defn prepare-order-form-for-submit
   "Return a prepared submit form and market-price availability flag.
-   Expects a reduced trading context and an already-normalized order form."
+   Expects a reduced trading context and an already-normalized order form.
+   TP/SL legs on an order type whose request cannot carry them are disabled,
+   so validation never checks a leg the request would omit."
   [trading-context normalized-form]
-  (let [normalized-form* (or normalized-form {})
+  (let [normalized-form* (without-unsupported-tpsl-legs (or normalized-form {}))
         market-form (when (= :market (:type normalized-form*))
                       (trading-domain/apply-market-price trading-context normalized-form*))
         form-with-market (or market-form normalized-form*)
