@@ -324,6 +324,7 @@
             [hyperopen.portfolio.optimizer.application.engine-equal-risk-test]
             [hyperopen.portfolio.optimizer.application.engine-history-window-test]
             [hyperopen.portfolio.optimizer.application.engine-inverse-volatility-test]
+            [hyperopen.portfolio.optimizer.application.engine-long-only-book-test]
             [hyperopen.portfolio.optimizer.application.engine-progress-test]
             [hyperopen.portfolio.optimizer.application.engine-return-inputs-memo-test]
             [hyperopen.portfolio.optimizer.application.engine-solve-test]
@@ -614,6 +615,7 @@
             [hyperopen.state.app-defaults-test]
             [hyperopen.state.trading-test]
             [hyperopen.state.trading.identity-and-submit-policy-test]
+            [hyperopen.state.trading.liquidation-projection-test]
             [hyperopen.state.trading.market-position-lookup-test]
             [hyperopen.state.trading.market-summary-test]
             [hyperopen.state.trading.order-form-key-policy-test]
@@ -1516,6 +1518,7 @@
              'hyperopen.portfolio.optimizer.application.engine-equal-risk-test
              'hyperopen.portfolio.optimizer.application.engine-history-window-test
              'hyperopen.portfolio.optimizer.application.engine-inverse-volatility-test
+             'hyperopen.portfolio.optimizer.application.engine-long-only-book-test
              'hyperopen.portfolio.optimizer.application.engine-progress-test
              'hyperopen.portfolio.optimizer.application.engine-return-inputs-memo-test
              'hyperopen.portfolio.optimizer.application.engine-solve-test
@@ -1806,6 +1809,7 @@
              'hyperopen.state.app-defaults-test
              'hyperopen.state.trading-test
              'hyperopen.state.trading.identity-and-submit-policy-test
+             'hyperopen.state.trading.liquidation-projection-test
              'hyperopen.state.trading.market-position-lookup-test
              'hyperopen.state.trading.market-summary-test
              'hyperopen.state.trading.order-form-key-policy-test

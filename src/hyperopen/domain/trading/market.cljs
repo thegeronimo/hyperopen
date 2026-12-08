@@ -3,7 +3,8 @@
             [hyperopen.domain.market.instrument :as instrument]
             [hyperopen.domain.trading.position-lookup :as position-lookup]
             [hyperopen.domain.trading.core :as core]
-            [hyperopen.domain.trading.fees :as fees]))
+            [hyperopen.domain.trading.fees :as fees]
+            [hyperopen.domain.trading.liquidation :as liquidation]))
 
 (defn unified-account-mode? [context]
   (= :unified (get-in context [:account :mode])))
@@ -138,36 +139,6 @@
                   :else :flat)
      :liquidation-price (when (and (number? liquidation) (pos? liquidation))
                           liquidation)}))
-
-(defn- estimated-maintenance-margin
-  "Approximate maintenance requirement using market max leverage.
-   This provides a deterministic liquidation estimate for new/flat positions."
-  [context order-value]
-  (let [max-lev (core/market-max-leverage context)]
-    (when (and (number? order-value)
-               (pos? order-value)
-               (number? max-lev)
-               (pos? max-lev))
-      (/ order-value max-lev))))
-
-(defn- projected-liquidation-price
-  [context form available ref-price order-value]
-  (let [size (core/parse-num (:size form))
-        side (:side form)
-        maintenance-margin (estimated-maintenance-margin context order-value)]
-    (when (and (number? available)
-               (number? ref-price)
-               (pos? ref-price)
-               (number? size)
-               (pos? size)
-               (number? maintenance-margin))
-      (let [collateral-buffer (- available maintenance-margin)
-            projected (if (= side :sell)
-                        (+ ref-price (/ collateral-buffer size))
-                        (- ref-price (/ collateral-buffer size)))]
-        (when (and (number? projected)
-                   (pos? projected))
-          projected)))))
 
 (defn- size-decimals [context]
   (let [sz-decimals (get-in context [:market :szDecimals])
@@ -564,8 +535,9 @@
                            (/ order-value leverage))
          position (current-position-summary context)
          liquidation-price (when-not spot?
-                             (or (:liquidation-price position)
-                                 (projected-liquidation-price context form available ref-price order-value)))
+                             (liquidation/order-liquidation-price
+                              context form ref-price (position-for-market context)
+                              (not (or portfolio-margin? (unified-account-mode? context)))))
          market-order? (= :market requested-type)
          slippage-est (if market-order?
                         (market-slippage-estimate-pct context form)

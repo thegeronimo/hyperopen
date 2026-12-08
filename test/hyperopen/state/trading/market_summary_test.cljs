@@ -93,7 +93,7 @@
       (is (= 750 (:available-to-trade summary)))
       (is (= 200 (:order-value summary)))
       (is (= 10 (:margin-required summary)))
-      (is (= 80 (:liquidation-price summary)))
+      (is (nil? (:liquidation-price summary)))
       (is (= default-fee-quote (:fees summary)))))
 
   (testing "summary falls back deterministically when data is missing"
@@ -222,17 +222,17 @@
         short-form (assoc long-form :side :sell)
         long-summary (trading/order-summary state long-form)
         short-summary (trading/order-summary state short-form)]
-    (is (approx= 52 (:liquidation-price long-summary)))
-    (is (approx= 148 (:liquidation-price short-summary)))))
+    (is (approx= (- 100 (/ 98 2 0.99)) (:liquidation-price long-summary)))
+    (is (approx= (+ 100 (/ 98 2 1.01)) (:liquidation-price short-summary)))))
 
-(deftest order-summary-prefers-position-liquidation-over-projected-liquidation-test
-  (let [form (assoc (trading/default-order-form)
-                    :type :limit
-                    :side :buy
-                    :size "2"
-                    :price "100")
-        summary (trading/order-summary base-state form)]
-    (is (= 80 (:liquidation-price summary)))))
+(deftest order-summary-projects-the-position-after-the-fill-test
+  (let [flip (assoc (trading/default-order-form) :type :limit :side :sell :size "1" :price "100")
+        no-size (assoc flip :size "")]
+    (is (approx= (+ 100 (/ (- 1000 (/ 50 80)) 0.5 1.0125))
+                 (:liquidation-price (trading/order-summary base-state flip)))
+        "selling 1 against a 0.5 long leaves a 0.5 short, not the long's 80")
+    (is (= 80 (:liquidation-price (trading/order-summary base-state no-size)))
+        "without an order the ticket shows the position's own price")))
 
 (deftest market-slippage-estimate-uses-orderbook-depth-for-buy-side-test
   (let [state {:active-asset "BTC"

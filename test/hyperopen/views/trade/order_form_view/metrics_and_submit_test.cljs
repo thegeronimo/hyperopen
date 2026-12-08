@@ -94,7 +94,7 @@
                                                                          :totalMarginUsed "0"}
                                                          :assetPositions []}}))
         view-node (view/order-form-view state)]
-    (is (= "$52.00" (metric-value-text view-node "Liquidation Price")))))
+    (is (= "$50.51" (metric-value-text view-node "Liquidation Price")))))
 
 (deftest liquidation-price-na-renders-hyperliquid-tooltip-copy-test
   (let [view-node (view/order-form-view (base-state {:type :limit :size "" :price ""}))
