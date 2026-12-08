@@ -485,6 +485,17 @@
       (is (= #{["src/hyperopen/core.cljs" "references missing repo path: docs/missing-spec.md"]}
              (dangling-messages root))))))
 
+(deftest repo-root-prefixed-paths-are-checked
+  (with-temp-repo
+    (fn [root]
+      (baseline-files! root)
+      (write-file! root "docs/real.md" "# Real\n")
+      (write-file! root "tools/x/routing.json" "{\"refs\": [\"/hyperopen/docs/real.md\", \"/hyperopen/docs/gone.md\"]}\n")
+      (write-file! root "docs/notes.md" "See `/hyperopen/docs/real.md` and `/hyperopen/src/gone.cljs`.\n")
+      (is (= #{["tools/x/routing.json" "references missing repo path: docs/gone.md"]
+               ["docs/notes.md" "references missing repo path: src/gone.cljs"]}
+             (dangling-messages root))))))
+
 (deftest test-files-naming-missing-paths-are-not-reported
   (with-temp-repo
     (fn [root]

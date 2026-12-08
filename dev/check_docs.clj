@@ -562,7 +562,7 @@
   [prefixes raw]
   (let [candidate (str/trim raw)]
     (when-not (or (str/blank? candidate) (reference-glob-or-placeholder? candidate))
-      (let [clean (strip-reference-suffix candidate)]
+      (let [clean (str/replace-first (strip-reference-suffix candidate) #"^/hyperopen/" "")]
         (when (and (not (str/blank? clean))
                    (or (some #(str/starts-with? clean %) prefixes)
                        (all-caps-root-file? clean)))
@@ -618,7 +618,7 @@
 
 (defn code-reference-pattern
   [prefixes]
-  (re-pattern (str "(?<![A-Za-z0-9_./-])((?:"
+  (re-pattern (str "(?<![A-Za-z0-9_./-])(?:/hyperopen/)?((?:"
                    (str/join "|" (map #(java.util.regex.Pattern/quote %) prefixes))
                    ")[A-Za-z0-9_./-]*\\.md)(?![A-Za-z0-9_-])")))
 

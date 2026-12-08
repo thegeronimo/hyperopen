@@ -17,11 +17,7 @@
         "[data-parity-id='order-form']",
         "[data-parity-id='account-equity']"
       ],
-      "referenceDocs": [
-        "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/BROWSER_TESTING.md",
-        "/hyperopen/docs/product-specs/hyperliquid-ui-affordance-parity-spec.md"
-      ],
+      "referenceDocs": [],
       "workbenchScenes": [
         "/hyperopen/portfolio/hyperopen/workbench/scenes/markets/active_asset_scenes.cljs",
         "/hyperopen/portfolio/hyperopen/workbench/scenes/markets/chart_controls_scenes.cljs",
@@ -40,8 +36,6 @@
         "[data-role='staking-validator-panel']"
       ],
       "referenceDocs": [
-        "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/BROWSER_TESTING.md",
         "/hyperopen/docs/exec-plans/completed/2026-03-12-staking-page-parity-and-workflows.md"
       ],
       "workbenchScenes": [],
@@ -56,11 +50,7 @@
         "[data-role='portfolio-chart-shell']",
         "[data-role='portfolio-account-table']"
       ],
-      "referenceDocs": [
-        "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/BROWSER_TESTING.md",
-        "/hyperopen/docs/product-specs/portfolio-page-parity-prd.md"
-      ],
+      "referenceDocs": [],
       "workbenchScenes": [
         "/hyperopen/portfolio/hyperopen/workbench/scenes/account/portfolio_chart_scenes.cljs"
       ],
@@ -80,8 +70,6 @@
         "[data-role='portfolio-optimizer-setup-bottom-actions']"
       ],
       "referenceDocs": [
-        "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/BROWSER_TESTING.md",
         "/hyperopen/docs/exec-plans/completed/2026-04-28-portfolio-optimizer-frontier-sweep-overlays.md"
       ],
       "workbenchScenes": [],
@@ -99,8 +87,6 @@
         "[data-role='portfolio-optimizer-target-exposure-table']"
       ],
       "referenceDocs": [
-        "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/BROWSER_TESTING.md",
         "/hyperopen/docs/exec-plans/completed/2026-04-28-portfolio-optimizer-frontier-sweep-overlays.md"
       ],
       "workbenchScenes": [
@@ -119,11 +105,7 @@
         "[data-role='portfolio-inspection-header']",
         "[data-role='portfolio-account-table']"
       ],
-      "referenceDocs": [
-        "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/BROWSER_TESTING.md",
-        "/hyperopen/docs/product-specs/portfolio-page-parity-prd.md"
-      ],
+      "referenceDocs": [],
       "workbenchScenes": [
         "/hyperopen/portfolio/hyperopen/workbench/scenes/account/portfolio_chart_scenes.cljs"
       ],
@@ -141,11 +123,7 @@
         "[data-role='leaderboard-table']",
         "[data-role='leaderboard-mobile-list']"
       ],
-      "referenceDocs": [
-        "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/BROWSER_TESTING.md",
-        "/hyperopen/docs/product-specs/leaderboard-page-parity-prd.md"
-      ],
+      "referenceDocs": [],
       "workbenchScenes": [],
       "nativeControlAllowlist": []
     },
@@ -158,11 +136,7 @@
         "[data-role='referrals-hero']",
         "[data-role='referrals-table-panel']"
       ],
-      "referenceDocs": [
-        "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/BROWSER_TESTING.md",
-        "/hyperopen/docs/product-specs/referrals-page-parity-prd.md"
-      ],
+      "referenceDocs": [],
       "workbenchScenes": [],
       "nativeControlAllowlist": []
     },
@@ -174,10 +148,7 @@
         "[data-parity-id='vaults-root']",
         "[data-role='vault-row']"
       ],
-      "referenceDocs": [
-        "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/BROWSER_TESTING.md"
-      ],
+      "referenceDocs": [],
       "workbenchScenes": [
         "/hyperopen/portfolio/hyperopen/workbench/scenes/vaults/list_scenes.cljs"
       ],
@@ -192,10 +163,7 @@
         "[data-role='vault-detail-chart-plot-area']",
         "[data-role='vault-detail-performance-metrics-card']"
       ],
-      "referenceDocs": [
-        "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/BROWSER_TESTING.md"
-      ],
+      "referenceDocs": [],
       "workbenchScenes": [
         "/hyperopen/portfolio/hyperopen/workbench/scenes/vaults/detail_chart_scenes.cljs",
         "/hyperopen/portfolio/hyperopen/workbench/scenes/vaults/activity_scenes.cljs",
@@ -211,10 +179,7 @@
         "[data-parity-id='api-wallets-root']",
         "[data-role='api-wallets-table']"
       ],
-      "referenceDocs": [
-        "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/BROWSER_TESTING.md"
-      ],
+      "referenceDocs": [],
       "workbenchScenes": [
         "/hyperopen/portfolio/hyperopen/workbench/scenes/api/api_wallets_scenes.cljs"
       ],
@@ -229,8 +194,6 @@
         "[data-role='subaccounts-console']"
       ],
       "referenceDocs": [
-        "/hyperopen/docs/FRONTEND.md",
-        "/hyperopen/docs/BROWSER_TESTING.md",
         "/hyperopen/docs/exec-plans/completed/2026-06-03-hyperliquid-subaccounts.md"
       ],
       "workbenchScenes": [],

@@ -166,9 +166,6 @@ function buildBrowserPrompt({ issue, repoRoot, artifactPaths, specArtifact }) {
 Use this spec artifact:
 ${JSON.stringify(specArtifact, null, 2)}
 
-Follow:
-- /hyperopen/docs/BROWSER_TESTING.md
-
 If browser QA is not required, return a structured SKIPPED report with an explicit reason.
 
 If browser QA is required:
