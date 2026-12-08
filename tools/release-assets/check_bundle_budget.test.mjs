@@ -4,6 +4,7 @@ import zlib from "node:zlib";
 
 import {
   checkBudget,
+  measureBootChainGzipBytes,
   measureGzipBytes,
   renderBudgetFile,
   resolveMainArtifact,
@@ -72,4 +73,11 @@ test("renderBudgetFile produces parseable ratchet metadata", () => {
   assert.equal(parsed.main.gzipBytes, 691020);
   assert.equal(parsed.main.recordedOutputName, "main.97EDB0167F0DB3C4EB22CF3ED6C1C175.js");
   assert.match(parsed.comment, /advisory only/);
+});
+
+test("measureBootChainGzipBytes sums each boot module gzipped on its own", () => {
+  const lib = Buffer.from("function lib(){return 1}".repeat(50));
+  const main = Buffer.from("console.log('main');".repeat(40));
+  assert.equal(measureBootChainGzipBytes([lib, main]), measureGzipBytes(lib) + measureGzipBytes(main));
+  assert.equal(measureBootChainGzipBytes([main]), measureGzipBytes(main));
 });

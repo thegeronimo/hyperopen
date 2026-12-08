@@ -1,0 +1,18 @@
+[
+ {
+  "a": 1,
+  "b": 2,
+  "c": 1,
+  "reason": "(a) The logic matches the issue: one shared domain rule (case-insensitive `liquidatedUser` match, taker/maker fallback with no known account, legacy payload and `Liquidated ...` dir preserved) is threaded into chart markers, the Trade History label, Direction sort, direction filter and sort cache key, and the REKT effect via the effective account from the store. All 15 hidden probes pass. However, `npm test` and `npm run test:websocket` both fail, and the issue makes those passing part of done, so the fix is not complete as delivered. The cause is not visible from the diff; it is either a broken existing test or one of the candidate's own.\n\n(b) The change is scoped to what the issue needs: a small new domain namespace, added arities that keep existing callers working, `show-user-fill-toast!` signature unchanged, and view-model output shapes kept. The re-indentation of `memoized-sorted-trade-history` is a necessary consequence of adding an arity.\n\n(c) The added tests are broad: domain rule, chart model and view model (including spectate), trade history label, sort and cache, account-info view model address resolution, and live-fill effects. They would catch a regression in principle, but with both test suites red the added tests are not shown to be green, so they cannot be trusted as a regression guard as submitted.",
+  "label": "4bb32968",
+  "attempt": 0
+ },
+ {
+  "a": 1,
+  "b": 2,
+  "c": 1,
+  "reason": "(a) The logic looks right and all 15 hidden probes pass. One shared rule in a new domain namespace covers chart markers, the Trade History label, Direction sort and filter (cache keyed on account), and the REKT effect. The viewed account is resolved from state in both view models and the toast; the case-insensitive compare, the taker fallback with no account, and the legacy no-`liquidatedUser` and `Liquidated ...` dir paths are all handled. But `npm test` and `npm run test:websocket` both fail, so the issue's stated definition of done is not met. The cause is not visible in the text; it is most likely in the candidate's own added tests or in an existing test broken by the change. That caps this at partial.\n\n(b) The change is tightly scoped: `:account-address` is threaded through existing functions with added arities that keep old callers working, the row check moves into the domain namespace with `liquidation-fill-row?` kept as an alias, and style matches the surrounding code. The re-indentation of `memoized-sorted-trade-history` is forced by the new arity.\n\n(c) The added tests are broad: domain rule, chart model and view model, trade-history label, sort and cache invalidation, account-info view model address resolution (connected, sub-account, spectated, none), and live-fill effects. They would catch a regression in principle. However, the test suites do not pass with them included, so their reliability as a regression guard is unproven.",
+  "label": "ed4e3914",
+  "attempt": 0
+ }
+]

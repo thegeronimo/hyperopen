@@ -1,4 +1,7 @@
 (ns hyperopen.account.context
+  "Read-side identity is effective-account-address; [:wallet :address] is only
+  the signing owner. Gate every mutation on mutations-allowed?, never only in
+  views."
   (:require [clojure.string :as str]
             [hyperopen.portfolio.routes :as portfolio-routes]))
 

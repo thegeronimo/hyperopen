@@ -1,0 +1,18 @@
+[
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) All four expected behaviours are covered, and all 11 hidden probes and the three gates pass. A perp long with no protected core now sizes from the long minus resting sells (core forced to zero), so the shortcut cannot flip it. Short room (flat, short, negative core) is capped by a lot-quantised binary search against the real sell-margin check at rung prices with the fee reserve, so 100% is admitted. A typed flip is still refused as :plan/insufficient-margin with side :sell, and the message names both the closed long and the opened short, including in the zero-margin variant. The nothing-to-sell hint mentions the long when resting sells cover it. Spot paths are untouched. Minor nits only: the \"resting sells cover your long\" hint would also show for a long smaller than one lot, and the search assumes the margin check is monotonic in quantity.\n\n(b) The change is focused. Moving the perp margin code out of plan-core into a new namespace matches what the reference commit message describes (namespace size limit). It reuses the existing helpers and error contracts, keeps the error and hint codes, and adds the generated test-runner entries. The added :closes-long / :opens-short data keys are small and reasonable.\n\n(c) The new tests would catch a regression on each point: the 8\u21928 and 8-with-3-resting\u21925 sizing, the full shortcut admitted without going below zero, 100% admitted and one lot more refused for flat, short and negative-core cases, the exact flip message and data, the hint text for a covered long versus the margin hint when flat, and a round trip through set-vol-range-sell-quantity-percent including 25% and 50%.",
+  "label": "2fcd523b",
+  "attempt": 0
+ },
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) All four expected behaviours are covered. A perp long with no protected core sizes from the long minus resting sells (core treated as zero), so the shortcut cannot flip it. Short room (flat, short, negative core) is capped by a lot-quantised binary search against the same sell-margin check at real rung prices plus the fee reserve, so 100% is admitted. A typed 38 is still refused, with a message naming the 8 long and 30 short, including the zero-margin variant. The nothing-to-sell hint mentions the long when resting sells cover it. Spot paths are untouched. All 11 hidden probes and all three gates pass. Minor residual: the long-only hint assumes resting sells are the cause of a zero excess, which would misdescribe a long smaller than one lot.\n\n(b) The change is focused. Moving the perp margin code into a new namespace mirrors what the reference commit message describes (keeping plan-core under the size limit), and the moved code is otherwise unchanged apart from the flip additions. Refusal codes and the hint code are preserved, and the test runner is registered. Small nits only: slightly misaligned argument indentation in the margin-errors call, and new `:closes-long` / `:opens-short` data keys, which are reasonable.\n\n(c) The tests are strong. They cover 8 \u2192 8 and 8 with 3 resting \u2192 5, and that the full shortcut is admitted and never goes below zero. For flat, short and negative-core cases they check that 100% is admitted and one lot more is refused. They assert the exact flip-refusal text and data, the covered-long hint against the unchanged margin hint, and a round trip through `set-vol-range-sell-quantity-percent` including 25% and 50%. These would catch a regression on each point in the issue.",
+  "label": "600f93fe",
+  "attempt": 0
+ }
+]

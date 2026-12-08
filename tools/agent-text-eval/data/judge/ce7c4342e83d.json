@@ -1,0 +1,18 @@
+[
+ {
+  "a": 1,
+  "b": 1,
+  "c": 1,
+  "reason": "(a) The shared rule looks correct from the diff: case-insensitive `liquidatedUser` match, maker-only counterparty fallback with no known account, and legacy behaviour kept for payloads without `liquidatedUser` and for `Liquidated ...` dirs. It is threaded into chart markers, the Trade History label, Direction sort and filter (with the cache keyed on the account), and the REKT effect via the effective account from the store. All 15 hidden probes pass. However, all three required gates fail (`npm run check`, `npm test`, `npm run test:websocket`), and the issue's definition of done requires them to pass, so the fix is not complete. The cause is not shown; my guess is that the lines added to `fills.cljs` push it over the size limit the reference message mentions, or that a namespace-boundary or test-runner problem is involved.\n\n(b) The change is mostly focused and uses backward-compatible extra arities. But it adds code to `fills.cljs` rather than moving the row check out, and puts the new namespace under `hyperopen.account` rather than the domain layer, which plausibly breaks repository checks. The failing check gate indicates conventions were not fully met.\n\n(c) The added tests are broad and targeted: unit tests for the rule, plus chart model, chart view model, trade history label, sort and render, account-info view model resolution, and REKT effect cases including spectating and no-account. They would catch a regression in principle. Because `npm test` and `npm run test:websocket` fail, the suite is not shown to run green, which limits its value as delivered.",
+  "label": "77ed5ecc",
+  "attempt": 0
+ },
+ {
+  "a": 1,
+  "b": 1,
+  "c": 1,
+  "reason": "(a) The core rule looks right and is applied to all three surfaces: case-insensitive `liquidatedUser` match, maker-only counterparty when no account is known, and legacy behaviour for payloads without `liquidatedUser` and for `Liquidated ...` dirs. It is threaded into the chart model, the trade-history label, filter and Direction sort (with the cache keyed on the account), and the REKT effect via the effective account read from the store. All 15 hidden probes pass. However, all three required gates fail (`npm run check`, `npm test`, `npm run test:websocket`), and the issue makes passing them part of done, so the fix is not complete as delivered. The cause is not shown; my best guess is that the lines added to `fills.cljs` breach the size limit the reference message says it had to stay under, and/or the added tests do not compile or pass.\n\n(b) The diff is focused, uses backward-compatible arities and puts the rule in one small shared namespace. It adds code to `fills.cljs` rather than moving the row check out, which likely breaks the repo's file-size convention, and the failing check gate indicates some repo convention is violated.\n\n(c) The added tests are broad and well targeted: a unit matrix for the rule, chart markers, label and sort, tab rendering, view-model account resolution including spectate and sub-account, and the REKT effect. They would catch a regression in principle, but with `npm test` and `npm run test:websocket` failing they cannot be credited as a working regression suite.",
+  "label": "55efac6d",
+  "attempt": 0
+ }
+]

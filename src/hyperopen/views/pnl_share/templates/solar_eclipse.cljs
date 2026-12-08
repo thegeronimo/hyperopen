@@ -65,7 +65,7 @@
               (stage/return-text card))
    (type/text {:font :grotesk-bold :x 65 :y 564 :size 39 :min-size 30 :max-width 780
                :tracking 12 :fill accent}
-              (stage/status-text outcome))])
+              (stage/status-text card))])
 
 (defn- price
   [{:keys [label-x value-x max-width]} label value]
@@ -77,7 +77,7 @@
               value)])
 
 (defn- prices
-  [{:keys [entry-price-text mark-price-text]} accent]
+  [{:keys [entry-price-text mark-price-text close-price-label]} accent]
   (when (or entry-price-text mark-price-text)
     [:g {:data-role "pnl-share-prices"}
      (when entry-price-text
@@ -86,7 +86,7 @@
        [:line {:x1 423 :y1 626 :x2 423 :y2 724
                :stroke accent :stroke-opacity 0.64 :stroke-width 2}])
      (when mark-price-text
-       (price {:label-x 486 :value-x 485 :max-width 335} "MARK" mark-price-text))]))
+       (price {:label-x 486 :value-x 485 :max-width 335} close-price-label mark-price-text))]))
 
 (defn- details
   [entries]

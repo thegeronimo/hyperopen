@@ -163,7 +163,9 @@ The release-ready static artifact is generated at `out/release-public`. Smoke-te
 npm run test:playwright:seo
 ```
 
-This command builds `out/release-public`, serves it through the repo's Pages-style static server, and runs the release-only SEO smoke suite. That keeps `/robots.txt`, `/sitemap.xml`, route directories like `/trade`, and the generated Cloudflare Pages `_headers` policy on the same path the release artifact is meant to use.
+This command builds `out/release-public`, serves it through the repo's Pages-style static server, and runs the release-only SEO smoke suite. That keeps `/robots.txt`, `/sitemap.xml`, route directories like `/trade`, and the generated Cloudflare Pages `_headers` policy on the same path the release artifact is meant to use. The suite also boots `/trade` in a browser to confirm that the static route shell paints before `main.js` runs, and that the app still loads when the tab starts hidden.
+
+Release HTML never carries a parser-inserted `main.js` tag. Release builds split the startup code into a chain of modules: `boot_lib`, `boot_infra`, `boot_streams`, `boot_runtime`, `boot_views`, then `main`. The chain is defined under the `:app` build's `:release` key in `shadow-cljs.edn`; dev builds keep a single `main`. The head preloads every chain module (`data-hyperopen-perf="main-preload"`). The body ends with two deferred scripts: `/js/release-route-metadata.js`, then a content-hashed `/js/boot.<HASH>.js` whose `data-hyperopen-main-src` attribute lists the chain in dependency order, `main` last. The boot loader waits until the browser reports the first contentful paint, using a `largest-contentful-paint` or `paint` PerformanceObserver entry, or one animation frame where neither is supported. Only then does it append the chain's scripts, in order. It appends at once if the document is hidden, and after 500ms if no paint is reported. The source and the tag contract live in `tools/release-assets/main_script_boot_loader.mjs`.
 
 For the bridge-based interactive browser smoke suite, use:
 
@@ -210,15 +212,6 @@ Hyperopen is a community-driven trading interface built around a simple idea: **
 ## Project Status
 
 Hyperopen is **under active development**. APIs, UX details, and internal boundaries are still evolving, but the project already enforces strict validation gates for reliability and signing-sensitive changes.
-
-Start here to understand the project:
-
-| Document | What it covers |
-|---|---|
-| [Architecture Map](ARCHITECTURE.md) | Layering, boundaries, and governance |
-| [Security and Signing Safety](docs/SECURITY.md) | Crypto signing rules and credential handling |
-| [Reliability Invariants](docs/RELIABILITY.md) | Runtime guarantees and validation gates |
-| [Product Specs](docs/product-specs/index.md) | Roadmap and feature specifications |
 
 ---
 
@@ -272,8 +265,6 @@ Market topics get sliding buffers while lossless topics (orders, fills) get regu
 
 **Boundaries** are pushed to the edge: raw provider payloads are normalized once in [`websocket/acl/hyperliquid.cljs`](src/hyperopen/websocket/acl/hyperliquid.cljs), and mutable browser objects stay out of core reducer state.
 
-For the full architecture, see [ARCHITECTURE.md](ARCHITECTURE.md).
-
 </details>
 
 ---
@@ -293,15 +284,9 @@ For the full architecture, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Contributing
 
-Contributions are welcome. Start with:
+Contributions are welcome.
 
-- [Architecture Map](ARCHITECTURE.md) — understand the layering and boundaries
-- [Frontend Policy](docs/FRONTEND.md) — conventions and code style
-- [Quality Scorecard](docs/QUALITY_SCORE.md) — what "good" looks like here
-- [Planning and Execution](docs/PLANS.md) — how work is planned
-- [Work Tracking](docs/WORK_TRACKING.md) — contributor workflow with `bd` (beads)
-
-The repository uses beads (`bd`) for local issue tracking. Run `bd ready --json` to see unblocked work.
+Public backlog and work tracking use GitHub Issues and PRs. Beads (`bd`) is optional local scratch tracking only.
 
 <details>
 <summary>Guidelines when changing code</summary>

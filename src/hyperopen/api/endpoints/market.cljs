@@ -1,5 +1,5 @@
 (ns hyperopen.api.endpoints.market
-  (:require [hyperopen.asset-selector.markets :as markets]
+  (:require [hyperopen.asset-selector.market-state :as market-state]
             [hyperopen.asset-selector.perp-annotations :as perp-annotations]
             [hyperopen.api.market-metadata.perp-dexs :as perp-dexs]
             [hyperopen.api.request-policy :as request-policy]
@@ -390,15 +390,6 @@
                        :dedupe-key :predicted-fundings}
                       opts))))
 
-(defn- build-market-index-by-key
-  [markets]
-  (reduce-kv (fn [acc idx market]
-               (if-let [market-key (:key market)]
-                 (assoc acc market-key idx)
-                 acc))
-             {}
-             (vec (or markets []))))
-
 (defn build-market-state
   ([now-ms-fn active-asset phase dexs spot-meta spot-asset-ctxs perp-results]
    (build-market-state now-ms-fn
@@ -410,35 +401,26 @@
                        perp-results
                        {:outcomes [] :questions []}))
   ([now-ms-fn active-asset phase dexs spot-meta spot-asset-ctxs perp-results outcome-meta]
-   (let [dexs-with-default (if (= phase :bootstrap)
-                             [nil]
-                             (vec (cons nil (vec dexs))))
-         token-by-index (into {}
-                              (map (fn [{:keys [index name]}]
-                                     [index name]))
-                              (:tokens spot-meta))
-         perp-markets (->> (map-indexed vector (map vector dexs-with-default perp-results))
-                           (mapcat (fn [[perp-dex-index [dex [meta asset-ctxs]]]]
-                                     (markets/build-perp-markets
-                                      meta
-                                      asset-ctxs
-                                      token-by-index
-                                      :dex dex
-                                      :perp-dex-index perp-dex-index)))
-                           vec)
-         spot-markets (markets/build-spot-markets spot-meta spot-asset-ctxs)
-         outcome-markets (markets/build-outcome-markets outcome-meta spot-asset-ctxs)
-         all-markets (vec (concat perp-markets spot-markets outcome-markets))
-         market-by-key (into {}
-                             (map (fn [m] [(:key m) m]))
-                             all-markets)
-         market-index-by-key (build-market-index-by-key all-markets)
-         active-market (when active-asset
-                         (markets/resolve-market-by-coin
-                          market-by-key
-                          active-asset))]
-     {:markets all-markets
-      :market-by-key market-by-key
-      :market-index-by-key market-index-by-key
-      :active-market active-market
-      :loaded-at-ms (now-ms-fn)})))
+   (market-state/build-market-state now-ms-fn
+                                    active-asset
+                                    phase
+                                    dexs
+                                    spot-meta
+                                    spot-asset-ctxs
+                                    perp-results
+                                    outcome-meta)))
+
+(defn build-market-state!
+  "`build-market-state` spread over short main-thread tasks per `run-opts`
+   (see `hyperopen.utils.work-plan/run-plan!`); returns a promise of the
+   same state."
+  [run-opts now-ms-fn active-asset phase dexs spot-meta spot-asset-ctxs perp-results outcome-meta]
+  (market-state/build-market-state! run-opts
+                                    now-ms-fn
+                                    active-asset
+                                    phase
+                                    dexs
+                                    spot-meta
+                                    spot-asset-ctxs
+                                    perp-results
+                                    outcome-meta))

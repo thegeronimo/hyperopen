@@ -117,6 +117,10 @@
     (is (false? (get by-path [:pnl-share :open?])))
     (is (nil? (get by-path [:pnl-share :position])))))
 
+(deftest closing-hands-focus-back-to-the-trigger-that-opened-the-card
+  (is (= [:effects/restore-dialog-focus]
+         (last (actions/close-pnl-share-card (state))))))
+
 (deftest one-option-action-covers-every-control-in-the-rail
   (is (= [[:effects/save [:pnl-share :template] :number-hero]]
          (actions/set-pnl-share-option (state) :template :number-hero)))

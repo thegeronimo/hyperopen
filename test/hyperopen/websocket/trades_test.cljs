@@ -51,6 +51,21 @@
             {:time-ms 15 :price 1.5 :coin nil}]
            (mapv #(dissoc % :size) (get-in @store [:candles "BTC" :1m]))))))
 
+(deftest update-candles-from-trades-leaves-an-unloaded-candle-slot-absent-test
+  (let [store (atom {:active-asset "BTC"
+                     :chart-options {:selected-timeframe :1m}
+                     :candles {"BTC" {:5m []}}})
+        before @store
+        incoming [{:coin "BTC" :px "100" :sz "1" :time 10}]]
+    (with-redefs [policy/upsert-candle (fn [acc _ trade _]
+                                         (conj (vec acc) trade))]
+      (@#'trades/update-candles-from-trades! store incoming)
+      (is (identical? before @store))
+      (is (nil? (get-in @store [:candles "BTC" :1m])))
+      (swap! store assoc-in [:candles "BTC" :1m] [])
+      (@#'trades/update-candles-from-trades! store incoming)
+      (is (= [100] (mapv :price (get-in @store [:candles "BTC" :1m])))))))
+
 (deftest update-candles-from-trades-preserves-map-entry-shape-when-updating-data-test
   (let [store (atom {:active-asset "BTC"
                      :chart-options {:selected-timeframe :1m}

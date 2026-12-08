@@ -1,0 +1,18 @@
+[
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) All 11 hidden probes and the three gates pass. Reading the diff, the perp shortcut sizes from the long minus resting sells when there is no core, so it cannot flip the long. Short room (flat, short, or core below zero) is capped by a lot-level search against the same sell-margin check, at real rung prices plus the fee reserve, that admission uses, so 100% is admitted by construction. A typed 38 is still refused as :plan/insufficient-margin with side :sell, and the message names the 8 long and 30 short, including in the zero-margin case. The nothing-to-sell hint mentions the long when resting sells cover it. Spot path is unchanged. Minor notes: the margin check now also nets resting sells out of the closable long, which is consistent with the issue; perp excess is nil when not capable. (b) Changes are confined to the planner; perp margin code is moved into a new namespace, which mirrors the reference's extraction for the namespace size limit, and it follows the existing precision/contracts idioms. Small leftover: a now-dead `(if core ...)` branch in the spot sellable-excess. (c) The added tests cover 8\u21928 and 8\u21925 sizing, spot unchanged, 100% admitted and one lot more refused across flat, short and negative-core cases, unpriceable rungs, the flip message and data, the resting-cover hint, and the actual percent shortcut action at 100/50/25. They would catch a regression.",
+  "label": "4fb1a487",
+  "attempt": 0
+ },
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) All 11 hidden probes and all three gates pass. Reading the diff, perp sellable-excess with a long and no core is the long minus resting sells, floored to the lot and never below zero. Short room (flat, short, core below zero) is capped by a search against the real sell-margin check on actual rung legs plus fee, so 100% is admitted by construction. A typed 38 against the 8 long is still refused as :plan/insufficient-margin with side :sell, and the message names \"close the 8 long and open a 30 short\", including in the zero-margin variant. The nothing-to-sell hint mentions the long when resting sells cover it. Spot keeps its original path. Minor judgment calls: the margin check now also counts resting sells against the closable long (stricter, consistent with the shortcut), and perp excess is gated on capable?. Neither contradicts the issue.\n\n(b) The perp margin code moves into a new perp-sell namespace, which mirrors the reference's move to keep plan-core under the size limit. Helpers and docstrings match the surrounding style, and the test runner registration is updated. Small nits: a now-dead else branch remains in the spot sellable-excess `(if core ...)`, and :closing/:opening keys are added to the error data. No unrelated changes.\n\n(c) Tests exercise prepare-plan and the shortcut action. They cover 8 \u2192 8 and 8 with 3 resting \u2192 5, 100% admitted, spot unchanged, and short-room cases (flat, short, negative core, with resting sells) that are admitted and maximal (one more lot is refused). They also cover unpriceable rungs, the flip message and data, the zero-margin variant, the unchanged flat-account message, the resting-cover hint, and the 100/50/25% action results. These would catch a regression of each behaviour in the issue.",
+  "label": "5f63a3d3",
+  "attempt": 0
+ }
+]

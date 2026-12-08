@@ -3,7 +3,7 @@
    SVG. No third-party artwork or binary assets — the cast is drawn from
    scratch in code.
 
-   Illustration colors are intentionally hardcoded: per docs/THEMING.md,
+   Illustration colors are intentionally hardcoded:
    illustrations are not a theme concern, so this namespace carries a
    dev/theme_color_baseline.edn entry instead of semantic tokens. The
    feeling-gauge dial is UI (not a character) and stays token-colored."

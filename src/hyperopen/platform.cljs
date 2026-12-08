@@ -50,6 +50,45 @@
     (.requestIdleCallback js/globalThis f #js {:timeout timeout-ms})
     (set-timeout! f timeout-ms)))
 
+(defn monotonic-now-ms
+  "Milliseconds on a clock that never jumps (performance.now), else wall time."
+  []
+  (if (and (exists? js/performance)
+           (fn? (.-now js/performance)))
+    (.now js/performance)
+    (now-ms)))
+
+(defn- resolve-in-next-message-task!
+  [resolve]
+  (let [^js channel (js/MessageChannel.)
+        ^js port (.-port1 channel)]
+    (set! (.-onmessage port) (fn [_]
+                               (.close port)
+                               (resolve nil)))
+    (.postMessage (.-port2 channel) nil)))
+
+(defn yield-to-main!
+  "A promise that resolves in a later task, so input, rendering and other
+   queued work can run first. Prefers scheduler.yield, whose continuation
+   resumes ahead of other queued tasks; else a MessageChannel message, else a
+   zero-delay timeout."
+  []
+  (let [^js scheduler (.-scheduler js/globalThis)]
+    (if (and scheduler (fn? (.-yield scheduler)))
+      (.yield scheduler)
+      (js/Promise.
+       (fn [resolve]
+         (if (exists? js/MessageChannel)
+           (resolve-in-next-message-task! resolve)
+           (set-timeout! #(resolve nil) 0)))))))
+
+(def short-task-run-opts
+  "`hyperopen.utils.work-plan/run-plan!` options that yield to the main thread
+   after each ~8ms of work, keeping background computation out of long tasks."
+  {:yield! yield-to-main!
+   :now-ms monotonic-now-ms
+   :budget-ms 8})
+
 (defonce ^:private inflate-raw-support (atom nil))
 
 (defn- probe-inflate-raw-support []

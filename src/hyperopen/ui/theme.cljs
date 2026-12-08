@@ -2,8 +2,7 @@
   "UI theme catalog and data-theme attribute ownership.
 
    Ids and labels must mirror src/styles/themes/palette.js (the styling
-   source of truth); tools/styles/theme_css_sync.test.mjs fails on drift.
-   See docs/THEMING.md."
+   source of truth); tools/styles/theme_css_sync.test.mjs fails on drift."
   (:require [clojure.string :as str]))
 
 (def themes

@@ -1,0 +1,18 @@
+[
+ {
+  "a": 1,
+  "b": 1,
+  "c": 2,
+  "reason": "(a) The behaviour looks right: all 11 hidden probes pass, and the diff covers each expected point. A long with no core sizes from the long minus resting sells, short room is searched against the real margin check at the sell-rung prices, the typed-flip refusal names both quantities (including the zero-margin case), and the covered-long hint mentions the long. Spot and non-negative-core paths are unchanged. But `npm run check` fails, and the issue lists that gate as part of done, so the fix is not complete. The cause of the failure is not visible in the material given. (b) Moving the margin and sellable-excess code to a new `sell-capacity` namespace is in line with the reference, which also moved perp margin code out of plan-core for the size limit. The change stays focused on the issue. I marked it down because the failing check gate most likely reflects a repository convention the new code or namespace does not meet; that is an inference, not something I could confirm. (c) The tests are strong: 8 \u2192 8, 8 with 3 resting \u2192 5, the covered-long hint text and path, the typed 38 refusal message in both margin states, 100% passing and one lot more failing for flat, short and negative-core cases, the negative-core bound, spot unchanged, and the action-level percent shortcut. These would catch a regression.",
+  "label": "e084a84f",
+  "attempt": 0
+ },
+ {
+  "a": 1,
+  "b": 1,
+  "c": 2,
+  "reason": "(a) Behaviour looks right from the diff and all 11 hidden probes pass: a long with no core sizes from the long minus resting sells, short room is searched against the real margin check at sell-rung prices, a typed 38 is refused with a message naming the 8 long and 30 short, and the covered-long hint mentions the long. Spot and non-negative-core paths keep the old formula. But `npm run check` fails, and the issue's definition of done requires it to pass, so the fix is not complete. (b) The change is focused, and moving the margin and sellable-excess code into a new `sell-capacity` namespace mirrors what the reference does to stay under the namespace size limit. The failing check gate is the repository's own convention enforcement, though; the cause is not shown, so I marked this down one point rather than assume it is unrelated. (c) Tests are strong: exact values for 8 \u2192 8 and 8 with 3 resting \u2192 5, the covered-long hint text and path, the flip message in both margin and zero-margin variants, 100% passing and one lot more failing across flat, short and negative-core cases, a negative-core bound, a spot-unchanged check, and the percent shortcut through the action at 100% and 50%.",
+  "label": "03b0d511",
+  "attempt": 0
+ }
+]

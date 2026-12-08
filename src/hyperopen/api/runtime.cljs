@@ -4,7 +4,8 @@
   [{:keys [info-client]}]
   {:info-client info-client
    :public-webdata2-cache (atom nil)
-   :ensure-perp-dexs-flight (atom nil)})
+   :ensure-perp-dexs-flight (atom nil)
+   :asset-selector-catalog-flight (atom nil)})
 
 (defn info-client
   [runtime]
@@ -32,8 +33,28 @@
     (when (identical? @flight* tracked)
       (reset! flight* nil))))
 
+(defn asset-selector-catalog-flight
+  "The in-flight full catalog request started under `flight-key`, if any."
+  [runtime flight-key]
+  (let [{:keys [key promise]} @(get runtime :asset-selector-catalog-flight)]
+    (when (= key flight-key)
+      promise)))
+
+(defn set-asset-selector-catalog-flight!
+  [runtime flight-key promise]
+  (reset! (get runtime :asset-selector-catalog-flight)
+          (when promise
+            {:key flight-key :promise promise})))
+
+(defn clear-asset-selector-catalog-flight-if-tracked!
+  [runtime tracked]
+  (let [flight* (get runtime :asset-selector-catalog-flight)]
+    (when (identical? (:promise @flight*) tracked)
+      (reset! flight* nil))))
+
 (defn reset-runtime!
   [runtime]
   (set-public-webdata2-cache! runtime nil)
   (set-ensure-perp-dexs-flight! runtime nil)
+  (set-asset-selector-catalog-flight! runtime nil nil)
   nil)

@@ -6,7 +6,8 @@
             [hyperopen.funding-comparison.actions :as funding-comparison-actions]
             [hyperopen.leaderboard.actions :as leaderboard-actions]
             [hyperopen.portfolio.actions :as portfolio-actions]
-            [hyperopen.portfolio.optimizer.actions :as portfolio-optimizer-actions]
+            [hyperopen.portfolio.optimizer.actions.draft-persistence :as optimizer-draft-persistence]
+            [hyperopen.portfolio.optimizer.actions.route :as optimizer-route-actions]
             [hyperopen.portfolio.routes :as portfolio-routes]
             [hyperopen.portfolio.vault-scope-load :as vault-scope-load]
             [hyperopen.referrals.actions :as referrals-actions]
@@ -93,9 +94,8 @@
   [state normalized-path]
   (into []
         (concat (leaderboard-actions/load-leaderboard-route state normalized-path)
-                (portfolio-optimizer-actions/load-portfolio-optimizer-route state
-                                                                            normalized-path)
-                (portfolio-optimizer-actions/restore-or-preseed-portfolio-optimizer-draft
+                (optimizer-route-actions/load-portfolio-optimizer-route state normalized-path)
+                (optimizer-draft-persistence/restore-or-preseed-portfolio-optimizer-draft
                  state normalized-path)
                 (vault-actions/load-vault-route state normalized-path)
                 (funding-comparison-actions/load-funding-comparison-route state normalized-path)

@@ -11,8 +11,17 @@ import {
   expectedDocumentHeaders,
 } from "./security_headers.mjs";
 import { verifyDeploymentHeaders } from "./verify_deployment_headers.mjs";
+import { buildMainScriptBootTag } from "./main_script_boot_loader.mjs";
 
-function createServer(headersByPath = {}) {
+const RELEASE_TRADE_SCRIPTS = [
+  `<script defer src="/${RELEASE_ROUTE_METADATA_SCRIPT_PATH}"></script>`,
+  buildMainScriptBootTag({
+    bootLoaderHref: "/js/boot.BOOTHASH.js",
+    mainScriptHref: "/js/main.HASH.js",
+  }),
+].join("\n");
+
+function createServer(headersByPath = {}, { tradeScripts = RELEASE_TRADE_SCRIPTS } = {}) {
   const documentHeaders = expectedDocumentHeaders();
   const tradeHtml = `<!DOCTYPE html>
 <html>
@@ -20,11 +29,11 @@ function createServer(headersByPath = {}) {
     <title>Trade</title>
     <meta name="description" content="Trade route" />
     <link rel="stylesheet" href="/css/main.ABC123.css" />
+    <link rel="preload" as="script" href="/js/main.HASH.js" data-hyperopen-perf="main-preload" />
   </head>
   <body>
     <div id="app"></div>
-    <script defer src="/${RELEASE_ROUTE_METADATA_SCRIPT_PATH}"></script>
-    <script defer src="/js/main.HASH.js"></script>
+    ${tradeScripts}
   </body>
 </html>`;
 
@@ -51,7 +60,11 @@ function createServer(headersByPath = {}) {
       return;
     }
 
-    if (request.url === "/js/main.HASH.js") {
+    if (
+      request.url === "/js/main.HASH.js" ||
+      request.url === "/js/boot_lib.LIBHASH.js" ||
+      request.url === "/js/boot.BOOTHASH.js"
+    ) {
       response.writeHead(200, {
         "content-type": "text/javascript; charset=utf-8",
         "cache-control": IMMUTABLE_CACHE_CONTROL,
@@ -94,6 +107,7 @@ test("verifyDeploymentHeaders succeeds when document and asset headers match the
     assert.deepEqual(summary.verifiedPaths, [
       "/css/main.ABC123.css",
       "/js/main.HASH.js",
+      "/js/boot.BOOTHASH.js",
       `/${RELEASE_ROUTE_METADATA_SCRIPT_PATH}`,
       "/site-metadata.json",
       "/sw.js",
@@ -119,4 +133,77 @@ test("verifyDeploymentHeaders fails closed when the document CSP drifts", async 
   } finally {
     await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
   }
+});
+
+async function withServer(server, run) {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  try {
+    await run(`http://127.0.0.1:${address.port}`);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+  }
+}
+
+test("verifyDeploymentHeaders fails closed when main.js is a parser-inserted script instead of boot-loaded", async () => {
+  const server = createServer({}, {
+    tradeScripts: [
+      `<script defer src="/${RELEASE_ROUTE_METADATA_SCRIPT_PATH}"></script>`,
+      `<script defer src="/js/main.HASH.js"></script>`,
+    ].join("\n"),
+  });
+
+  await withServer(server, async (origin) => {
+    await assert.rejects(
+      verifyDeploymentHeaders({ origin }),
+      /main script boot loader tag/i
+    );
+  });
+});
+
+test("verifyDeploymentHeaders fails closed when the boot loader is not immutable", async () => {
+  const server = createServer({
+    "/js/boot.BOOTHASH.js": { "cache-control": CONTROL_CACHE_CONTROL },
+  });
+
+  await withServer(server, async (origin) => {
+    await assert.rejects(
+      verifyDeploymentHeaders({ origin }),
+      /\/js\/boot\.BOOTHASH\.js expected cache-control/
+    );
+  });
+});
+
+test("verifyDeploymentHeaders checks every module of the boot chain", async () => {
+  const chainScripts = [
+    `<script defer src="/${RELEASE_ROUTE_METADATA_SCRIPT_PATH}"></script>`,
+    buildMainScriptBootTag({
+      bootLoaderHref: "/js/boot.BOOTHASH.js",
+      mainScriptHref: "/js/main.HASH.js",
+      dependencyScriptHrefs: ["/js/boot_lib.LIBHASH.js"],
+    }),
+  ].join("\n");
+
+  await withServer(createServer({}, { tradeScripts: chainScripts }), async (origin) => {
+    const summary = await verifyDeploymentHeaders({ origin });
+    assert.deepEqual(summary.verifiedPaths.slice(0, 4), [
+      "/css/main.ABC123.css",
+      "/js/boot_lib.LIBHASH.js",
+      "/js/main.HASH.js",
+      "/js/boot.BOOTHASH.js",
+    ]);
+  });
+
+  await withServer(
+    createServer(
+      { "/js/boot_lib.LIBHASH.js": { "cache-control": CONTROL_CACHE_CONTROL } },
+      { tradeScripts: chainScripts }
+    ),
+    async (origin) => {
+      await assert.rejects(
+        verifyDeploymentHeaders({ origin }),
+        /\/js\/boot_lib\.LIBHASH\.js expected cache-control/
+      );
+    }
+  );
 });

@@ -63,7 +63,7 @@
       (add-watch store
                  render-watch-key
                  (fn [_ _ old-state new-state]
-                   (when (not= old-state new-state)
+                   (when-not (identical? old-state new-state)
                      (reset! pending-state new-state)
                      (when (diff-root-keys?)
                        (swap! pending-root-keys into (changed-root-keys old-state new-state)))

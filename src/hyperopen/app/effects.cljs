@@ -9,11 +9,10 @@
             [hyperopen.runtime.effect-adapters.pnl-share :as pnl-share-effects]
             [hyperopen.runtime.effect-adapters.portfolio-vault-attribution :as portfolio-vault-attribution-effects]
             [hyperopen.runtime.effect-adapters.spectate-mode :as spectate-mode-effects]
-            [hyperopen.runtime.effect-adapters.vol-range-execution :as vol-range-execution]
-            [hyperopen.runtime.effect-adapters.vol-range-report :as vol-range-report]
             [hyperopen.runtime.state :as runtime-state]
             [hyperopen.schema.runtime-registration.portfolio :as portfolio-registration]
-            [hyperopen.schema.runtime-registration.vaults :as vault-registration]))
+            [hyperopen.schema.runtime-registration.vaults :as vault-registration]
+            [hyperopen.vol-range-modules.runtime :as vol-range-runtime]))
 
 (defn- optimizer-handler-key?
   [handler-key]
@@ -100,14 +99,14 @@
                    :api-create-subaccount effect-adapters/api-create-subaccount-effect
                    :api-rename-subaccount effect-adapters/api-rename-subaccount-effect
                    :api-transfer-subaccount effect-adapters/api-transfer-subaccount-effect}
-     :orders {:api-submit-order (effect-adapters/make-api-submit-order runtime)
-              :confirm-api-submit-order effect-adapters/confirm-api-submit-order
-              :api-cancel-order (effect-adapters/make-api-cancel-order runtime)
-              :api-submit-position-tpsl (effect-adapters/make-api-submit-position-tpsl runtime)
-              :api-submit-position-margin (effect-adapters/make-api-submit-position-margin runtime)
-              :clear-order-feedback-toast-timeout (effect-adapters/make-clear-order-feedback-toast-timeout runtime)
-              :vol-range-execute vol-range-execution/vol-range-execute
-              :vol-range-report vol-range-report/vol-range-report}
+     :orders (merge
+              {:api-submit-order (effect-adapters/make-api-submit-order runtime)
+               :confirm-api-submit-order effect-adapters/confirm-api-submit-order
+               :api-cancel-order (effect-adapters/make-api-cancel-order runtime)
+               :api-submit-position-tpsl (effect-adapters/make-api-submit-position-tpsl runtime)
+               :api-submit-position-margin (effect-adapters/make-api-submit-position-margin runtime)
+               :clear-order-feedback-toast-timeout (effect-adapters/make-clear-order-feedback-toast-timeout runtime)}
+             (vol-range-runtime/lazy-effect-deps))
      :margin-rec {:margin-rec-fetch-fills margin-rec-effects/margin-rec-fetch-fills-effect
                   :margin-rec-compute margin-rec-effects/margin-rec-compute-effect}
      :api (merge {:fetch-asset-selector-markets effect-adapters/fetch-asset-selector-markets-effect

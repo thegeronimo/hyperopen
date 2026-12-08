@@ -92,10 +92,10 @@
   "The footer stats, in a fixed order, skipping any the card has no honest value
    for. Returns [label value] pairs so the layout and the tests agree on which
    cells exist."
-  [{:keys [entry-price-text mark-price-text size-text held-text funding-text]}]
+  [{:keys [entry-price-text mark-price-text close-price-label size-text held-text funding-text]}]
   (cond-> []
     entry-price-text (conj ["ENTRY" entry-price-text])
-    mark-price-text (conj ["MARK" mark-price-text])
+    mark-price-text (conj [close-price-label mark-price-text])
     size-text (conj ["SIZE" size-text])
     held-text (conj ["HELD" held-text])
     funding-text (conj ["FUNDING" funding-text])))

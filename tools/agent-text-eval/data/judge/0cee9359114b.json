@@ -1,0 +1,18 @@
+[
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) One shared domain rule (case-insensitive liquidatedUser match, taker/maker fallback when no account, unattributed payloads and \"Liquidated ...\" dirs keep legacy behaviour) is threaded into all three surfaces: chart side-kind, trade-history label/filter/Direction sort with the cache keyed on account, and the REKT effect via the effective account from the store. Signatures and output shapes are preserved; all 15 hidden probes and the three gates pass. I could not confirm from the diff that the pre-existing `chart-history-address` resolves the sub-account case, but the candidate's spectate test and the probes support it. (b) Changes are confined to the affected surfaces plus the new domain namespace and test-runner registration; multi-arity additions keep existing callers working. Minor oddity: `sort-filtered-trade-history` branches on arity for no functional reason, and the multi-arity rewrite re-indents large blocks, but neither is scope creep. (c) Tests cover the domain rule (roles, case-insensitivity, no-account fallback, missing liquidatedUser), trade-history labels and Direction sort including cache invalidation on account change, both view-models with spectate resolution, chart markers, and the REKT effect through `show-user-fill-toast!` for connected, spectating, no-account and legacy cases. These would catch a regression on each surface.",
+  "label": "6c7ac614",
+  "attempt": 0
+ },
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) One shared domain rule (`liquidation-role`) implements the issue's spec: case-insensitive `liquidatedUser` match, taker/maker fallback when no account is known, and legacy behaviour for payloads without `liquidatedUser` and for `Liquidated ...` dirs. It is threaded through all three surfaces: chart markers (`build-chart-trades` and `chart-view-model`), the Trade History label, Direction sort, direction filter, desktop and mobile rows with the memo cache keyed on the account, and the REKT effect via the store's effective account. `show-user-fill-toast!` keeps its signature. All 15 hidden probes and all three gates pass. One small behaviour change: an own liquidation whose dir is not a plain close no longer gets the \"(Price Improved)\" suffix, which is arguably correct. (b) The change is focused: a new domain namespace as in the reference, multi-arity additions that keep existing callers working, and the test runner updated. Minor warts are the `sort-filtered-trade-history` helper that branches on nil only to preserve the old arity call, and the `def` alias for `liquidation-fill-row?`; neither is scope creep. (c) Tests cover the domain rule, chart model, chart VM with spectating, Trade History label, sort and memo-cache invalidation, account-info VM wiring, and the REKT-versus-confetti effects for connected, spectated, unknown-account and legacy cases. These would catch a regression on each surface.",
+  "label": "a5f18ff7",
+  "attempt": 0
+ }
+]

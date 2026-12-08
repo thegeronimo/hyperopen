@@ -1,7 +1,5 @@
 (ns hyperopen.funding.effects
-  (:require [clojure.string :as str]
-            [hyperopen.account.context :as account-context]
-            [hyperopen.api.trading :as trading-api]
+  (:require [hyperopen.api.trading :as trading-api]
             [hyperopen.funding.actions :as funding-actions]
             [hyperopen.funding.application.hyperevm-transfer-effects :as hyperevm-transfer-effects]
             [hyperopen.funding.application.hyperunit-query :as hyperunit-query]
@@ -12,6 +10,7 @@
             [hyperopen.funding.effects.hyperevm-runtime :as hyperevm-runtime]
             [hyperopen.funding.effects.hyperunit-runtime :as hyperunit-runtime]
             [hyperopen.funding.infrastructure.wallet-rpc :as wallet-rpc]
+            [hyperopen.funding.repay :as repay]
             [hyperopen.funding.effects.transport-runtime :as transport-runtime]
             [hyperopen.ui.dialog-focus-runtime :as dialog-focus-runtime]
             [hyperopen.wallet.core :as wallet]))
@@ -34,11 +33,8 @@
            (modal-state/closed-funding-modal-state default-funding-modal-state modal)))
   (dialog-focus-runtime/restore-remembered-focus!))
 
-(defn refresh-after-funding-submit!
-  [store dispatch! address]
-  (when (and (fn? dispatch!)
-             (string? address))
-    (dispatch! store nil [[:actions/load-user-data address]])))
+(def refresh-after-funding-submit!
+  repay/refresh-after-funding-submit!)
 
 (defn api-fetch-hyperunit-fee-estimate!
   [{:keys [store
@@ -193,52 +189,16 @@
     :refresh-after-funding-submit! refresh-after-funding-submit!}))
 
 (defn api-submit-funding-repay!
-  "Submits a `borrowLend` repay L1 action. The action map is pre-built by the
-   `submit-funding-repay` action; here we resolve the signing owner and, when a
-   subaccount is selected, route the action to it via `:vault-address`."
-  [{:keys [store
-           request
-           dispatch!
-           submit-borrow-lend!
-           exchange-response-error
-           runtime-error-message
-           show-toast!]
-    :or {submit-borrow-lend! trading-api/submit-borrow-lend!
-         exchange-response-error common/fallback-exchange-response-error
-         runtime-error-message common/fallback-runtime-error-message
-         show-toast! (fn [_store _kind _message] nil)}}]
-  (let [spectate-mode-message (account-context/mutations-blocked-message @store)
-        address (get-in @store [:wallet :address])
-        vault-address (account-context/exchange-vault-address @store)
-        refresh-address (or (account-context/effective-account-address @store) address)
-        action (:action request)
-        options (cond-> {}
-                  vault-address (assoc :vault-address vault-address))]
-    (cond
-      (seq spectate-mode-message)
-      (show-toast! store :error spectate-mode-message)
-
-      (nil? address)
-      (show-toast! store :error "Connect your wallet before repaying.")
-
-      :else
-      (-> (submit-borrow-lend! store address action options)
-          (.then (fn [resp]
-                   (if (= "ok" (:status resp))
-                     (do
-                       (show-toast! store :success "Repay submitted.")
-                       (refresh-after-funding-submit! store dispatch! refresh-address)
-                       resp)
-                     (let [error-text (str/trim (str (exchange-response-error resp)))
-                           message (str "Repay failed: "
-                                        (if (seq error-text) error-text "Unknown exchange error"))]
-                       (show-toast! store :error message)
-                       resp))))
-          (.catch (fn [err]
-                    (let [error-text (str/trim (str (runtime-error-message err)))
-                          message (str "Repay failed: "
-                                       (if (seq error-text) error-text "Unknown runtime error"))]
-                      (show-toast! store :error message))))))))
+  "Submits a `borrowLend` repay L1 action; see
+   `hyperopen.funding.repay/api-submit-funding-repay!`."
+  [{:keys [exchange-response-error runtime-error-message]
+    :or {exchange-response-error common/fallback-exchange-response-error
+         runtime-error-message common/fallback-runtime-error-message}
+    :as deps}]
+  (repay/api-submit-funding-repay!
+   (assoc deps
+          :exchange-response-error exchange-response-error
+          :runtime-error-message runtime-error-message)))
 
 (defn api-submit-funding-withdraw!
   [{:keys [store
