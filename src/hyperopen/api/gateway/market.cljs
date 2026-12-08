@@ -2,6 +2,7 @@
   (:require [hyperopen.api.endpoints.market :as market-endpoints]
             [hyperopen.api.fetch-compat :as fetch-compat]
             [hyperopen.api.market-loader :as market-loader]
+            [hyperopen.platform :as platform]
             [hyperopen.schema.api-market-contracts :as api-market-contracts]))
 
 (defn- assert-perp-dex-metadata!
@@ -58,6 +59,20 @@
                 spot-meta
                 spot-asset-ctxs
                 perp-results)))))
+
+(defn build-market-state!
+  "A promise of `build-market-state`'s result, built across short main-thread
+   tasks (`platform/short-task-run-opts`)."
+  [now-ms-fn active-asset phase dexs spot-meta spot-asset-ctxs perp-results outcome-meta]
+  (market-endpoints/build-market-state! platform/short-task-run-opts
+                                        now-ms-fn
+                                        active-asset
+                                        phase
+                                        dexs
+                                        spot-meta
+                                        spot-asset-ctxs
+                                        perp-results
+                                        outcome-meta))
 
 (defn request-asset-contexts!
   [{:keys [post-info!]}
@@ -268,6 +283,7 @@
            request-perp-annotations!
            request-meta-and-asset-ctxs!
            build-market-state
+           build-market-state!
            log-fn]}]
   (market-loader/request-asset-selector-markets!
    {:opts opts
@@ -279,4 +295,5 @@
     :request-perp-annotations! request-perp-annotations!
     :request-meta-and-asset-ctxs! request-meta-and-asset-ctxs!
     :build-market-state build-market-state
+    :build-market-state! build-market-state!
     :log-fn log-fn}))

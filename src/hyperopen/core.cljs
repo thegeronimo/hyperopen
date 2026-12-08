@@ -1,6 +1,7 @@
 (ns hyperopen.core
   (:require [hyperopen.app.bootstrap :as app-bootstrap]
             [hyperopen.app.startup :as app-startup]
+            [hyperopen.platform :as platform]
             [hyperopen.runtime.state :as runtime-state]
             [hyperopen.system :as app-system]
             [hyperopen.telemetry.console-warning :as console-warning]))
@@ -17,18 +18,39 @@
    {:runtime app-system/runtime
     :store store}))
 
+(defn- bootstrap-runtime!
+  []
+  (app-bootstrap/ensure-runtime-bootstrapped!
+   app-system/runtime
+   #(app-bootstrap/bootstrap-runtime!
+     {:runtime app-system/runtime
+      :store store})))
+
+(defn- init-app!
+  []
+  (app-startup/init!
+   {:runtime app-system/runtime
+    :store store}))
+
+(defn- rethrow-in-task!
+  [error]
+  (platform/set-timeout! #(throw error) 0))
+
 (defn start!
+  "Start the app once. Runtime registration and startup run in a task after
+   the one that evaluated the main module, so boot never forms one long task.
+   They stay in the same task as each other: no frame may render the store
+   before startup restores the persisted UI state, or the first paint shows
+   defaults that then shift. Returns a promise that settles when startup has
+   run."
   []
   (when (runtime-state/mark-app-started! app-system/runtime)
     (console-warning/emit-warning!)
-    (app-bootstrap/ensure-runtime-bootstrapped!
-     app-system/runtime
-     #(app-bootstrap/bootstrap-runtime!
-       {:runtime app-system/runtime
-        :store store}))
-    (app-startup/init!
-     {:runtime app-system/runtime
-      :store store})))
+    (-> (platform/yield-to-main!)
+        (.then (fn [_]
+                 (bootstrap-runtime!)
+                 (init-app!)))
+        (.catch rethrow-in-task!))))
 
 (defn init
   []

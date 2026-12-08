@@ -226,7 +226,8 @@
                                missing-icons
                                loaded-icons)]
     [:div {:class ["flex" "items-start" "gap-2.5"]}
-     [:div {:class ["space-y-1" "text-right"]}
+     [:div {:class ["min-w-[9.5rem]" "space-y-1" "text-right"]
+            :data-role "trade-mobile-asset-price"}
       [:div {:class ["num" "text-[1.625rem]" "font-semibold" "leading-none" "text-trading-text"]}
        (if (some? mark)
          (fmt/format-trade-price mark mark-raw)

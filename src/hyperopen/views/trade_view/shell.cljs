@@ -137,8 +137,13 @@
             :on {:click [[:actions/select-trade-mobile-surface surface-id]]}}
    label])
 
+(def mobile-account-panel-height-classes
+  "The phone's account tables render at this fixed height once loaded, so
+   their placeholder takes the same box and the chart above keeps its size."
+  ["h-96"])
+
 (defn desktop-secondary-panel-placeholder
-  [title data-role & {:keys [fill-height?]
+  [title data-role & {:keys [fill-height? height-classes]
                       :or {fill-height? false}}]
   [:div {:class (into ["w-full"
                        "min-h-0"
@@ -146,9 +151,10 @@
                        "bg-base-100"
                        "p-3"
                        "space-y-3"]
-                      (if fill-height?
-                        ["h-full"]
-                        ["min-h-[9rem]"]))
+                      (cond
+                        (seq height-classes) height-classes
+                        fill-height? ["h-full"]
+                        :else ["min-h-[9rem]"]))
          :data-role data-role}
    [:div {:class ["text-sm" "font-semibold" "text-trading-text-secondary"]}
     title]
@@ -260,7 +266,7 @@
       (or (render-account-info-panel state)
           (desktop-secondary-panel-placeholder "Account"
                                                "trade-mobile-account-panel-placeholder"
-                                               :fill-height? true)))]
+                                               :height-classes mobile-account-panel-height-classes)))]
    [:div {:class ["hidden" "w-full" "min-h-0" "lg:flex"]
           :data-parity-id "trade-desktop-account-panel"}
     (when (and (:account-panel-visible? layout)

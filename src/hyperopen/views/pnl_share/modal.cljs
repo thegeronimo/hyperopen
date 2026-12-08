@@ -19,8 +19,8 @@
    opt-in ones after. Deliberately a fixed order rather than one that re-sorts
    as boxes are ticked -- a list that reshuffles under the cursor makes the next
    click land on something the trader did not aim at."
-  [{:key :show-prices? :label "Entry / mark price"}
-   {:key :show-funding? :label "Funding paid"}
+  [{:key :show-prices? :label "Entry / mark price" :closed-label "Entry / exit price"}
+   {:key :show-funding? :label "Funding paid" :open-only? true}
    {:key :show-pnl? :label "Dollar P&L"}
    {:key :show-size? :label "Position size"}
    {:key :show-handle? :label "My wallet"}])
@@ -47,19 +47,21 @@
       (:data-uri stored))))
 
 (defn card-for-state
-  "The card data map for the currently open position, or nil when closed."
+  "The card data map for the position or closed round trip the modal is open
+   for, or nil when the modal is closed."
   [state {:keys [now-ms site-origin]}]
   (when-let [position (get-in state [:pnl-share :position])]
-    (card-data/position-card-data
-     (positions-vm/position-row-vm position)
-     {:owner-address (account-context/effective-account-address state)
-      :referral-code (referral-code state)
-      :site-origin site-origin
-      :now-ms now-ms
-      :fills (get-in state [:orders :fills])
-      :template (get-in state [:pnl-share :template])
-      :options (get-in state [:pnl-share :options])
-      :icon-data-uri (resolved-icon-data-uri state position)})))
+    (let [ctx {:owner-address (account-context/effective-account-address state)
+               :referral-code (referral-code state)
+               :site-origin site-origin
+               :now-ms now-ms
+               :fills (get-in state [:orders :fills])
+               :template (get-in state [:pnl-share :template])
+               :options (get-in state [:pnl-share :options])
+               :icon-data-uri (resolved-icon-data-uri state position)}]
+      (if-let [trip (pnl-share-actions/closed-trade position)]
+        (card-data/closed-trade-card-data trip ctx)
+        (card-data/position-card-data (positions-vm/position-row-vm position) ctx)))))
 
 (defn- section-label
   [text]
@@ -87,13 +89,14 @@
          card-data/templates)])
 
 (defn- field-toggles
-  [template options]
+  [template options realized?]
   [:div {:class ["flex" "flex-col" "gap-2"]}
    (section-label "Show on card")
    (into [:div {:class ["flex" "flex-col" "gap-1"]}]
-         (map (fn [{:keys [key label]}]
+         (map (fn [{:keys [key label closed-label]}]
                 (let [on? (true? (get (pnl-share-actions/effective-options template options)
-                                      key))]
+                                      key))
+                      label (if realized? (or closed-label label) label)]
                   [:button {:type "button"
                             :data-role "pnl-share-field-toggle"
                             :data-field (name key)
@@ -108,7 +111,9 @@
                                           ["border-ho-border" "text-transparent"]))}
                     (if on? "✓" "")]
                    [:span {:class ["text-xs" "text-ho-text"]} label]])))
-         toggle-controls)])
+         (if realized?
+           (remove :open-only? toggle-controls)
+           toggle-controls))])
 
 (defn- caption-field
   [caption]
@@ -210,7 +215,7 @@
      [:div {:class ["flex" "flex-col" "gap-4" "rounded-xl" "border" "border-ho-border"
                     "bg-ho-bg-deep" "p-4"]}
       (template-picker template)
-      (field-toggles template options)
+      (field-toggles template options (:realized? card))
       (caption-field caption)
       (when-not (:has-referral-code? card)
         [:p {:class ["text-xs" "leading-relaxed" "text-ho-text-dim"]

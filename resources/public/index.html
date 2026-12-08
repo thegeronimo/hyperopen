@@ -136,35 +136,54 @@
           return normalized.startsWith("js/") ? `/${normalized}` : `/js/${normalized}`;
         }
 
-        function resolveMainScriptUrl(manifest) {
+        function moduleIdOf(moduleInfo) {
+          const moduleId =
+            moduleInfo["module-id"] ??
+            moduleInfo.moduleId ??
+            moduleInfo.name;
+          return typeof moduleId === "string" ? moduleId.replace(/^:/, "") : null;
+        }
+
+        function resolveMainScriptUrls(manifest) {
           if (!Array.isArray(manifest)) {
             return null;
           }
 
+          const modulesById = new Map();
           for (const moduleInfo of manifest) {
-            if (!moduleInfo || typeof moduleInfo !== "object") {
-              continue;
-            }
-
-            const moduleId =
-              moduleInfo["module-id"] ??
-              moduleInfo.moduleId ??
-              moduleInfo.name;
-
-            if (moduleId === "main" || moduleId === ":main") {
-              return normalizeScriptUrl(
-                moduleInfo["output-name"] ?? moduleInfo.outputName
-              );
+            if (moduleInfo && typeof moduleInfo === "object" && moduleIdOf(moduleInfo)) {
+              modulesById.set(moduleIdOf(moduleInfo), moduleInfo);
             }
           }
 
-          return null;
+          const urls = [];
+          const visited = new Set();
+          function visit(moduleId) {
+            const moduleInfo = modulesById.get(moduleId);
+            if (!moduleInfo || visited.has(moduleId)) {
+              return;
+            }
+            visited.add(moduleId);
+            for (const dependencyId of moduleInfo["depends-on"] || []) {
+              visit(String(dependencyId).replace(/^:/, ""));
+            }
+            const url = normalizeScriptUrl(moduleInfo["output-name"] ?? moduleInfo.outputName);
+            if (url) {
+              urls.push(url);
+            }
+          }
+          visit("main");
+
+          return urls.length > 0 ? urls : null;
         }
 
-        function loadMainScript(src) {
-          const script = document.createElement("script");
-          script.src = src;
-          document.body.appendChild(script);
+        function loadMainScripts(srcs) {
+          for (const src of srcs) {
+            const script = document.createElement("script");
+            script.src = src;
+            script.async = false;
+            document.body.appendChild(script);
+          }
         }
 
         function safeBuildToken(value) {
@@ -210,10 +229,10 @@
           fetch(manifestUrl, { cache: "no-cache" })
             .then((response) => (response.ok ? response.json() : null))
             .then((manifest) => {
-              loadMainScript(resolveMainScriptUrl(manifest) || defaultMainScriptUrl);
+              loadMainScripts(resolveMainScriptUrls(manifest) || [defaultMainScriptUrl]);
             })
             .catch(() => {
-              loadMainScript(defaultMainScriptUrl);
+              loadMainScripts([defaultMainScriptUrl]);
             });
         });
       })();

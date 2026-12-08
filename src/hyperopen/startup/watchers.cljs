@@ -48,9 +48,9 @@
     (fn [_ _ old-state new-state]
       (let [old-markets (get-in old-state [:asset-selector :markets] [])
             new-markets (get-in new-state [:asset-selector :markets] [])]
-        (when (and (seq new-markets)
-                   (not= old-markets new-markets)
-                   (selector-cache-refresh? old-state new-state))
+        (when (and (selector-cache-refresh? old-state new-state)
+                   (seq new-markets)
+                   (not (identical? old-markets new-markets)))
           (reset! pending-selector-cache-write {:markets new-markets
                                                 :state new-state})
           (when-not @selector-cache-write-scheduled?

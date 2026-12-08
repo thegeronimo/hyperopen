@@ -90,7 +90,7 @@
    (svg/text {:x (+ x 61) :y 447 :size 27 :weight 500 :fill (:text-hi colours)} value)])
 
 (defn- price-pair
-  [{:keys [entry-price-text mark-price-text winning?]} colours]
+  [{:keys [entry-price-text mark-price-text close-price-caption winning?]} colours]
   (when (or entry-price-text mark-price-text)
     [:g
      (when entry-price-text
@@ -104,7 +104,7 @@
        (svg/vertical-rule {:x 340 :y1 398 :y2 450 :stroke (:divider-strong colours)}))
      (when mark-price-text
        (price-block {:x (if entry-price-text 380 pad-x)
-                     :label "Mark Price"
+                     :label close-price-caption
                      :value mark-price-text
                      :icon (art/trend-icon {:x (+ (if entry-price-text 380 pad-x) 12)
                                             :y 410 :size 21

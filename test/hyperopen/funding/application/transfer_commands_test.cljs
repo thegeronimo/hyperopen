@@ -3,7 +3,7 @@
             [hyperopen.funding.actions :as funding-actions]
             [hyperopen.funding.test-support.hyperevm-transfer :as support]
             [hyperopen.platform :as platform]
-            [hyperopen.runtime.collaborators.order :as order-collaborators]
+            [hyperopen.runtime.funding-module :as funding-module]
             [hyperopen.runtime.effect-order-contract :as effect-order-contract]))
 
 (def ^:private new-transfer-keys
@@ -308,7 +308,7 @@
                (support/state (assoc evm->spot :transfer-asset 1)))))))
 
 (deftest runtime-wires-every-transfer-command-test
-  (let [deps (order-collaborators/action-deps)]
+  (let [deps (funding-module/action-deps)]
     (doseq [[handler-key f] [[:set-funding-transfer-location funding-actions/set-funding-transfer-location]
                              [:swap-funding-transfer-locations funding-actions/swap-funding-transfer-locations]
                              [:select-funding-transfer-asset funding-actions/select-funding-transfer-asset]

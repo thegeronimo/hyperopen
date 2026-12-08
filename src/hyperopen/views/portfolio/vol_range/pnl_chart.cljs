@@ -12,7 +12,7 @@
   (:require [hyperopen.views.chart.d3.runtime :as chart-runtime]))
 
 (def ^:private strokes
-  "Theme color tokens are RGB channel triplets (docs/THEMING.md)."
+  "Theme color tokens are RGB channel triplets."
   {:net "rgb(var(--ho-accent))" :hold "rgb(var(--ho-text-secondary))"})
 
 (def ^:private theme

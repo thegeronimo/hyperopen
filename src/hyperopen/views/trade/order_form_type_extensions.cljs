@@ -3,7 +3,7 @@
             [hyperopen.trading.order-type-registry :as order-types]
             [hyperopen.views.trade.order-form-component-primitives :as primitives]
             [hyperopen.views.trade.order-form-twap-section :as twap-section]
-            [hyperopen.views.trade.vol-range.ticket :as vol-range-ticket]))
+            [hyperopen.views.trade.vol-range.mode-control :as vol-range-mode-control]))
 
 (def ^:private section-renderers
   {:trigger
@@ -22,16 +22,18 @@
                      on-select-scale-mode
                      scale-mode
                      vol-range-eligible?
-                     vol-range-ineligible-reason]}]
+                     vol-range-ineligible-reason
+                     vol-range-pending?]}]
      (let [preview? (config/vol-range-preview-enabled?)
            mode (if preview? (or scale-mode :price-range) :price-range)]
        (cond-> [:div {:class ["space-y-2"]}
                 (primitives/section-label "Scale")]
          (and on-select-scale-mode preview?)
-         (conj (vol-range-ticket/mode-control {:scale-mode mode
-                                               :eligible? vol-range-eligible?
-                                               :ineligible-reason vol-range-ineligible-reason
-                                               :on-select on-select-scale-mode}))
+         (conj (vol-range-mode-control/mode-control {:scale-mode mode
+                                                     :eligible? vol-range-eligible?
+                                                     :ineligible-reason vol-range-ineligible-reason
+                                                     :pending? vol-range-pending?
+                                                     :on-select on-select-scale-mode}))
 
          (not= :volatility-range mode)
          (conj (primitives/input (get-in form [:scale :start])

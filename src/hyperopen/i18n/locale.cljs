@@ -8,13 +8,24 @@
 (def ^:private fallback-locale
   "en-US")
 
-(defn- supported-locale?
+(defn- intl-supports-locale?
   [candidate]
   (try
     (let [supported (.supportedLocalesOf js/Intl.NumberFormat #js [candidate])]
       (pos? (.-length supported)))
     (catch :default _
       false)))
+
+(def ^:private supported-locale-cache
+  (js/Map.))
+
+(defn- supported-locale?
+  [candidate]
+  (if (.has supported-locale-cache candidate)
+    (.get supported-locale-cache candidate)
+    (let [supported? (intl-supports-locale? candidate)]
+      (.set supported-locale-cache candidate supported?)
+      supported?)))
 
 (defn normalize-locale
   [value]

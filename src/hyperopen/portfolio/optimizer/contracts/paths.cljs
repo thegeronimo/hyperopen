@@ -130,7 +130,10 @@
 (def ui-vault-funding-path (conj optimizer-ui-path :vault-funding))
 (def ui-vault-funding-run-path (conj ui-vault-funding-path :run))
 
-(def path-catalog
+(defn path-catalog
+  "Contract path ids to their store paths. Built on call: a top-level map would
+  stay in every bundle that requires the optimizer contracts."
+  []
   {:optimizer/root optimizer-path
    :optimizer/draft draft-path
    :optimizer/draft-id draft-id-path
@@ -247,7 +250,7 @@
 
 (defn contract-path
   [path-id & segments]
-  (if-let [base-path (get path-catalog path-id)]
+  (if-let [base-path (get (path-catalog) path-id)]
     (into base-path segments)
     (throw (ex-info "Unknown optimizer contract path id."
                     {:path-id path-id}))))

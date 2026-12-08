@@ -13,7 +13,13 @@
      leaves held is still held in the next test, which then waits forever.
   2. No silent early exit. When an async test never finishes, Node's event
      loop drains and the process exits 0 before the summary, so a truncated
-     run looked like a pass. A run that ends without its summary now fails."
+     run looked like a pass. A run that ends without its summary now fails.
+  3. No real network. Some effect tests leave requests queued in the shared
+     info client, and they used to reach the real Hyperliquid API while later
+     tests ran. A response aborted mid-body then killed the run with an
+     uncaught `TypeError: terminated`. An http(s) fetch now logs its URL and
+     returns a promise that never settles; other URLs, such as the `data:`
+     URL the bundled solver loads its wasm from, still go to the real fetch."
   (:require [cljs.test :as cljs-test]))
 
 (defonce ^:private summary-reported? (atom false))
@@ -47,7 +53,32 @@
                             "The last \"Testing ...\" line above names the namespace."))
                (set! (.-exitCode js/process) code*)))))))
 
+(defn network-url?
+  "True when `url` would leave the process: an http or https URL."
+  [url]
+  (boolean (re-find #"(?i)^https?:" (str url))))
+
+(defn- request-url
+  [input]
+  (cond
+    (string? input) input
+    (and (some? input) (string? (.-url input))) (.-url input)
+    :else (str input)))
+
+(defn block-network-fetch!
+  "Replace `fetch` so http(s) requests never leave the process."
+  []
+  (when-let [real-fetch (.-fetch js/globalThis)]
+    (set! (.-fetch js/globalThis)
+          (fn [input init]
+            (let [url (request-url input)]
+              (if (network-url? url)
+                (do (.error js/console (str "Blocked network request in tests: " url))
+                    (js/Promise. (fn [_ _] nil)))
+                (.call real-fetch js/globalThis input init)))))))
+
 (defonce ^:private installed
   (do (hide-web-locks!)
       (install-summary-guard!)
+      (block-network-fetch!)
       true))

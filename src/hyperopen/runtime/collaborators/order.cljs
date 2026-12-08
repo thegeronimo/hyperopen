@@ -1,5 +1,5 @@
 (ns hyperopen.runtime.collaborators.order
-  (:require [hyperopen.funding.actions :as funding-actions]
+  (:require [hyperopen.funding.repay :as funding-repay]
             [hyperopen.order.actions :as order-actions]
             [hyperopen.order.outcome-option-sort :as outcome-option-sort]
             [hyperopen.outcomes.application.merge-actions :as outcome-merge-actions]))
@@ -65,40 +65,4 @@
    :cancel-visible-open-orders order-actions/cancel-visible-open-orders
    :cancel-order order-actions/cancel-order
    :cancel-twap order-actions/cancel-twap
-   :open-funding-send-modal funding-actions/open-funding-send-modal
-   :open-funding-transfer-modal funding-actions/open-funding-transfer-modal
-   :open-funding-withdraw-modal funding-actions/open-funding-withdraw-modal
-   :open-funding-deposit-modal funding-actions/open-funding-deposit-modal
-   :close-funding-modal funding-actions/close-funding-modal
-   :handle-funding-modal-keydown funding-actions/handle-funding-modal-keydown
-   :set-funding-modal-field funding-actions/set-funding-modal-field
-   :search-funding-deposit-assets funding-actions/search-funding-deposit-assets
-   :search-funding-withdraw-assets funding-actions/search-funding-withdraw-assets
-   :select-funding-deposit-asset funding-actions/select-funding-deposit-asset
-   :return-to-funding-deposit-asset-select funding-actions/return-to-funding-deposit-asset-select
-   :return-to-funding-withdraw-asset-select
-   funding-actions/return-to-funding-withdraw-asset-select
-   :enter-funding-deposit-amount funding-actions/enter-funding-deposit-amount
-   :set-funding-deposit-amount-to-minimum funding-actions/set-funding-deposit-amount-to-minimum
-   :enter-funding-transfer-amount funding-actions/enter-funding-transfer-amount
-   :select-funding-withdraw-asset funding-actions/select-funding-withdraw-asset
-   :enter-funding-withdraw-destination funding-actions/enter-funding-withdraw-destination
-   :enter-funding-withdraw-amount funding-actions/enter-funding-withdraw-amount
-   :set-hyperunit-lifecycle funding-actions/set-hyperunit-lifecycle
-   :clear-hyperunit-lifecycle funding-actions/clear-hyperunit-lifecycle
-   :set-hyperunit-lifecycle-error funding-actions/set-hyperunit-lifecycle-error
-   :set-funding-transfer-direction funding-actions/set-funding-transfer-direction
-   :set-funding-amount-to-max funding-actions/set-funding-amount-to-max
-   :submit-funding-send funding-actions/submit-funding-send
-   :submit-funding-transfer funding-actions/submit-funding-transfer
-   :submit-funding-withdraw funding-actions/submit-funding-withdraw
-   :submit-funding-deposit funding-actions/submit-funding-deposit
-   :submit-funding-repay funding-actions/submit-funding-repay
-   :set-funding-transfer-location funding-actions/set-funding-transfer-location
-   :swap-funding-transfer-locations funding-actions/swap-funding-transfer-locations
-   :select-funding-transfer-asset funding-actions/select-funding-transfer-asset
-   :set-funding-transfer-amount-percent funding-actions/set-funding-transfer-amount-percent
-   :submit-funding-transfer-gas-topup funding-actions/submit-funding-transfer-gas-topup
-   :reset-funding-transfer-evm funding-actions/reset-funding-transfer-evm
-   :retry-funding-transfer-capability funding-actions/retry-funding-transfer-capability
-   :add-funding-transfer-token-to-wallet funding-actions/add-funding-transfer-token-to-wallet})
+   :submit-funding-repay funding-repay/submit-funding-repay})

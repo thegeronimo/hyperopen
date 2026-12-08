@@ -1,5 +1,5 @@
 (ns hyperopen.portfolio.optimizer.defaults
-  (:require [hyperopen.portfolio.optimizer.application.black-litterman-editor-model :as bl-editor-model]
+  (:require [hyperopen.portfolio.optimizer.application.black-litterman-editor-model.rules :as bl-editor-rules]
             [hyperopen.portfolio.optimizer.contracts :as contracts]
             [hyperopen.portfolio.optimizer.domain.history-assumptions :as history-assumptions]))
 
@@ -230,7 +230,7 @@
    :objective-menu-selection nil
    :objective-menu-view-order []
    :objective-menu-view-drafts {}
-   :black-litterman-editor (bl-editor-model/default-editor-state)
+   :black-litterman-editor (bl-editor-rules/default-editor-state)
    :workspace-panel :setup
    :results-tab :recommendation
    :diagnostics-tab :conditioning

@@ -15,6 +15,9 @@
   - :now-ms!, :random-id! (fn [prefix]), :cloid-suffixes! (fn [n])
   - :network
 
+  Coordination is per browser origin: Web Locks cannot span devices, so
+  cross-device conflicts are detected by REST reconciliation, not prevented.
+
   Nothing here retries a send. Functions resolve with typed results and never
   reject."
   (:require [clojure.string :as str]

@@ -1,0 +1,18 @@
+[
+ {
+  "a": 2,
+  "b": 1,
+  "c": 2,
+  "reason": "(a) One shared domain rule implements the spec: case-insensitive `liquidatedUser` match, taker/maker fallback when no account is known, and unchanged behaviour for payloads without `liquidatedUser` and for `Liquidated ...` dirs. It is threaded into all three surfaces: chart side-kind (memo keyed on the account), the REKT effect via the store's effective account, and the trade-history label, Direction sort, direction filter and sort cache, on both desktop and mobile rows. All 15 hidden probes and the three gates pass. One unverified point: the chart resolves the account with the existing `chart-history-address` helper rather than `effective-account-address`; its spectate test passes.\n\n(b) Mostly focused, with backward-compatible arities and a necessary test-runner update. Two deductions: it adds an unrequested behaviour change, where an own-liquidation fill with a non-close dir loses its \"(Price Improved)\" suffix; and the multi-arity rewrite re-indents large blocks, drops the `liquidation-fill-row?` docstring and adds some redundant helper surface.\n\n(c) Tests are strong: domain role and predicate units, chart model and chart VM including spectate, account-info VM address resolution, rendered trade-history labels, Direction sort order per account, and the REKT-versus-confetti effect through `show-user-fill-toast!`. These would catch a regression on each surface.",
+  "label": "88a66601",
+  "attempt": 0
+ },
+ {
+  "a": 2,
+  "b": 1,
+  "c": 2,
+  "reason": "(a) One shared rule in a new domain namespace covers all three surfaces: case-insensitive `liquidatedUser` match, taker/maker fallback with no account, and unchanged behaviour for a payload without `liquidatedUser` or a `Liquidated ...` dir. The viewed account is threaded into the chart model and vm, the trade-history label, direction filter, Direction sort and its cache key, and the toast reads it from the store with its `[store rows]` signature kept. All 15 hidden probes and the three gates pass. (b) Mostly focused and idiomatic, but it adds an unrequested behaviour change: an own liquidation fill with a non-close dir loses its \"(Price Improved)\" suffix. It also keeps extra backward-compatible arities and a `liquidation-fill-row?` wrapper, and the multi-arity rewrite re-indents the whole memoized sort function. (c) Tests are thorough: domain unit tests for every role, chart model and vm tests including spectating, trade-history label, render and Direction-sort tests, an account-info vm test, and a toast test asserting REKT versus confetti by viewed account. They would catch a regression on each surface.",
+  "label": "a20ea6cc",
+  "attempt": 0
+ }
+]

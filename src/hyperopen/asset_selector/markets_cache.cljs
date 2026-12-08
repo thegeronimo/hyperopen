@@ -1,10 +1,12 @@
 (ns hyperopen.asset-selector.markets-cache
   (:require [clojure.string :as str]
             [hyperopen.asset-selector.markets :as markets]
+            [hyperopen.asset-selector.markets-cache-order :as cache-order]
             [hyperopen.outcomes.domain.display :as outcome-display]
             [hyperopen.platform.indexed-db :as indexed-db]
             [hyperopen.platform :as platform]
-            [hyperopen.utils.parse :as parse-utils]))
+            [hyperopen.utils.parse :as parse-utils]
+            [hyperopen.utils.work-plan :as work-plan]))
 
 (def ^:private asset-selector-markets-cache-local-storage-key
   "asset-selector-markets-cache")
@@ -301,70 +303,28 @@
              {}
              (vec (or markets []))))
 
-(defn- parse-sort-number
-  [value]
-  (let [num (cond
-              (number? value) value
-              (string? value) (js/parseFloat value)
-              :else js/NaN)]
-    (if (or (not (number? num))
-            (js/isNaN num))
-      0
-      num)))
+(defn- cache-row-stages
+  [markets state]
+  (let [sort-by (get-in state [:asset-selector :sort-by] :volume)
+        sort-direction (get-in state [:asset-selector :sort-direction] :desc)]
+    [{:items (fn [_] markets)
+      :step (fn [acc market]
+              (update acc :keyed conj (cache-order/keyed-market sort-by market)))}
+     (fn [acc]
+       (assoc acc :ordered (cache-order/order-keyed-markets (:keyed acc) sort-direction)))
+     {:items (fn [acc] (map-indexed vector (:ordered acc)))
+      :step (fn [acc [idx market]]
+              (if-let [row (some-> (normalize-asset-selector-market-cache-entry market)
+                                   (assoc :cache-order idx))]
+                (update acc :rows conj row)
+                acc))}]))
 
-(defn- sort-token
-  [value]
-  (str/lower-case (or (normalize-display-text value) "")))
-
-(defn- selector-market-primary-sort-value
-  [sort-by market]
-  (case sort-by
-    :name (sort-token (:symbol market))
-    :price (parse-sort-number (:mark market))
-    :change (parse-sort-number (:change24hPct market))
-    :funding (parse-sort-number (:fundingRate market))
-    :openInterest (parse-sort-number (:openInterest market))
-    :volume (parse-sort-number (:volume24h market))
-    (parse-sort-number (:volume24h market))))
-
-(defn- selector-market-fallback-rank
-  [market]
-  [(or (parse-utils/parse-int-value (:cache-order market))
-       js/Number.MAX_SAFE_INTEGER)
-   (sort-token (:symbol market))
-   (sort-token (:coin market))
-   (sort-token (:key market))])
-
-(defn- compare-selector-markets
-  [sort-by sort-direction a b]
-  (let [primary-cmp (compare (selector-market-primary-sort-value sort-by a)
-                             (selector-market-primary-sort-value sort-by b))
-        directional-primary (if (= :desc sort-direction)
-                              (- primary-cmp)
-                              primary-cmp)]
-    (if (zero? directional-primary)
-      (compare (selector-market-fallback-rank a)
-               (selector-market-fallback-rank b))
-      directional-primary)))
-
-(defn- sort-selector-markets-for-cache
-  [markets sort-by sort-direction]
-  (->> markets
-       (sort (fn [a b]
-               (neg? (compare-selector-markets sort-by sort-direction a b))))
-       vec))
+(def ^:private initial-cache-rows-acc
+  {:keyed [] :rows [] :encoded-rows []})
 
 (defn build-asset-selector-markets-cache
   [markets state]
-  (let [sort-by (get-in state [:asset-selector :sort-by] :volume)
-        sort-direction (get-in state [:asset-selector :sort-direction] :desc)
-        ordered-markets (sort-selector-markets-for-cache markets sort-by sort-direction)]
-    (->> ordered-markets
-         (map-indexed (fn [idx market]
-                        (some-> (normalize-asset-selector-market-cache-entry market)
-                                (assoc :cache-order idx))))
-         (keep identity)
-         vec)))
+  (:rows (work-plan/run-plan initial-cache-rows-acc (cache-row-stages markets state))))
 
 (defn- parse-saved-at-ms
   [value]
@@ -392,13 +352,18 @@
     :else
     nil))
 
-(defn- build-asset-selector-markets-cache-record
+(defn- encoded-cache-record-stages
   [markets state now-ms-fn]
-  (when-let [rows (not-empty (build-asset-selector-markets-cache markets state))]
-    {:id asset-selector-markets-cache-local-storage-key
-     :version asset-selector-markets-cache-version
-     :saved-at-ms (now-ms-fn)
-     :rows rows}))
+  (conj (cache-row-stages markets state)
+        {:items (fn [acc] (:rows acc))
+         :step (fn [acc row]
+                 (update acc :encoded-rows conj (clj->js row)))}
+        (fn [{:keys [rows encoded-rows]}]
+          (when (seq rows)
+            {:id asset-selector-markets-cache-local-storage-key
+             :version asset-selector-markets-cache-version
+             :saved-at-ms (now-ms-fn)
+             :rows encoded-rows}))))
 
 (defn- persist-asset-selector-markets-cache-record-to-local-storage!
   [record]
@@ -464,21 +429,27 @@
    (persist-asset-selector-markets-cache! markets state {}))
   ([markets state {:keys [now-ms-fn
                           persist-indexed-db-fn
-                          persist-local-storage-fn]
-   :or {now-ms-fn platform/now-ms
+                          persist-local-storage-fn
+                          run-opts]
+                   :or {now-ms-fn platform/now-ms
                         persist-indexed-db-fn persist-asset-selector-markets-cache-record-to-indexed-db!
-                        persist-local-storage-fn persist-asset-selector-markets-cache-record-to-local-storage!}}]
-   (if-let [record (build-asset-selector-markets-cache-record markets state now-ms-fn)]
-     (-> (->promise (persist-indexed-db-fn record))
-         (.then (fn [persisted?]
-                  (when-not persisted?
-                    (persist-local-storage-fn record))
-                  persisted?))
-         (.catch (fn [e]
-                   (js/console.warn "Failed to persist asset selector market cache to IndexedDB:" e)
-                   (persist-local-storage-fn record)
-                   false)))
-     (js/Promise.resolve false))))
+                        persist-local-storage-fn persist-asset-selector-markets-cache-record-to-local-storage!
+                        run-opts platform/short-task-run-opts}}]
+   (-> (work-plan/run-plan! initial-cache-rows-acc
+                            (encoded-cache-record-stages markets state now-ms-fn)
+                            run-opts)
+       (.then (fn [record]
+                (if record
+                  (-> (->promise (persist-indexed-db-fn record))
+                      (.then (fn [persisted?]
+                               (when-not persisted?
+                                 (persist-local-storage-fn record))
+                               persisted?))
+                      (.catch (fn [e]
+                                (js/console.warn "Failed to persist asset selector market cache to IndexedDB:" e)
+                                (persist-local-storage-fn record)
+                                false)))
+                  false))))))
 
 (defn load-asset-selector-markets-cache
   ([]

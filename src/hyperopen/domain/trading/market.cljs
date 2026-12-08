@@ -215,9 +215,13 @@
 
 (defn- floor-scaled
   "Floor a scaled price or size, forgiving binary float error: 0.29 * 1e5 is
-   28999.999999999996 and must floor to 29000, not 28999."
+   28999.999999999996 and must floor to 29000, not 28999. A value already on
+   an integer stays there however large it is."
   [scaled]
-  (js/Math.floor (+ scaled (* (js/Math.abs scaled) 1e-12))))
+  (let [nearest (js/Math.round scaled)]
+    (if (<= (js/Math.abs (- scaled nearest)) (* (js/Math.abs scaled) 1e-12))
+      nearest
+      (js/Math.floor scaled))))
 
 (defn- truncate-to-decimals [value decimals]
   (let [safe-decimals (-> decimals
@@ -497,6 +501,7 @@
       (seq quantized-size) (assoc normalized-form
                                   :size quantized-size
                                   :size-display (or display-notional ""))
+      (number? computed-size) (assoc normalized-form :size "" :size-display "")
       :else normalized-form)))
 
 (defn sync-size-from-percent [context form]

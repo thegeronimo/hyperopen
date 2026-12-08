@@ -6,13 +6,13 @@
             [hyperopen.account.context :as account-context]
             [hyperopen.account-tab-modules :as account-tab-modules]
             [hyperopen.account.history.effects :as account-history-effects]
+            [hyperopen.funding-modules.runtime :as funding-runtime]
             [hyperopen.runtime.effect-adapters.asset-selector :as asset-adapters]
             [hyperopen.runtime.effect-adapters.common :as common]
             [hyperopen.runtime.effect-adapters.funding :as funding-adapters]
             [hyperopen.runtime.effect-adapters.leaderboard :as leaderboard-adapters]
             [hyperopen.runtime.effect-adapters.order :as order-adapters]
             [hyperopen.runtime.effect-adapters.perp-annotations :as perp-annotation-adapters]
-            [hyperopen.runtime.effect-adapters.portfolio-optimizer :as portfolio-optimizer-adapters]
             [hyperopen.runtime.effect-adapters.referrals :as referrals-adapters]
             [hyperopen.runtime.effect-adapters.route-query :as route-query-adapters]
             [hyperopen.runtime.effect-adapters.staking :as staking-adapters]
@@ -248,22 +248,6 @@
 (def make-api-submit-position-margin order-adapters/make-api-submit-position-margin)
 (def sync-active-asset-funding-predictability funding-adapters/sync-active-asset-funding-predictability)
 (def sync-perp-annotations perp-annotation-adapters/sync-perp-annotations)
-
-(def run-portfolio-optimizer-effect portfolio-optimizer-adapters/run-portfolio-optimizer-effect)
-(def load-portfolio-optimizer-history-effect portfolio-optimizer-adapters/load-portfolio-optimizer-history-effect)
-(def run-portfolio-optimizer-pipeline-effect portfolio-optimizer-adapters/run-portfolio-optimizer-pipeline-effect)
-(def load-portfolio-optimizer-scenario-index-effect portfolio-optimizer-adapters/load-portfolio-optimizer-scenario-index-effect)
-(def load-portfolio-optimizer-scenario-effect portfolio-optimizer-adapters/load-portfolio-optimizer-scenario-effect)
-(def archive-portfolio-optimizer-scenario-effect portfolio-optimizer-adapters/archive-portfolio-optimizer-scenario-effect)
-(def duplicate-portfolio-optimizer-scenario-effect portfolio-optimizer-adapters/duplicate-portfolio-optimizer-scenario-effect)
-(def save-portfolio-optimizer-scenario-effect
-  portfolio-optimizer-adapters/save-portfolio-optimizer-scenario-effect)
-(def execute-portfolio-optimizer-plan-effect portfolio-optimizer-adapters/execute-portfolio-optimizer-plan-effect)
-(def refresh-portfolio-optimizer-tracking-effect portfolio-optimizer-adapters/refresh-portfolio-optimizer-tracking-effect)
-(def refresh-portfolio-optimizer-rebalance-slippage-snapshots-effect
-  portfolio-optimizer-adapters/refresh-portfolio-optimizer-rebalance-slippage-snapshots-effect)
-(def enable-portfolio-optimizer-manual-tracking-effect
-  portfolio-optimizer-adapters/enable-portfolio-optimizer-manual-tracking-effect)
 
 (def restore-dialog-focus-effect
   funding-adapters/restore-dialog-focus-effect)
@@ -593,26 +577,16 @@
           {:show-toast! show-order-feedback-toast!}]))
 
 (def api-fetch-hyperunit-fee-estimate-effect
-  funding-adapters/api-fetch-hyperunit-fee-estimate-effect)
+  (funding-runtime/lazy-effect-handler :api-fetch-hyperunit-fee-estimate))
 
 (def api-fetch-hyperunit-withdrawal-queue-effect
-  funding-adapters/api-fetch-hyperunit-withdrawal-queue-effect)
+  (funding-runtime/lazy-effect-handler :api-fetch-hyperunit-withdrawal-queue))
 
-(defn api-submit-funding-transfer-effect
-  [_ store request]
-  (apply funding-adapters/api-submit-funding-transfer-effect
-         [nil
-          store
-          request
-          {:show-toast! show-order-feedback-toast!}]))
+(def api-submit-funding-transfer-effect
+  (funding-runtime/lazy-effect-handler :api-submit-funding-transfer))
 
-(defn api-submit-funding-send-effect
-  [_ store request]
-  (apply funding-adapters/api-submit-funding-send-effect
-         [nil
-          store
-          request
-          {:show-toast! show-order-feedback-toast!}]))
+(def api-submit-funding-send-effect
+  (funding-runtime/lazy-effect-handler :api-submit-funding-send))
 
 (defn api-submit-funding-repay-effect
   [_ store request]
@@ -622,18 +596,8 @@
           request
           {:show-toast! show-order-feedback-toast!}]))
 
-(defn api-submit-funding-withdraw-effect
-  [_ store request]
-  (apply funding-adapters/api-submit-funding-withdraw-effect
-         [nil
-          store
-          request
-          {:show-toast! show-order-feedback-toast!}]))
+(def api-submit-funding-withdraw-effect
+  (funding-runtime/lazy-effect-handler :api-submit-funding-withdraw))
 
-(defn api-submit-funding-deposit-effect
-  [_ store request]
-  (apply funding-adapters/api-submit-funding-deposit-effect
-         [nil
-          store
-          request
-          {:show-toast! show-order-feedback-toast!}]))
+(def api-submit-funding-deposit-effect
+  (funding-runtime/lazy-effect-handler :api-submit-funding-deposit))

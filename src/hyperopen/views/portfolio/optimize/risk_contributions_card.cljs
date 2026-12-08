@@ -2,11 +2,12 @@
   "Equal Risk results centerpiece: the RISK CONTRIBUTION BALANCE card — a
   horizontal diverging chart of each position's SIGNED Euler share of
   portfolio volatility against the equal 1/n target, built to the designer's
-  2026-07-11 spec. One row per asset: recommended share as the sign-colored
-  bar (colored by contribution SIGN, never by position side) capped with a
-  green recommended dot, the current share as a gray outlined circle joined
-  to the bar end by a dashed connector, and two mode-dependent right columns:
-  purple Target / sign-colored Deviation while the fit is imperfect
+  2026-07-11 spec. One row per asset: recommended share as a neutral purple
+  bar (`--optimizer-target`, the same for either sign and never colored by
+  position side) capped with a purple recommended dot, the current share as a
+  gray outlined circle joined to the bar end by a dashed connector, and two
+  mode-dependent right columns: purple Target / sign-colored Deviation
+  (above target red, below green) while the fit is imperfect
   (:deviation display mode), or gray Current / neutral Shift once an :exact
   fit makes deviations dead zeros and the rebalance story is what's left
   (:shift mode — see balance-model). A per-row target tick draws only when a
@@ -19,18 +20,20 @@
 
   A five-cell KPI strip (risk-balance-kpi-strip, split for the namespace-size
   cap) sits between the header and the plot; the header's right side
-  is a tab switcher (RISK CONTRIBUTION / BREAKDOWN / CORRELATION /
-  RISK / RETURN) whose state lives entirely in the DOM as visually-hidden
+  is a tab switcher (Risk Balance / Diversification / Correlation Drivers /
+  Risk / Return) whose state lives entirely in the DOM as visually-hidden
   radio inputs toggled by scoped :has() CSS — no app state, same zero-state
-  constraint the old <details> disclosure satisfied. The BREAKDOWN and
-  CORRELATION tabs (designer specs 2026-07-11: correlation view + per-asset
-  breakdown) render only when the result carries the :risk-structure payload
-  section, so persisted pre-structure results keep the original pair; their
-  panel bodies live in risk-asset-breakdown-panel (which defaults to one
-  asset's decomposition and toggles to the all-assets chart) and
+  constraint the old <details> disclosure satisfied. The Diversification
+  (view id \"breakdown\") and Correlation Drivers tabs (designer specs
+  2026-07-11: correlation view + per-asset breakdown) render only when the
+  result carries the :risk-structure payload section, so persisted
+  pre-structure results keep the original pair; the Diversification panel is
+  the risk-diversification-summary benchmark matrix followed by
+  risk-asset-breakdown-panel (which defaults to one asset's decomposition and
+  toggles to the all-assets chart), and the Correlation Drivers panel is
   risk-correlation-panel (the full-width P&L/underlying heatmap). Which asset
-  the breakdown tab explains IS app state (Allocation-row clicks and the
-  panel's Change-asset select both set it) — that selection routes data
+  the Diversification tab explains IS app state (Allocation-row clicks and
+  the panel's Change-asset select both set it) — that selection routes data
   across cards, which DOM-state radios cannot.
 
   Rows come pre-ordered and capped from the equal-risk-results view-model
@@ -169,9 +172,10 @@
 
 (defn contribution-lane
   "The row's plot area: dashed current↔recommended connector, the
-  recommended-share bar from zero (sign-colored), the purple per-row target
-  tick (omitted when the row carries no :target-share), the gray current
-  circle, and the green recommended dot. A current
+  recommended-share bar from zero (the purple --optimizer-target color for
+  either sign), the purple per-row target tick (omitted when the row carries
+  no :target-share), the gray current circle, and the purple recommended
+  dot. A current
   share beyond the fitted domain (see lane-scale) draws as a gray chevron
   pinned to the plot edge — honest 'off the chart' instead of a circle that
   pretends the value sits at the edge — with the true value in the tooltip."

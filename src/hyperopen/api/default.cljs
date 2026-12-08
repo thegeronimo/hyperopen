@@ -374,7 +374,8 @@
   ([store] (request-asset-selector-markets! store {:phase :full}))
   ([store opts]
    (market/request-asset-selector-markets!
-    {:opts opts
+    {:active-api-service active-api-service
+     :opts opts
      :store store
      :ensure-perp-dexs-data! ensure-perp-dexs-data!
      :ensure-spot-meta-data! ensure-spot-meta-data!

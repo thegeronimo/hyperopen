@@ -1,0 +1,18 @@
+[
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) One shared rule in a new `hyperopen.domain.liquidation-fills` namespace covers all three surfaces: case-insensitive `liquidatedUser` match, the taker/maker fallback when no account is known, and unchanged behaviour for a payload without `liquidatedUser` or a `Liquidated ...` dir. It is threaded into the chart `side-kind`, the trade-history label, Direction sort, direction filter and sort cache key, and the REKT check via the store. `show-user-fill-toast!` keeps its `[store rows]` signature, and `account-info-vm` and `chart-view-model` resolve the account from state. All 15 hidden probes and all three gates pass. One thing I could not confirm from the diff: the chart VM uses the existing `chart-history-address` rather than `effective-account-address`; the candidate's own test shows it handles wallet and spectate correctly. (b) The change is focused: older arities are preserved through multi-arity wrappers, `liquidation-fill-row?` stays as a thin delegate, and the cache key is extended minimally. The re-indentation of `memoized-sorted-trade-history` follows from adding the arity. (c) Tests are added at every layer: domain rule edge cases, trade-history label and rendered row, Direction sort with cache invalidation on account change, VM account resolution (wallet, sub-account, spectate, none), chart model and chart VM, and the REKT versus confetti effect through `show-user-fill-toast!`. These would catch a regression on any surface.",
+  "label": "19452c1a",
+  "attempt": 0
+ },
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) One shared rule in a new `hyperopen.domain.liquidation-fills` namespace implements the issue exactly: case-insensitive `liquidatedUser` match, taker/maker fallback when no account is known, and unchanged behaviour for payloads without `liquidatedUser` and for `Liquidated ...` dirs. It is threaded into all three surfaces: chart `side-kind`, the Trade History label (desktop, mobile, coin node, direction filter, Direction sort, with the sort cache now keyed on account), and the REKT effect via `effective-account-address` from the store. `show-user-fill-toast!` keeps its signature and the view models keep their output shape. All 15 hidden probes and all three gates pass. The one thing I could not confirm from the diff is that `chart-history-address` resolves a selected sub-account; the candidate's own test covers wallet and spectate only. (b) The diff is focused: optional arities preserve existing callers, the row check moved into the domain namespace as the reference describes, and the only bulk change is re-indentation forced by adding an arity to the memoized sort. Naming and docstrings match the surrounding code. (c) Tests cover the domain rule, label rendering through the tab content, Direction sort and cache invalidation on account change, the account-info view model for wallet, sub-account, spectate and no account, chart model and chart view model, and the toast effects with stubbed overlay calls. Each would fail if the ownership check were removed from its surface.",
+  "label": "1527be3f",
+  "attempt": 0
+ }
+]

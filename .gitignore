@@ -45,7 +45,8 @@ yarn-error.log*
 /.coverage/
 /coverage/
 /tmp/
-.claude/
+.claude/*
+!.claude/settings.json
 PRDs/
 
 # Dolt database files (added by bd init)

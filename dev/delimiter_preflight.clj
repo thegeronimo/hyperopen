@@ -16,7 +16,7 @@
   ["src" "test" "dev" "portfolio" "tools" ".clj-kondo"])
 
 (def default-scan-files
-  ["deps.edn" "bb.edn" "shadow-cljs.edn" "command-phrases.edn"])
+  ["deps.edn" "bb.edn" "shadow-cljs.edn"])
 
 (def parse-opts
   {:all true

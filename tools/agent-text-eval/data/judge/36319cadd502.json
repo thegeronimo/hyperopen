@@ -1,0 +1,18 @@
+[
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) One shared rule in a new domain namespace covers all three surfaces. It compares `liquidatedUser` case-insensitively to the viewed account, falls back to the taker flag when no account is known, and leaves a payload without `liquidatedUser` or a `Liquidated ...` dir on the old behaviour. The account is threaded into chart markers (via the chart's existing history address), the REKT effect (effective account read from the store, signature unchanged), and the Trade History label, Direction sort, direction filter and sort cache key. The TWAP fill state also receives it. All 15 hidden probes and the three gates pass. One behaviour change beyond the issue: an own liquidation with an open-direction dir no longer gets \"(Price Improved)\", which is consistent with the rule. (b) The change is focused: old arities are kept as nil-defaulting wrappers, output shapes are unchanged, and the generated test runner is updated. The multi-arity conversion re-indents `memoized-sorted-trade-history`, and a thin `liquidation-fill-row?` wrapper stays in `fills.cljs`; both are minor. (c) Tests cover the domain rule (case-insensitivity, no-account taker/maker, missing `liquidatedUser`, Liquidated dir), chart model and view model including spectating, the Trade History label, Direction sort with the account-keyed cache, the account-info view model, and the REKT-versus-confetti effect through `show-user-fill-toast!`. A regression on any surface would be caught.",
+  "label": "350f2fac",
+  "attempt": 0
+ },
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) One shared domain rule (`attribution`) implements every bullet of the issue: case-insensitive `liquidatedUser` match, taker/maker fallback with no known account, and unchanged behaviour for a payload without `liquidatedUser` or a `Liquidated ...` dir. It is threaded into all three surfaces: chart `side-kind`, the Trade History label plus Direction sort, direction filter and sort cache key, and the REKT effect via the store's effective account. `account-info-vm` and `chart-view-model` resolve the account from state, and `show-user-fill-toast!` keeps its signature. All 15 hidden probes and all three gates pass. One small unrequested behaviour change: an own-liquidation fill with an open direction no longer gets the \"(Price Improved)\" suffix; this looks consistent with the intent, not a defect. (b) The diff is focused. The new namespace sits under `domain.trading`, the old `liquidation-fill-row?` stays as a thin wrapper, and added arities keep existing callers working. The large hunk in `memoized-sorted-trade-history` is re-indentation from the added arity, not unrelated change. (c) Tests cover the domain rule (case, maker/taker, no account, missing `liquidatedUser`, liquidated dir), the chart model and chart VM including spectating, the rendered Trade History label, Direction sort with the account-keyed cache, VM propagation of the account, and the live-fill effect (REKT vs confetti) for connected, spectating and no-account stores. These would catch a regression on any of the surfaces.",
+  "label": "ad1bf41c",
+  "attempt": 0
+ }
+]
