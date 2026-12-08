@@ -14,6 +14,8 @@
    :maxLeverage 10
    :leverage {:type "isolated" :value 10}})
 
+(def xyz-live-sig [36000000 1242])
+
 (def cross-position
   {:coin "AAPL"
    :szi "0.126"
@@ -203,6 +205,7 @@
   (let [with-rec (assoc-in (base-state)
                            (conj state/recs-path "xyz:TSM|xyz")
                            {:status :ok
+                            :structural-sig xyz-live-sig
                             :result {:recommended {:equity 18.64}}})]
     (is (= 18.64 (state/ready-recommended-equity with-rec "xyz:TSM|xyz")))
     (is (nil? (state/ready-recommended-equity with-rec "missing")))))
@@ -245,7 +248,7 @@
 (deftest ready-recommended-equity-honors-active-mode
   (let [with-rec (assoc-in (base-state)
                            (conj state/recs-path "xyz:TSM|xyz")
-                           {:status :ok :result by-mode-result})
+                           {:status :ok :structural-sig xyz-live-sig :result by-mode-result})
         conservative (assoc-in with-rec
                                [:trading-settings :margin-rec-risk-mode]
                                :conservative)]
@@ -260,7 +263,7 @@
 
 (defn- with-rec
   [state key rec]
-  (assoc-in state (conj state/recs-path key) rec))
+  (assoc-in state (conj state/recs-path key) (assoc rec :structural-sig xyz-live-sig)))
 
 (deftest batch-candidates-filters-and-sorts
   (testing "only :ok recs with high/elevated risk and an actionable top-up"
@@ -313,24 +316,24 @@
   (let [state (with-rec (base-state) "xyz:TSM|xyz"
                         {:status :ok :result high-risk-result})
         candidates (state/batch-candidates state :balanced)]
-    (is (= {"xyz" 500} (state/batch-available-pools state candidates)))))
+    (is (= {[:dex "xyz"] 500} (state/batch-available-pools state candidates)))))
 
 (deftest batch-coverage-drains-pools-most-severe-first
-  (let [worse {:position-key "a" :dex "xyz" :additional 6 :p-now 0.2}
-        better {:position-key "b" :dex "xyz" :additional 5 :p-now 0.1}]
+  (let [worse {:position-key "a" :pool-key [:dex "xyz"] :additional 6 :p-now 0.2}
+        better {:position-key "b" :pool-key [:dex "xyz"] :additional 5 :p-now 0.1}]
     (testing "pool covers everything"
       (is (= {:total 11 :covered 11 :fundable-count 2 :skipped-count 0}
-             (dissoc (state/batch-coverage [worse better] {"xyz" 500}) :pools))))
+             (dissoc (state/batch-coverage [worse better] {[:dex "xyz"] 500}) :pools))))
     (testing "short pool funds the earlier (worse) candidate first"
       (let [{:keys [total covered fundable-count skipped-count]}
-            (state/batch-coverage [worse better] {"xyz" 6.5})]
+            (state/batch-coverage [worse better] {[:dex "xyz"] 6.5})]
         (is (= 11 total))
         (is (= 6 covered))
         (is (= 1 fundable-count))
         (is (= 1 skipped-count))))
     (testing "sub-dollar remainders are skipped, not submitted"
       (let [{:keys [covered fundable-count skipped-count]}
-            (state/batch-coverage [worse better] {"xyz" 6.4})]
+            (state/batch-coverage [worse better] {[:dex "xyz"] 6.4})]
         (is (= 6 covered))
         (is (= 1 fundable-count))
         (is (= 1 skipped-count))))))
@@ -342,4 +345,4 @@
     (is (= {:open? false :anchor nil :deselected #{}} (:batch slice)))
     (is (= 1 (count (:batch-candidates slice))))
     (is (zero? (:batch-computing-count slice)))
-    (is (= {"xyz" 500} (:batch-available-pools slice)))))
+    (is (= {[:dex "xyz"] 500} (:batch-available-pools slice)))))

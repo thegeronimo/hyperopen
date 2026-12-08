@@ -154,7 +154,7 @@
 
 (defn margin-rec-batch-plan
   "Plan the one-action batch top-up over the current at-risk candidates:
-  selected candidates drain their dex's available-collateral pool
+  selected candidates drain the collateral pool they draw on
   most-severe-first. Returns {:submits [{:candidate :amount :request}]
                               :skipped [{:candidate :skip-reason}]}."
   [state]
@@ -167,9 +167,8 @@
            pools pools
            submits []
            skipped []]
-      (if-let [{:keys [dex additional position-data] :as candidate} (first candidates)]
-        (let [pool-key (or dex "")
-              available (get pools pool-key 0)
+      (if-let [{:keys [pool-key additional position-data] :as candidate} (first candidates)]
+        (let [available (get pools pool-key 0)
               amount (min additional available)]
           (if (< amount margin-rec-state/intent-min-topup-usd)
             (recur (rest candidates) pools submits
@@ -266,17 +265,25 @@
     (when (:ok? result)
       (:request result))))
 
+(defn- pool-available
+  [state pools pool-key entry]
+  (if (contains? pools pool-key)
+    (get pools pool-key)
+    (or (:available-to-add (position-margin/from-position-row state (:position-data entry))) 0)))
+
 (defn- intent-outcome
-  "Decide what a pending intent should do against current positions.
-  Returns {:intent updated-intent :request request-or-nil}."
-  [state entries-by-key now-ms intent]
+  "Decide what a pending intent should do against current positions. `pools`
+  holds what earlier intents in this pass left of each collateral pool.
+  Returns {:intent updated-intent :request request-or-nil :pools pools}."
+  [state entries-by-key now-ms pools intent]
   (let [entry (get entries-by-key (:position-key intent))
         expired? (>= now-ms (:expires-at intent))
         target (or (:target-equity intent)
                    (when entry
                      (margin-rec-state/ready-recommended-equity
                       state
-                      (:position-key intent))))]
+                      (:position-key intent)
+                      entry)))]
     (cond
       expired?
       {:intent (assoc intent :status :expired :resolved-at now-ms)}
@@ -294,9 +301,8 @@
       (let [needed (- target (:equity entry))
             capped (cond-> needed
                      (number? (:max-add intent)) (min (:max-add intent)))
-            available (or (:available-to-add
-                           (position-margin/from-position-row state (:position-data entry)))
-                          0)
+            pool-key (margin-rec-state/collateral-pool-key state (:dex entry) (:position-data entry))
+            available (pool-available state pools pool-key entry)
             amount (min capped available)]
         (if (< amount margin-rec-state/intent-min-topup-usd)
           {:intent (assoc intent
@@ -310,7 +316,8 @@
                             :status :submitted
                             :submitted-amount amount
                             :resolved-at now-ms)
-             :request request}
+             :request request
+             :pools (assoc pools pool-key (- available amount))}
             {:intent (assoc intent
                             :status :skipped
                             :skip-reason :request-invalid
@@ -328,12 +335,14 @@
       (let [entries-by-key (into {}
                                  (map (juxt :position-key identity))
                                  (margin-rec-state/isolated-positions state))
-            outcomes (map (fn [[k intent]]
-                            [k (intent-outcome state
-                                               entries-by-key
-                                               now-ms
-                                               (margin-rec-state/stamp-intent intent now-ms))])
-                          pending)
+            outcomes (:outcomes
+                      (reduce (fn [{:keys [pools] :as acc} [k intent]]
+                                (let [outcome (intent-outcome state entries-by-key now-ms pools
+                                                              (margin-rec-state/stamp-intent intent now-ms))]
+                                  {:pools (or (:pools outcome) pools)
+                                   :outcomes (conj (:outcomes acc) [k outcome])}))
+                              {:pools {} :outcomes []}
+                              pending))
             changed (filter (fn [[k {:keys [intent]}]]
                               (not= intent (get intents k)))
                             outcomes)

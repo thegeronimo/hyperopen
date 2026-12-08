@@ -221,6 +221,7 @@
       (let [with-rec (assoc-in state
                                (conj state/recs-path "xyz:TSM|xyz")
                                {:status :ok
+                                :structural-sig [36000000 1242]
                                 :result {:recommended {:equity 20.42}}})
             effects (actions/margin-rec-process-intents with-rec (+ now 5000))]
         (is (= 2 (count effects)))
@@ -237,7 +238,7 @@
 (defn- with-high-risk-rec
   [state]
   (assoc-in state (conj state/recs-path "xyz:TSM|xyz")
-            {:status :ok :result high-risk-result}))
+            {:status :ok :structural-sig [36000000 1242] :result high-risk-result}))
 
 (defn- with-agent-status
   [state status]

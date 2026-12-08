@@ -253,6 +253,7 @@
             [hyperopen.margin-rec.episodes-test]
             [hyperopen.margin-rec.paths-test]
             [hyperopen.margin-rec.recommend-test]
+            [hyperopen.margin-rec.shared-collateral-test]
             [hyperopen.margin-rec.state-test]
             [hyperopen.margin-rec.tiers-test]
             [hyperopen.order.actions-test]
@@ -1437,6 +1438,7 @@
              'hyperopen.margin-rec.episodes-test
              'hyperopen.margin-rec.paths-test
              'hyperopen.margin-rec.recommend-test
+             'hyperopen.margin-rec.shared-collateral-test
              'hyperopen.margin-rec.state-test
              'hyperopen.margin-rec.tiers-test
              'hyperopen.order.actions-test

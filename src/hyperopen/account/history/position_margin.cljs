@@ -239,7 +239,7 @@
   (or (some #(when (candidate-market? % coin dex) %) (vals (or market-by-key {})))
       (markets/resolve-perp-market-by-coin market-by-key coin)))
 
-(defn- position-collateral-token
+(defn position-collateral-token
   [state position-data dex]
   (let [market (resolve-market-by-coin-and-dex (get-in state [:asset-selector :market-by-key])
                                                (get-in position-data [:position :coin])
