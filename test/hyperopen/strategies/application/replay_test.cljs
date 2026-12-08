@@ -78,6 +78,15 @@
         (is (= 101 (get-in run [:exit-px "xyz:A"])))))
     (is (= (mapv :id runs) (distinct (mapv :id runs))) "one run id per week")))
 
+(deftest replay-sizes-an-unallocated-sleeve-at-the-reference-test
+  (let [anchors (replay/week-anchors fixtures/document now-ms 1)
+        runs (replay/replay-runs {:document fixtures/document :sleeve (assoc sleeve :allocated-usd 0) :candles candles
+                                  :markets markets :week-anchors anchors :now-ms now-ms})
+        run (first runs)]
+    (is (= replay/reference-allocated-usd (:allocated-usd run)))
+    (is (not (zero? (get-in run [:result :gross-return-bps]))))
+    (is (= sleeve (replay/replay-sleeve sleeve)) "an allocated sleeve replays as itself")))
+
 (deftest replay-stops-at-a-terminal-state-test
   (let [anchors (replay/week-anchors fixtures/document now-ms 1)
         [run] (replay/replay-runs {:document fixtures/document :sleeve sleeve :candles {}

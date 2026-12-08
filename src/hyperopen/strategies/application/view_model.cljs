@@ -11,6 +11,7 @@
   (:require [clojure.string :as str]
             [hyperopen.router :as router]
             [hyperopen.strategies.actions :as actions]
+            [hyperopen.strategies.application.replay :as replay]
             [hyperopen.strategies.application.sleeves :as sleeves]
             [hyperopen.strategies.contracts :as contracts]
             [hyperopen.strategies.run-actions :as run-actions]
@@ -90,6 +91,15 @@
      :result-usd (:result-usd run)
      :href (actions/run-path (:strategy-id run) (:id run))}))
 
+(defn- removable-sleeve?
+  "A sleeve can be removed from the list while it is paused and holds no
+  run in progress; a sleeve mid-run is removed from its settings only after
+  it is flattened."
+  [state sleeve]
+  (let [run-state (:state (sleeves/current-run state (:id sleeve)))]
+    (and (not (:armed? sleeve))
+         (or (nil? run-state) (contracts/terminal-run-state? run-state)))))
+
 (defn- home-sleeve
   [state document now-ms sleeve]
   {:id (:id sleeve)
@@ -99,6 +109,7 @@
    :account-label (sleeves/account-label state sleeve)
    :last-run-summary (last-run-summary state (:id sleeve))
    :run-state (:state (sleeves/current-run state (:id sleeve)))
+   :removable? (removable-sleeve? state sleeve)
    :next-step (next-step (or (sleeves/document-for-sleeve state sleeve) document) now-ms)})
 
 (defn- latest-documents
@@ -271,15 +282,22 @@
                 :net-bps (:net-return-bps (:result run))
                 :result-usd (or (:result-usd run) (:result-usd (:result run)))}))))
 
+(defn- replay-sizing-note
+  [state sleeve-id rows]
+  (when (and (seq rows) (not (pos? (or (:allocated-usd (sleeves/sleeve state sleeve-id)) 0))))
+    (str "Sized at $" replay/reference-allocated-usd " because the sleeve has no allocation yet.")))
+
 (defn- replay-model
   [state sleeve-id]
-  (let [m (get-in state (conj run-actions/replay-path sleeve-id))]
+  (let [m (get-in state (conj run-actions/replay-path sleeve-id))
+        rows (replay-rows state sleeve-id)]
     {:status (:status m)
      :message (:message m)
      :count (:count m)
      :label (replay-label m)
+     :sizing-note (replay-sizing-note state sleeve-id rows)
      :busy? (contains? #{:running :committing} (:status m))
-     :rows (replay-rows state sleeve-id)}))
+     :rows rows}))
 
 (defn result-model
   "The reconciled result of `run` as bps and USD, or nil."

@@ -47,6 +47,11 @@ test.describe("Strategies section @smoke", () => {
 
     await page.locator("[data-role='strategies-add-sleeve']").first().click();
     await waitForIdle(page);
+    await page.locator("[data-role='strategies-add-sleeve']").first().click();
+    await waitForIdle(page);
+    await expect(page.locator("[data-role='strategies-sleeve-row']")).toHaveCount(2);
+    await page.locator("[data-role='strategies-remove-sleeve-row']").last().click();
+    await waitForIdle(page);
     await expect(page.locator("[data-role='strategies-sleeve-row']")).toHaveCount(1);
 
     await page.locator("[data-role='strategies-open-sleeve']").click();

@@ -180,14 +180,15 @@
    [:td {:class ["px-3" "py-1" "text-right" "num"]} (shared/format-signed-usd result-usd)]])
 
 (defn- replay-section
-  [sleeve-id {:keys [label busy? rows]}]
+  [sleeve-id {:keys [label busy? rows sizing-note]}]
   [:div {:class ["space-y-2"] :data-role "strategies-replay"}
    [:div {:class ["flex" "flex-wrap" "items-center" "gap-3"]}
     (shared/button {:label "Replay last 8 weekends"
                     :data-role "strategies-replay-start"
                     :disabled? busy?
                     :action [[:actions/strategies-start-replay sleeve-id 8]]})
-    [:span {:class ["text-xs" "text-ho-text-secondary"] :data-role "strategies-replay-status"} (or label "")]]
+    [:span {:class ["text-xs" "text-ho-text-secondary"] :data-role "strategies-replay-status"} (or label "")]
+    [:span {:class ["text-xs" "text-ho-text-secondary"] :data-role "strategies-replay-sizing"} (or sizing-note "")]]
    (if (seq rows)
      [:table {:class ["w-full" "text-xs" "text-ho-text"] :data-role "strategies-replay-table"}
       [:thead

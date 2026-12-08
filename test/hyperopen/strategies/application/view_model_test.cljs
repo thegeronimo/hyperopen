@@ -22,7 +22,19 @@
   (let [sleeve (-> (vm/home-model (with-sleeve) saturday-11) :strategies first :sleeves first)]
     (is (= [sleeve-id :paper false 0 "Main account" nil]
            ((juxt :id :mode :armed? :allocated-usd :account-label :last-run-summary) sleeve)))
-    (is (= :entry (get-in sleeve [:next-step :id])))))
+    (is (= :entry (get-in sleeve [:next-step :id])))
+    (is (true? (:removable? sleeve)))))
+
+(deftest home-sleeve-removable-test
+  (let [home-sleeve (fn [state] (-> (vm/home-model state saturday-11) :strategies first :sleeves first))
+        armed (assoc-in (with-sleeve) [:strategies :sleeves sleeve-id :armed?] true)
+        holding (assoc-in (with-sleeve) [:strategies :runs "r1"]
+                          {:id "r1" :sleeve-id sleeve-id :strategy-id :weekend-reversal :state :holding :provenance :paper :cycle-start-ms 1})
+        ended (assoc-in (with-sleeve) [:strategies :runs "r1"]
+                        {:id "r1" :sleeve-id sleeve-id :strategy-id :weekend-reversal :state :reconciled :provenance :paper :cycle-start-ms 1})]
+    (is (false? (:removable? (home-sleeve armed))))
+    (is (false? (:removable? (home-sleeve holding))))
+    (is (true? (:removable? (home-sleeve ended))))))
 
 (deftest current-run-model-test
   (let [model (vm/current-run-model (with-sleeve) sleeve-id saturday-11)
@@ -94,6 +106,8 @@
       (is (= ["b" "a"] (mapv :id (:rows replay))))
       (is (= [6 7 70] ((juxt :eligible-count :net-bps :result-usd) (first (:rows replay)))))
       (is (= "2 replay runs" (:label replay)))
+      (is (= "Sized at $10000 because the sleeve has no allocation yet." (:sizing-note replay)))
+      (is (nil? (:sizing-note (:replay (vm/current-run-model (assoc-in state [:strategies :sleeves sleeve-id :allocated-usd] 500) sleeve-id saturday-11 false)))))
       (is (false? (:busy? replay)))
       (is (nil? (:result (vm/current-run-model state sleeve-id saturday-11 false))))
       (is (true? (:busy? (:replay (vm/current-run-model (assoc-in state [:strategies :replay sleeve-id :status] :running)

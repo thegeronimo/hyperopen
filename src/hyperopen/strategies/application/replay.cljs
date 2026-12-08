@@ -47,8 +47,22 @@
           (cycle/new-run document sleeve anchor :replay)
           (cycle/timed-steps (:schedule document) anchor)))
 
+(def reference-allocated-usd
+  "What a replay sizes at when the sleeve has no allocation yet, so the bps
+  column says what the strategy would have done rather than reading zero."
+  10000)
+
+(defn replay-sleeve
+  "`sleeve` as the replay sizes it: its own allocation when it has one, the
+  reference allocation otherwise."
+  [sleeve]
+  (if (pos? (or (:allocated-usd sleeve) 0))
+    sleeve
+    (assoc sleeve :allocated-usd reference-allocated-usd)))
+
 (defn replay-runs
   "One replayed run per anchor in `week-anchors`. `candles` is `{coin [raw
   hourly candleSnapshot rows]}`, `markets` `{coin market}` normalized."
   [{:keys [week-anchors] :as inputs}]
-  (mapv #(replay-run inputs %) week-anchors))
+  (let [inputs (update inputs :sleeve replay-sleeve)]
+    (mapv #(replay-run inputs %) week-anchors)))
