@@ -388,7 +388,10 @@
                (get-in toggle-button [1 :on :click])))
         (is (not (support/contains-class? view-node row/active-asset-grid-template)))
         (is (not (contains? strings "24h Volume")))
-        (is (nil? details-panel))))))
+        (is (nil? details-panel))
+        (is (contains? (set (get-in (support/find-node-by-role view-node "trade-mobile-asset-price") [1 :class]))
+                       "min-w-[9.5rem]")
+            "the price column reserves its width so arriving prices do not shift the header")))))
 
 (deftest mobile-active-asset-row-renders-disclosure-panel-when-open-test
   (support/with-viewport-width

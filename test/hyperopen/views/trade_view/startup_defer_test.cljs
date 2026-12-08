@@ -8,6 +8,7 @@
             [hyperopen.views.l2-orderbook-view :as l2-orderbook-view]
             [hyperopen.views.trade.order-form-view :as order-form-view]
             [hyperopen.views.trade-view :as trade-view]
+            [hyperopen.views.trade-view.shell :as shell]
             [hyperopen.views.trade.test-support :as support]))
 
 (deftest trade-view-defers-desktop-secondary-panels-while-startup-flag-is-false-test
@@ -113,3 +114,20 @@
                                                                   (get-in % [1 :data-role]))))))
             (is (= 0 (count (support/find-all-nodes view-node #(= "stub-account-equity"
                                                                   (get-in % [1 :data-role]))))))))))))
+
+(deftest mobile-account-placeholder-keeps-the-loaded-account-panel-height-test
+  (support/with-viewport-width
+    430
+    (fn []
+      (with-redefs [surface-modules/resolved-surface-export (fn [_surface-id _export-id] nil)]
+        (let [view-node (trade-view/trade-view (support/active-asset-state))
+              placeholder (support/find-by-data-role view-node "trade-mobile-account-panel-placeholder")
+              placeholder-classes (support/node-class-set placeholder)
+              loaded-classes (set @#'account-info-view/account-tab-default-panel-classes)]
+          (is (some? placeholder))
+          (is (seq shell/mobile-account-panel-height-classes))
+          (doseq [height-class shell/mobile-account-panel-height-classes]
+            (is (contains? placeholder-classes height-class))
+            (is (contains? loaded-classes height-class)
+                "the placeholder reserves the same height the loaded account tables use on a phone"))
+          (is (not (contains? placeholder-classes "h-full"))))))))

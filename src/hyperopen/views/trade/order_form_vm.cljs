@@ -6,7 +6,7 @@
             [hyperopen.trading.vol-range-draft :as vol-range-draft]
             [hyperopen.views.trade.order-form-vm-selectors :as selectors]
             [hyperopen.views.trade.order-form-vm-submit :as submit]
-            [hyperopen.vol-range.application.projections :as vol-range-projections]))
+            [hyperopen.vol-range-modules :as vol-range-modules]))
 
 (defn order-type-label [order-type]
   (order-types/order-type-label order-type))
@@ -117,7 +117,7 @@
         pro-dropdown-open? (boolean (get-in ui [:entry :pro-dropdown-open?]))
         pro-mode? (= entry-mode :pro)
         tpsl-panel-open? (boolean (get-in ui [:panels :tpsl-open?]))
-        show-vol-range? (boolean (vol-range-projections/ticket-visible? state))
+        show-vol-range? (boolean (vol-range-draft/ticket-visible? state))
         controls (cond-> (selectors/order-type-controls {:entry-mode entry-mode
                                                          :pro-mode? pro-mode?
                                                          :tpsl-panel-open? tpsl-panel-open?
@@ -177,7 +177,7 @@
      :pro-tab-label (pro-tab-label entry-mode type)
      :scale-mode (vol-range-draft/scale-mode normalized-form)
      :vol-range (when show-vol-range?
-                  (vol-range-projections/ticket-model state now-ms))
+                  (vol-range-modules/ticket-model state now-ms))
      :controls controls
      :spot? spot?
      :hip3? hip3?

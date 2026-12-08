@@ -1,5 +1,6 @@
 (ns hyperopen.funding.domain.assets
-  (:require [clojure.string :as str]))
+  (:require [clojure.string :as str]
+            [hyperopen.funding.domain.modal-defaults :as modal-defaults]))
 
 (def withdraw-min-usdc
   5)
@@ -110,7 +111,7 @@
   #{:usdc :usdt :btc :eth :sol :2z :bonk :ena :fart :mon :pump :spxs :xpl :usdh})
 
 (def withdraw-default-asset-key
-  :usdc)
+  modal-defaults/withdraw-default-asset-key)
 
 (def ^:private withdraw-supported-asset-keys
   (->> deposit-assets-base

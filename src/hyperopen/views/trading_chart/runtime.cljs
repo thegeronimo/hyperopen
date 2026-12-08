@@ -1,5 +1,6 @@
 (ns hyperopen.views.trading-chart.runtime
-  (:require [hyperopen.views.trading-chart.runtime-state :as chart-runtime]
+  (:require [hyperopen.views.trading-chart.mount-gate :as mount-gate]
+            [hyperopen.views.trading-chart.runtime-state :as chart-runtime]
             [hyperopen.views.trading-chart.utils.chart-interop :as ci]))
 
 (declare apply-chart-accessibility!)
@@ -460,23 +461,29 @@
         (catch :default _ nil)))
     (chart-runtime/clear-state! node)))
 
+(defn- mount-chart-safely!
+  [node context]
+  (try
+    (mount-chart! node context)
+    (catch :default e
+      (js/console.error "Error in chart:" e))))
+
 (defn chart-canvas-on-render
+  "Replicant lifecycle hook for the chart host. `mount-gate` holds the chart
+   back while `:defer-mount?` says the candle request has not answered."
   [context]
   (fn [{:keys [:replicant/life-cycle :replicant/node]}]
-    (case life-cycle
-      :replicant.life-cycle/mount
-      (try
-        (mount-chart! node context)
-        (catch :default e
-          (js/console.error "Error in chart:" e)))
+    (case (mount-gate/lifecycle-step life-cycle node (:defer-mount? context))
+      :mount
+      (mount-chart-safely! node context)
 
-      :replicant.life-cycle/update
+      :update
       (try
         (update-chart! node context)
         (catch :default e
           (js/console.error "Error updating chart:" e)))
 
-      :replicant.life-cycle/unmount
+      :unmount
       (unmount-chart! node context)
 
       nil)))

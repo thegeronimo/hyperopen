@@ -1,7 +1,7 @@
 (ns hyperopen.runtime.collaborators-test
   (:require [cljs.test :refer-macros [deftest is]]
             [hyperopen.account.history.effects :as account-history-effects]
-            [hyperopen.funding.effects :as funding-effects]
+            [hyperopen.funding-modules.runtime :as funding-runtime]
             [hyperopen.funding-comparison.effects :as funding-comparison-effects]
             [hyperopen.leaderboard.effects :as leaderboard-effects]
             [hyperopen.hyperevm.actions :as hyperevm-actions]
@@ -34,8 +34,11 @@
                     (get-in deps [:api :api-fetch-staking-validator-summaries])))
     (is (identical? staking-effects/api-submit-staking-deposit!
                     (get-in deps [:api :api-submit-staking-deposit])))
-    (is (identical? funding-effects/api-submit-funding-send!
-                    (get-in deps [:api :api-submit-funding-send])))
+    (is (= (set funding-runtime/effect-handler-keys)
+           (set (filter #(fn? (get-in deps [:api %])) funding-runtime/effect-handler-keys)))
+        "every lazy funding workflow effect has a handler")
+    (is (identical? funding-runtime/load-funding-module-then-dispatch
+                    (get-in deps [:api :load-funding-module-then-dispatch])))
     (is (identical? hyperevm-effect-adapters/fetch-hyperevm-balances-effect
                     (get-in deps [:api :fetch-hyperevm-balances])))
     (is (identical? hyperevm-effect-adapters/fetch-hyperevm-core-bridge-balance-effect

@@ -15,7 +15,6 @@
             [hyperopen.startup.collaborators.api-ops :as api-ops]
             [hyperopen.startup.collaborators.vault-equities :as vault-equities]
             [hyperopen.telemetry :as telemetry]
-            [hyperopen.vol-range.infrastructure.live-ingress :as vol-range-live-ingress]
             [hyperopen.wallet.address-watcher :as address-watcher]
             [hyperopen.websocket.active-asset-ctx :as active-ctx]
             [hyperopen.websocket.outcome-bbo :as outcome-bbo]
@@ -25,6 +24,7 @@
             [hyperopen.websocket.subscription-errors :as subscription-errors]
             [hyperopen.websocket.trades :as trades]
             [hyperopen.websocket.user :as user-ws]
+            [hyperopen.vol-range-modules.runtime :as vol-range-runtime]
             [hyperopen.websocket.webdata2 :as webdata2]))
 
 (defn- normalize-address
@@ -473,7 +473,7 @@
       :init-candles! candles/init!
       :init-orderbook! orderbook/init!
       :init-trades! trades/init!
-      :init-user-ws! (fn [store] (user-ws/init! store (vol-range-live-ingress/user-stream-taps)))
+      :init-user-ws! (fn [store] (user-ws/init! store (vol-range-runtime/user-stream-taps)))
       :init-webdata2! webdata2/init!
       :init-subscription-errors! subscription-errors/init!
       :dispatch! nxr/dispatch

@@ -1,6 +1,7 @@
 (ns hyperopen.runtime.effect-adapters.facade-contract-test
   (:require [cljs.test :refer-macros [deftest is]]
-            [hyperopen.runtime.effect-adapters :as effect-adapters]))
+            [hyperopen.runtime.effect-adapters :as effect-adapters]
+            [hyperopen.runtime.effect-adapters.portfolio-optimizer :as portfolio-optimizer-adapters]))
 
 (deftest facade-contract-exposes-runtime-effect-adapter-surface-test
   (is (fn? effect-adapters/save))
@@ -36,13 +37,13 @@
   (is (fn? effect-adapters/api-submit-funding-send-effect))
   (is (fn? effect-adapters/api-submit-funding-transfer-effect))
   (is (fn? effect-adapters/restore-leaderboard-preferences!))
-  (is (fn? effect-adapters/run-portfolio-optimizer-effect))
-  (is (fn? effect-adapters/run-portfolio-optimizer-pipeline-effect))
-  (is (fn? effect-adapters/load-portfolio-optimizer-history-effect))
-  (is (fn? effect-adapters/load-portfolio-optimizer-scenario-index-effect))
-  (is (fn? effect-adapters/load-portfolio-optimizer-scenario-effect))
-  (is (fn? effect-adapters/archive-portfolio-optimizer-scenario-effect))
-  (is (fn? effect-adapters/duplicate-portfolio-optimizer-scenario-effect))
-  (is (fn? effect-adapters/execute-portfolio-optimizer-plan-effect))
-  (is (fn? effect-adapters/refresh-portfolio-optimizer-tracking-effect))
-  (is (fn? effect-adapters/enable-portfolio-optimizer-manual-tracking-effect)))
+  (is (fn? portfolio-optimizer-adapters/run-portfolio-optimizer-effect))
+  (is (fn? portfolio-optimizer-adapters/run-portfolio-optimizer-pipeline-effect))
+  (is (fn? portfolio-optimizer-adapters/load-portfolio-optimizer-history-effect))
+  (is (fn? portfolio-optimizer-adapters/load-portfolio-optimizer-scenario-index-effect))
+  (is (fn? portfolio-optimizer-adapters/load-portfolio-optimizer-scenario-effect))
+  (is (fn? portfolio-optimizer-adapters/archive-portfolio-optimizer-scenario-effect))
+  (is (fn? portfolio-optimizer-adapters/duplicate-portfolio-optimizer-scenario-effect))
+  (is (fn? portfolio-optimizer-adapters/execute-portfolio-optimizer-plan-effect))
+  (is (fn? portfolio-optimizer-adapters/refresh-portfolio-optimizer-tracking-effect))
+  (is (fn? portfolio-optimizer-adapters/enable-portfolio-optimizer-manual-tracking-effect)))

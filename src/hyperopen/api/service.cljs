@@ -88,6 +88,38 @@
           (api-runtime/set-ensure-perp-dexs-flight! runtime* tracked)
           tracked)))))
 
+(defn coalesce-asset-selector-catalog!
+  "Share one in-flight full asset selector catalog request: while a request
+   started under `flight-key` (phase and active asset) is pending, callers get
+   its promise instead of issuing `(request!)` again, so a catalog asked for
+   twice during startup is fetched, built and stored once."
+  [service flight-key request!]
+  (let [runtime* (runtime service)]
+    (or (api-runtime/asset-selector-catalog-flight runtime* flight-key)
+        (let [result (request!)]
+          (if-not (instance? js/Promise result)
+            result
+            (let [tracked-ref (atom nil)
+                  tracked (.finally result
+                                    (fn []
+                                      (api-runtime/clear-asset-selector-catalog-flight-if-tracked!
+                                       runtime*
+                                       @tracked-ref)))]
+              (reset! tracked-ref tracked)
+              (api-runtime/set-asset-selector-catalog-flight! runtime* flight-key tracked)
+              tracked))))))
+
+(defn request-asset-selector-catalog!
+  "Run `(request!)` for an asset selector catalog load of `opts`' phase; full
+   loads for the store's active asset share one in-flight request
+   (`coalesce-asset-selector-catalog!`)."
+  [service store opts request!]
+  (if (= :bootstrap (:phase opts))
+    (request!)
+    (coalesce-asset-selector-catalog! service
+                                      [:full (:active-asset @store)]
+                                      request!)))
+
 (defn ensure-spot-meta-data!
   [_service store request-spot-meta! opts]
   (if-let [meta (get-in @store [:spot :meta])]

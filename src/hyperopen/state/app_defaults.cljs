@@ -6,7 +6,7 @@
             [hyperopen.account-tab-modules :as account-tab-modules]
             [hyperopen.account.context :as account-context]
             [hyperopen.api-wallets.application.ui-state :as api-wallets-ui-state]
-            [hyperopen.funding.actions :as funding-actions]
+            [hyperopen.funding.domain.modal-defaults :as funding-modal-defaults]
             [hyperopen.hyperevm.domain.balances :as hyperevm-balances]
             [hyperopen.i18n.locale :as i18n-locale]
             [hyperopen.order.cancel-visible-confirmation :as cancel-visible-confirmation]
@@ -494,7 +494,7 @@
    :margin-rec (margin-rec-state/default-state)
    :pnl-share (pnl-share-actions/default-pnl-share-state)
    :hyperevm (hyperevm-balances/default-state)
-   :funding-ui {:modal (funding-actions/default-funding-modal-state)
+   :funding-ui {:modal (funding-modal-defaults/default-funding-modal-state)
                 :tooltip {:visible-id nil
                           :pinned-id nil}
                 :hypothetical-position-by-coin {}}

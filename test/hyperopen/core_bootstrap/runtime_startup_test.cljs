@@ -79,35 +79,60 @@
     (swap! runtime-state/runtime assoc :runtime-bootstrapped? true)))
 
 (deftest init-runs-startup-sequence-once-test
+  (async done
   (let [ensure-calls (atom 0)
         bootstrap-calls (atom 0)
         startup-calls (atom 0)
         warning-calls (atom 0)
+        inside-bootstrap-task? (atom false)
+        startup-saw-bootstrap-task (atom nil)
         original-runtime-bootstrapped? (:runtime-bootstrapped? @runtime-state/runtime)
         original-app-started? (:app-started? @runtime-state/runtime)]
-    (try
-      (swap! runtime-state/runtime assoc
-             :runtime-bootstrapped? false
-             :app-started? false)
-      (with-redefs [app-bootstrap/ensure-runtime-bootstrapped! (fn [_runtime bootstrap-fn]
-                                                                  (swap! ensure-calls inc)
-                                                                  (bootstrap-fn))
-                    app-bootstrap/bootstrap-runtime! (fn [_]
-                                                       (swap! bootstrap-calls inc))
-                    app-startup/init! (fn [_]
-                                        (swap! startup-calls inc))
-                    console-warning/emit-warning! (fn []
-                                                    (swap! warning-calls inc))]
-        (app-core/init)
-        (app-core/init))
-      (is (= 1 @ensure-calls))
-      (is (= 1 @bootstrap-calls))
-      (is (= 1 @startup-calls))
-      (is (= 1 @warning-calls))
-      (finally
-        (swap! runtime-state/runtime assoc
-               :runtime-bootstrapped? original-runtime-bootstrapped?
-               :app-started? original-app-started?)))))
+    (swap! runtime-state/runtime assoc
+           :runtime-bootstrapped? false
+           :app-started? false)
+    (let [orig-ensure app-bootstrap/ensure-runtime-bootstrapped!
+          orig-bootstrap app-bootstrap/bootstrap-runtime!
+          orig-init app-startup/init!
+          orig-warning console-warning/emit-warning!
+          restore! (fn []
+                     (set! app-bootstrap/ensure-runtime-bootstrapped! orig-ensure)
+                     (set! app-bootstrap/bootstrap-runtime! orig-bootstrap)
+                     (set! app-startup/init! orig-init)
+                     (set! console-warning/emit-warning! orig-warning)
+                     (swap! runtime-state/runtime assoc
+                            :runtime-bootstrapped? original-runtime-bootstrapped?
+                            :app-started? original-app-started?))]
+      (set! app-bootstrap/ensure-runtime-bootstrapped! (fn [_runtime bootstrap-fn]
+                                                         (swap! ensure-calls inc)
+                                                         (bootstrap-fn)))
+      (set! app-bootstrap/bootstrap-runtime! (fn [_]
+                                              (swap! bootstrap-calls inc)
+                                              (reset! inside-bootstrap-task? true)
+                                              (js/queueMicrotask #(reset! inside-bootstrap-task? false))))
+      (set! app-startup/init! (fn [_]
+                               (reset! startup-saw-bootstrap-task @inside-bootstrap-task?)
+                               (swap! startup-calls inc)))
+      (set! console-warning/emit-warning! (fn []
+                                           (swap! warning-calls inc)))
+      (let [first-start (app-core/init)
+            second-start (app-core/init)]
+        (is (nil? second-start))
+        (is (= 1 @warning-calls))
+        (is (= 0 @bootstrap-calls) "runtime registration waits for a later task")
+        (-> first-start
+            (.then (fn [_]
+                     (is (= 1 @ensure-calls))
+                     (is (= 1 @bootstrap-calls))
+                     (is (= 1 @startup-calls))
+                     (is (true? @startup-saw-bootstrap-task)
+                         "startup restores UI state before any frame can render the bootstrapped store")
+                     (is (= 1 @warning-calls))))
+            (.catch (fn [err]
+                      (is false (str "Unexpected error: " err))))
+            (.finally (fn []
+                        (restore!)
+                        (done)))))))))
 
 (deftest reload-reruns-bootstrap-and-reload-bindings-test
   (let [bootstrap-calls (atom [])

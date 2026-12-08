@@ -88,5 +88,6 @@
     (is (nil? (get-in deps [:vaults :submit-vault-transfer])))
     (is (identical? order-actions/submit-order
                     (get-in deps [:orders :submit-order])))
-    (is (identical? funding-actions/set-hyperunit-lifecycle
-                    (get-in deps [:orders :set-hyperunit-lifecycle])))))
+    (is (identical? funding-actions/submit-funding-repay
+                    (get-in deps [:orders :submit-funding-repay])))
+    (is (nil? (get-in deps [:orders :set-hyperunit-lifecycle])))))
