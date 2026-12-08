@@ -339,6 +339,7 @@
             [hyperopen.portfolio.optimizer.application.execution-order-type-test]
             [hyperopen.portfolio.optimizer.application.execution-recovery-test]
             [hyperopen.portfolio.optimizer.application.execution-test]
+            [hyperopen.portfolio.optimizer.application.execution-venue-minimums-test]
             [hyperopen.portfolio.optimizer.application.execution-workflow-test]
             [hyperopen.portfolio.optimizer.application.history-assumptions-io-test]
             [hyperopen.portfolio.optimizer.application.history-cache-roundtrip-test]
@@ -616,6 +617,7 @@
             [hyperopen.state.trading.submit-policy-formal-conformance-test]
             [hyperopen.state.trading.twap-venue-model-test]
             [hyperopen.state.trading.validation-and-scale-test]
+            [hyperopen.state.trading.wire-size-and-scale-minimum-test]
             [hyperopen.subaccounts.actions-test]
             [hyperopen.subaccounts.effects-spectate-test]
             [hyperopen.subaccounts.effects-test]
@@ -1519,6 +1521,7 @@
              'hyperopen.portfolio.optimizer.application.execution-order-type-test
              'hyperopen.portfolio.optimizer.application.execution-recovery-test
              'hyperopen.portfolio.optimizer.application.execution-test
+             'hyperopen.portfolio.optimizer.application.execution-venue-minimums-test
              'hyperopen.portfolio.optimizer.application.execution-workflow-test
              'hyperopen.portfolio.optimizer.application.history-assumptions-io-test
              'hyperopen.portfolio.optimizer.application.history-cache-roundtrip-test
@@ -1796,6 +1799,7 @@
              'hyperopen.state.trading.submit-policy-formal-conformance-test
              'hyperopen.state.trading.twap-venue-model-test
              'hyperopen.state.trading.validation-and-scale-test
+             'hyperopen.state.trading.wire-size-and-scale-minimum-test
              'hyperopen.subaccounts.actions-test
              'hyperopen.subaccounts.effects-spectate-test
              'hyperopen.subaccounts.effects-test

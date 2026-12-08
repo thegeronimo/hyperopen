@@ -213,12 +213,7 @@
        (js/isFinite value)
        (= value (js/Math.trunc value))))
 
-(defn- floor-scaled
-  "Floor a scaled price or size, forgiving binary float error: 0.29 * 1e5 is
-   28999.999999999996 and must floor to 29000, not 28999. The allowance is
-   capped so a large exact value such as 10000 * 1e8 is not pushed up a unit."
-  [scaled]
-  (js/Math.floor (+ scaled (min (* (js/Math.abs scaled) 1e-12) 1e-3))))
+(def ^:private floor-scaled core/floor-scaled)
 
 (defn- truncate-to-decimals [value decimals]
   (let [safe-decimals (-> decimals

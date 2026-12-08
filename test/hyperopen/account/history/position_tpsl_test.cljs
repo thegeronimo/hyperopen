@@ -388,3 +388,16 @@
         result (position-tpsl/prepare-submit state modal)]
     (is (false? (:ok? result)))
     (is (nil? (:request result)))))
+
+(deftest prepare-submit-sends-a-lot-truncated-partial-size-test
+  (let [modal (-> (position-tpsl/from-position-row
+                   (fixtures/sample-position-row "MON" 10 "0.3"))
+                  (assoc :configure-amount? true
+                         :size-input "0.15"
+                         :tp-price "11"))
+        state {:asset-selector {:market-by-key {"perp:MON" {:coin "MON"
+                                                            :market-type :perp
+                                                            :szDecimals 1
+                                                            :asset-id 215}}}}]
+    (is (= "0.1" (get-in (position-tpsl/prepare-submit state modal)
+                         [:request :action :orders 0 :s])))))

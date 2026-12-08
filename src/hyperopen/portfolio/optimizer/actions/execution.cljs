@@ -455,6 +455,8 @@
     "Market metadata is unavailable for this order — try again shortly."
     :remaining-below-lot
     "The unfilled remainder is below one lot — manage it from the trade ticket."
+    :remaining-below-minimum
+    "The unfilled remainder is below the $10 order minimum — manage it from the trade ticket."
     "This order can't be updated right now."))
 
 (defn amend-portfolio-optimizer-execution-order

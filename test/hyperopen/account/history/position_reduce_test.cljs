@@ -211,3 +211,23 @@
     (is (nil? (:request missing-perp)))
     (is (= {:a 159 :b false :r true}
            (select-keys (get-in with-perp [:request :action :orders 0]) [:a :b :r])))))
+
+(deftest position-reduce-partial-close-sends-a-lot-truncated-size-test
+  (let [submit (fn [szi percent sz-decimals mark]
+                 (let [popover (assoc (position-reduce/from-position-row
+                                       {:key "CFX"
+                                        :position {:coin "CFX" :szi szi :markPx mark}
+                                        :mark-price (str mark)})
+                                      :size-percent-input percent)]
+                   (position-reduce/prepare-submit
+                    {:asset-selector {:market-by-key {"perp:CFX" {:coin "CFX"
+                                                                  :market-type :perp
+                                                                  :asset-id 21
+                                                                  :mark mark
+                                                                  :szDecimals sz-decimals}}}}
+                    popover)))
+        wire-size #(get-in % [:request :action :orders 0 :s])]
+    (is (= "173" (wire-size (submit "-526.0" "33" 0 0.046677))))
+    (is (= "0.23" (wire-size (submit "2.3" "10" 2 4.2))))
+    (is (= "0.06172" (wire-size (submit "0.12345" "50" 5 90000))))
+    (is (false? (:ok? (submit "0.00001" "1" 5 90000))))))

@@ -133,7 +133,7 @@
     (is (= 65.625 (js/parseFloat (:p buy))))))
 
 (deftest build-execution-attempt-floors-wire-size-to-sz-decimals-test
-  (let [attempt-for (fn [coin sz-decimals quantity]
+  (let [attempt-for (fn [coin sz-decimals quantity price]
                       (let [plan (execution/build-execution-plan
                                   {:scenario-id "scn_sz"
                                    :rebalance-preview
@@ -142,7 +142,7 @@
                                             :coin coin
                                             :status :ready
                                             :side :sell
-                                            :price 0.005
+                                            :price price
                                             :quantity quantity
                                             :delta-notional-usd -40}]}
                                    :execution-assumptions {:default-order-type :market}})]
@@ -156,9 +156,9 @@
         wire-size (fn [attempt]
                     (get-in (first (:rows attempt))
                             [:request :action :orders 0 :s]))]
-    (is (= "7968" (wire-size (attempt-for "SOPH" 0 7968.855385980289))))
-    (is (= "1.08" (wire-size (attempt-for "SILVER" 2 1.089665624397716))))
-    (is (= "0.574" (wire-size (attempt-for "BABA" 3 0.57497234024216))))))
+    (is (= "7968" (wire-size (attempt-for "SOPH" 0 7968.855385980289 0.005))))
+    (is (= "1.08" (wire-size (attempt-for "SILVER" 2 1.089665624397716 36.7))))
+    (is (= "0.574" (wire-size (attempt-for "BABA" 3 0.57497234024216 69.6))))))
 
 (deftest build-execution-attempt-blocks-row-when-size-floors-below-one-lot-test
   (let [plan (execution/build-execution-plan
@@ -193,8 +193,8 @@
                         :status :ready
                         :side :buy
                         :price 100
-                        :quantity 0.25
-                        :delta-notional-usd 25}]}
+                        :quantity 1.5
+                        :delta-notional-usd 150}]}
                :execution-assumptions {:default-order-type :market}})
         market-by-key {"perp:BTC" {:coin "BTC"
                                    :market-type :perp

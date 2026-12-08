@@ -14,7 +14,7 @@
                           :fields [:scale-start :scale-end :scale-count]}
    :scale/skew-invalid {:message "Scale skew must be greater than 0 and at most 100."
                         :fields []}
-   :scale/endpoint-notional-too-small {:message "Scale start/end orders must each be at least 10 in order value."
+   :scale/endpoint-notional-too-small {:message "Every scale order must be at least 10 in order value."
                                        :fields []}
    :twap/runtime-invalid {:message "TWAP runtime must be between 5 minutes and 7 days."
                           :fields []}
@@ -69,6 +69,21 @@
     (invalid-positive? size)
     (conj (validation-error :order/size-invalid))))
 
+(defn- sub-lot-size-errors
+  "A positive size that floors to zero lots at the market's szDecimals cannot be
+   sent, so it is reported as an invalid size rather than reaching the builder.
+   Scale ladders are checked per leg instead."
+  [context order-type size type-errors]
+  (let [sz-decimals (get-in context [:market :szDecimals])]
+    (if (and (not= :scale order-type)
+             (number? (core/parse-num sz-decimals))
+             (number? size)
+             (pos? size)
+             (nil? (core/size->wire-text size sz-decimals))
+             (not-any? #(= :order/size-invalid (:code %)) type-errors))
+      [(validation-error :order/size-invalid)]
+      [])))
+
 (defn- require-price-error [{:keys [price]}]
   (cond-> []
     (invalid-positive? price)
@@ -100,13 +115,29 @@
 (defn- validate-take-limit [parsed]
   (validate-stop-limit parsed))
 
+(defn- leg-wire-notional
+  [context {:keys [price size]}]
+  (when (and (number? price) (pos? price) (number? size) (pos? size))
+    (let [wire-price (core/parse-num (market/canonical-order-price-string context price))]
+      (when (number? wire-price)
+        (* wire-price size)))))
+
+(defn- scale-min-leg-wire-notional
+  "Smallest leg notional of the ladder as it goes on the wire: the canonical
+   (tick and significant-figure truncated) price times the floored leg size.
+   Nil when any leg has no positive wire notional."
+  [context legs]
+  (when (seq legs)
+    (let [notionals (map #(leg-wire-notional context %) legs)]
+      (when (every? number? notionals)
+        (apply min notionals)))))
+
 (defn- validate-scale [{:keys [size
                                scale-start
                                scale-end
                                scale-count
                                scale-skew
-                               start-notional
-                               end-notional]}]
+                               min-leg-notional]}]
   (cond-> (require-size-error {:size size})
     (or (nil? scale-start)
         (nil? scale-end)
@@ -116,10 +147,8 @@
     (not (core/valid-scale-skew? scale-skew))
     (conj (validation-error :scale/skew-invalid))
 
-    (or (nil? start-notional)
-        (nil? end-notional)
-        (< start-notional core/scale-min-endpoint-notional)
-        (< end-notional core/scale-min-endpoint-notional))
+    (or (nil? min-leg-notional)
+        (< min-leg-notional core/scale-min-endpoint-notional))
     (conj (validation-error :scale/endpoint-notional-too-small))))
 
 (defn- spot-affordability-errors
@@ -216,16 +245,7 @@
                                              scale-start
                                              scale-end
                                              {:sz-decimals scale-sz-decimals}))
-         start-leg (first scale-legs)
-         end-leg (last scale-legs)
-         start-notional (when (and (map? start-leg)
-                                   (number? (:price start-leg))
-                                   (number? (:size start-leg)))
-                          (* (:price start-leg) (:size start-leg)))
-         end-notional (when (and (map? end-leg)
-                                 (number? (:price end-leg))
-                                 (number? (:size end-leg)))
-                        (* (:price end-leg) (:size end-leg)))
+         min-leg-notional (scale-min-leg-wire-notional context scale-legs)
          twap-minutes (core/twap-total-minutes (get-in form [:twap]))
          twap-order-notional (core/twap-order-notional size
                                                        (market/reference-price context form))
@@ -245,8 +265,7 @@
                  :scale-end scale-end
                  :scale-count scale-count
                  :scale-skew scale-skew
-                 :start-notional start-notional
-                 :end-notional end-notional
+                 :min-leg-notional min-leg-notional
                  :twap-minutes twap-minutes
                  :twap-order-notional twap-order-notional
                  :twap-trigger-px twap-trigger-px
@@ -260,8 +279,9 @@
 
                        (and sl-enabled? (or (invalid-positive? sl-trigger) sl-limit-invalid?))
                        (conj (validation-error :tpsl/sl-trigger-required)))
-         spot-errors (spot-affordability-errors context form size)]
-     (into [] (concat type-errors tpsl-errors spot-errors)))))
+         spot-errors (spot-affordability-errors context form size)
+         lot-errors (sub-lot-size-errors context order-type size type-errors)]
+     (into [] (concat type-errors lot-errors tpsl-errors spot-errors)))))
 
 (def ^:private required-field-rank
   {:price 0

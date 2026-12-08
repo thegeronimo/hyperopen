@@ -80,3 +80,22 @@
       (assoc row :quantity (capped-quantity (:quantity row) available close?))
 
       :else row)))
+
+(def ^:private scaled-cost-keys
+  [:notional-usd :estimated-slippage-usd :estimated-fee-usd :maker-fee-usd :spread-usd :impact-usd])
+
+(defn scale-cost
+  "A row cost estimate for `factor` times the notional: every dollar figure
+   scales, the bps and price figures do not."
+  [cost factor]
+  (reduce (fn [acc k]
+            (if (number? (get acc k))
+              (update acc k * factor)
+              acc))
+          cost
+          scaled-cost-keys))
+
+(defn cost-total
+  "Sum of the dollar cost `k` across `rows`, missing values counted as zero."
+  [rows k]
+  (reduce + 0 (map #(or (get-in % [:cost k]) 0) rows)))

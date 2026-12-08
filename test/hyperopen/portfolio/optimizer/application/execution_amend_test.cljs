@@ -204,3 +204,22 @@
                          :target (amend/amend-target (live-state) market-by-key row)})]
     (is (true? (get-in plan [:rows 0 :intent :reduce-only?]))
         "replacing a closing order must not let it open the opposite side")))
+
+(deftest build-amend-plan-refuses-replacements-the-venue-would-reject-test
+  (testing "a remainder above one lot but under the $10 minimum is refused before the cancel"
+    (let [small-state (live-state [{:oid 777 :coin "ZETA" :sz "0.05" :limitPx "100"}])
+          small-market {"perp:ZETA" {:szDecimals 2 :markRaw "100" :asset-id 42}}
+          target (amend/amend-target small-state small-market (resting-row))]
+      (is (= :remaining-below-minimum
+             (:error (amend/build-amend-plan {:plan base-plan
+                                              :ledger (ledger-with-target)
+                                              :row-id "perp:ZETA"
+                                              :target target}))))))
+  (testing "a market with no asset index cannot place the replacement, so nothing is cancelled"
+    (let [target (-> (amend/amend-target (live-state) market-by-key (resting-row))
+                     (assoc :market (dissoc zeta-market :asset-id)))]
+      (is (= :market-unavailable
+             (:error (amend/build-amend-plan {:plan base-plan
+                                              :ledger (ledger-with-target)
+                                              :row-id "perp:ZETA"
+                                              :target target})))))))

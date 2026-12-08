@@ -14,6 +14,10 @@
        (js/isFinite value)
        (pos? value)))
 
+(defn- size-text
+  [command-context size]
+  (trading-domain/size->wire-text size (get-in command-context [:market :szDecimals])))
+
 (defn- canonical-price-text
   [command-context value]
   (let [parsed (trading-domain/parse-num value)]
@@ -69,15 +73,17 @@
                                               start
                                               end
                                               {:sz-decimals (get total-size :sz-decimals)})
-        tif (if post-only "Alo" "Gtc")]
-    (mapv (fn [{:keys [price size]}]
-            (array-map :a asset-idx
-                       :b (trading-domain/order-side->is-buy side)
-                       :p (str price)
-                       :s (str size)
-                       :r (boolean reduce-only)
-                       :t {:limit {:tif tif}}))
-          legs)))
+        tif (if post-only "Alo" "Gtc")
+        orders (mapv (fn [{:keys [price size]}]
+                       (array-map :a asset-idx
+                                  :b (trading-domain/order-side->is-buy side)
+                                  :p (str price)
+                                  :s (trading-domain/size->wire-text size (get total-size :sz-decimals))
+                                  :r (boolean reduce-only)
+                                  :t {:limit {:tif tif}}))
+                     legs)]
+    (when (every? :s orders)
+      orders)))
 
 (defn build-tpsl-orders
   ([asset-idx side form]
@@ -88,6 +94,7 @@
          tp-enabled? (:enabled? tp)
          sl-enabled? (:enabled? sl)
          base-size (trading-domain/parse-num (:size form))
+         base-size-text (size-text command-context base-size)
          close-side (trading-domain/opposite-side side)
          mk-trigger (fn [tpsl cfg]
                       (let [trigger (trading-domain/parse-num (:trigger cfg))
@@ -95,7 +102,7 @@
                             order-price (or limit-price trigger)
                             trigger-text (canonical-price-text command-context trigger)
                             order-price-text (canonical-price-text command-context order-price)]
-                        (when (and (positive-number? base-size)
+                        (when (and (seq base-size-text)
                                    (positive-number? trigger)
                                    (positive-number? order-price)
                                    (seq trigger-text)
@@ -103,7 +110,7 @@
                           (array-map :a asset-idx
                                      :b (trading-domain/order-side->is-buy close-side)
                                      :p order-price-text
-                                     :s (str base-size)
+                                     :s base-size-text
                                      :r true
                                      :t {:trigger (array-map :isMarket (:is-market cfg)
                                                              :triggerPx trigger-text
@@ -195,6 +202,7 @@
         tif (tif->wire (:tif form))
         price-text (canonical-price-text command-context price)
         trigger-text (canonical-price-text command-context trigger)
+        wire-size (size-text command-context size)
         shape-builder (get standard-order-shape-builders order-type)
         required-check (get standard-order-required-checks order-type)
         required-values-valid? (boolean (and required-check
@@ -212,11 +220,12 @@
                (string? active-asset)
                (number? asset-idx)
                required-values-valid?
-               wire-values-valid?)
+               wire-values-valid?
+               wire-size)
       (let [base-order (array-map :a asset-idx
                                   :b (trading-domain/order-side->is-buy side)
                                   :p (or price-text "")
-                                  :s (str size)
+                                  :s wire-size
                                   :r reduce-only)
             order (-> (shape-builder base-order
                                      {:post-only post-only
@@ -334,16 +343,17 @@
         size (trading-domain/parse-num (:size form))
         minutes (trading-domain/twap-total-minutes (get-in form [:twap]))
         randomize (boolean (get-in form [:twap :randomize]))
-        details (twap-details command-context form)]
+        details (twap-details command-context form)
+        wire-size (size-text command-context size)]
     (when (and (string? active-asset)
                (number? asset-idx)
-               (positive-number? size)
+               wire-size
                (trading-domain/valid-twap-runtime? minutes)
                (not= ::invalid details))
       {:action (cond-> (array-map :type "twapOrder"
                                   :twap (array-map :a asset-idx
                                                    :b (trading-domain/order-side->is-buy side)
-                                                   :s (str size)
+                                                   :s wire-size
                                                    :r (effective-reduce-only command-context form)
                                                    :m (int minutes)
                                                    :t randomize))

@@ -141,6 +141,10 @@
                                      limit-bps)
                         :reduce-only? (boolean (get-in row [:intent :reduce-only?]))}))))
 
+(defn- remaining-size-text
+  [target]
+  (trading-domain/base-size-string {:market (:market target)} (:remaining-size target)))
+
 (defn build-amend-plan
   "Derived plan that replaces ONE working order: {:plan <amend plan>} or {:error <kw>}.
 
@@ -155,7 +159,9 @@
   order is gone'):
   - :not-amendable        target missing/not live (filled, cancelled, or book unknown)
   - :market-unavailable   no catalog market ⇒ neither replacement nor a clean block
-  - :remaining-below-lot  the unfilled remainder floors below one lot for the market"
+  - :remaining-below-lot  the unfilled remainder floors below one lot for the market
+  - :remaining-below-minimum the floored remainder at the replacement price is under
+                          the venue's order minimum"
   [{:keys [plan ledger row-id selections target]}]
   (let [rows (vec (:rows ledger))
         row (some #(when (= row-id (:row-id %)) %) rows)]
@@ -163,13 +169,17 @@
       (or (nil? row) (nil? target))
       {:error :not-amendable}
 
-      (nil? (:market target))
+      (or (nil? (:market target))
+          (nil? (execution/market-asset-idx (:market target))))
       {:error :market-unavailable}
 
-      (not (some? (trading-domain/base-size-string
-                   {:market (:market target)}
-                   (:remaining-size target))))
+      (not (some? (remaining-size-text target)))
       {:error :remaining-below-lot}
+
+      (< (* (coercion/parse-float-number (remaining-size-text target))
+            (or (:live-mark target) (:price row) 0))
+         execution/min-order-notional-usd)
+      {:error :remaining-below-minimum}
 
       :else
       (let [selections* (or selections {})

@@ -290,14 +290,35 @@
         (min 8)
         int)))
 
+(defn floor-scaled
+  "Floor a scaled price or size, forgiving binary float error: 0.29 * 1e5 is
+   28999.999999999996 and must floor to 29000, not 28999. The allowance is
+   capped so a large exact value such as 10000 * 1e8 is not pushed up a unit."
+  [scaled]
+  (js/Math.floor (+ scaled (min (* (js/Math.abs scaled) 1e-12) 1e-3))))
+
 (defn floor-size-to-decimals [size sz-decimals]
   (if (and (number? size)
            (not (js/isNaN size))
            (js/isFinite size))
     (let [safe-size (max 0 size)
           factor (js/Math.pow 10 (normalize-scale-sz-decimals sz-decimals))]
-      (/ (js/Math.floor (* safe-size factor)) factor))
+      (/ (floor-scaled (* safe-size factor)) factor))
     0))
+
+(defn size->wire-text
+  "Order size as the venue accepts it: floored to `sz-decimals` (8 when the
+   market's szDecimals is unknown), written as a plain decimal with no
+   exponent. Nil when the size is not a positive finite number or floors to
+   zero, so a builder can refuse rather than send an over-precise or empty size."
+  [size sz-decimals]
+  (when (and (number? size)
+             (js/isFinite size)
+             (pos? size))
+    (let [decimals (normalize-scale-sz-decimals sz-decimals)
+          floored (floor-size-to-decimals size decimals)]
+      (when (pos? floored)
+        (number->clean-string floored decimals)))))
 
 (defn normalize-order-type [order-type]
   (let [candidate (if (keyword? order-type) order-type (keyword order-type))]

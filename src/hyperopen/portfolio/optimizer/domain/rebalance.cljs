@@ -218,8 +218,9 @@
   [quantity decimals]
   (if (and (finite-positive? quantity)
            (integer? decimals))
-    (let [scale (js/Math.pow 10 decimals)]
-      (/ (js/Math.floor (* quantity scale)) scale))
+    (let [scale (js/Math.pow 10 decimals)
+          scaled (* quantity scale)]
+      (/ (js/Math.floor (+ scaled (min (* scaled 1e-12) 1e-3))) scale))
     quantity))
 
 (defn- executable-quantity
@@ -454,6 +455,10 @@
     (not (finite-positive? quantity))
     {:status :blocked
      :reason :quantity-below-lot}
+
+    (< (* quantity price) min-order-notional-usd)
+    {:status :blocked
+     :reason :below-min-notional}
 
     :else
     {:status :ready}))

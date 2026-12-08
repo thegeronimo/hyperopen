@@ -12,6 +12,10 @@
 
 (def ^:private finite-positive? coercion/positive-number?)
 
+(def min-order-notional-usd
+  "Smallest order notional the venue accepts, in USD."
+  10)
+
 (defn- parse-int-value
   [value]
   (let [num (cond
@@ -193,7 +197,8 @@
     (or (get market-by-key instrument-id)
         (markets/resolve-or-infer-market-by-coin market-by-key coin))))
 
-(defn- market-asset-idx
+(defn market-asset-idx
+  "Wire asset index of a catalog market entry, or nil."
   [market]
   (some parse-int-value [(:asset-id market)
                          (:assetId market)
@@ -318,10 +323,21 @@
                              :orderbook book}
             form (order-form-for-row row bbo)
             size-text (wire-size-string market (:size form))
+            wire-notional (* (or (coercion/parse-float-number size-text) 0) (:price row))
             cloid (or (non-blank-text (:cloid row))
                       (when cloid-fn (cloid-fn)))]
-        (if-not (non-blank-text size-text)
+        (cond
+          (not (non-blank-text size-text))
           {:blocked-reason :quantity-below-lot}
+
+          (< wire-notional min-order-notional-usd)
+          {:blocked-reason :below-min-notional}
+
+          (and (= :twap (:type form))
+               (< wire-notional trading-domain/twap-min-order-notional))
+          {:blocked-reason :below-twap-minimum}
+
+          :else
           (let [request (order-commands/build-order-request
                          command-context
                          (cond-> (assoc form :size size-text)
@@ -571,12 +587,18 @@
 (defn- scale-row
   [factor row]
   (if (= :ready (:status row))
-    (-> row
-        (update :quantity #(when (number? %) (* % factor)))
-        (update :delta-notional-usd #(when (number? %) (* % factor)))
-        (update :intent (fn [intent]
-                          (some-> intent
-                                  (update :quantity #(when (number? %) (* % factor)))))))
+    (let [scaled (-> row
+                     (update :quantity #(when (number? %) (* % factor)))
+                     (update :delta-notional-usd #(when (number? %) (* % factor)))
+                     (update :cost #(some-> % (execution-sizing/scale-cost factor)))
+                     (update :intent (fn [intent]
+                                       (some-> intent
+                                               (update :quantity #(when (number? %) (* % factor)))))))]
+      (if (< (js/Math.abs (or (:delta-notional-usd scaled) 0)) min-order-notional-usd)
+        (-> scaled
+            (assoc :status :blocked :reason :below-min-notional)
+            (dissoc :intent))
+        scaled))
     row))
 
 (defn build-restaged-plan
@@ -604,5 +626,7 @@
                            :skipped-count (count skipped-rows)
                            :gross-ready-notional-usd
                            (reduce + 0 (map #(js/Math.abs (or (:delta-notional-usd %) 0))
-                                            ready-rows)))
+                                            ready-rows))
+                           :estimated-fees-usd (execution-sizing/cost-total ready-rows :estimated-fee-usd)
+                           :estimated-slippage-usd (execution-sizing/cost-total ready-rows :estimated-slippage-usd))
            :rows rows)))
