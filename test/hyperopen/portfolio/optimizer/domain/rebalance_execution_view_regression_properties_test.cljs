@@ -9,6 +9,7 @@
             [hyperopen.portfolio.optimizer.domain.rebalance :as rebalance]
             [hyperopen.test-support.hiccup :as hiccup]
             [hyperopen.views.portfolio.optimize.execution-order-table :as execution-order-table]
+            [hyperopen.views.portfolio.optimize.execution-strategy-band :as strategy-band]
             [hyperopen.views.portfolio.optimize.execution-tab :as execution-tab]
             [hyperopen.views.portfolio.optimize.format :as opt-format]))
 
@@ -254,6 +255,13 @@
                           (= label (hiccup/node-text (first (hiccup/node-children node)))))))]
     (mapv hiccup/node-text (rest (hiccup/node-children stat)))))
 
+(defn- bp-text
+  [bps]
+  (str (opt-format/format-decimal bps {:maximum-fraction-digits 1}) " bp"))
+
+(def ^:private flat-twap-note
+  "no live book to slice — this is the same flat estimate a Market order pays")
+
 (defn- clip-outruns-visible-book?
   [{:keys [notional-usd visible-notional-usd]} suborders]
   (boolean (and (finite? visible-notional-usd)
@@ -268,10 +276,17 @@
         cost (:cost row)
         editor (editor-node model row)
         text (hiccup/node-text editor)
-        coverage (:depth-coverage cost)]
-    (and (= [(str (opt-format/format-decimal (:slippage-bps crossing) {:maximum-fraction-digits 1}) " bp")
-             (opt-format/format-usdc (:estimated-slippage-usd crossing))]
+        coverage (:depth-coverage cost)
+        split? (finite? (:spread-bps cost))
+        worked? (and twap? split?)]
+    (and (= [(bp-text (:slippage-bps crossing)) (opt-format/format-usdc (:estimated-slippage-usd crossing))]
             (cost-stat-texts editor "Price cost"))
+         (if split?
+           (and (= [(bp-text (:impact-bps crossing)) (opt-format/format-usdc (:impact-usd crossing))]
+                   (cost-stat-texts editor (if worked? "Book impact (worked)" "Book impact")))
+                (nil? (cost-stat-texts editor (if worked? "Book impact" "Book impact (worked)"))))
+           true)
+         (= (and twap? (not split?)) (str/includes? text flat-twap-note))
          (if (and twap? (:twap-adjusted? crossing))
            (and (str/includes? text (str "worked as " (:suborders crossing) " clips over " minutes "m"))
                 (if (> (:impact-bps cost) 1e-6)
@@ -364,4 +379,83 @@
                                       (str/includes? (editor-text model row)
                                                      "fee unknown for this order type")))
                                  rows)))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(deftest editor-tells-a-twap-row-without-a-live-book-it-pays-the-flat-market-estimate-property-test
+  (let [result (tc/quick-check
+                100
+                (prop/for-all [book perp-book-gen
+                               order-type (gen/elements [:market :twap :passive :limit])]
+                  (let [{:keys [summary rows]} (plan-rows (rebalance/build-rebalance-preview (perp-book-opts book)))
+                        rows (ready-only rows)
+                        model (staged-model summary {:default-order-type order-type})
+                        market-model (staged-model summary {:default-order-type :market})]
+                    (and (seq rows)
+                         (every? (fn [row]
+                                   (let [editor (editor-node model row)
+                                         text (hiccup/node-text editor)]
+                                     (and (not (finite? (get-in row [:cost :spread-bps])))
+                                          (= (= :twap order-type) (str/includes? text flat-twap-note))
+                                          (not (str/includes? text "worked as "))
+                                          (nil? (cost-stat-texts editor "Book impact (worked)"))
+                                          (if (= :twap order-type)
+                                            (= (cost-stat-texts (editor-node market-model row) "Price cost")
+                                               (cost-stat-texts editor "Price cost"))
+                                            true))))
+                                 rows)))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(defn- sliced-or-one-shot
+  [model row]
+  (let [cost (:cost row)]
+    (case (execution-order-type/effective-type model row)
+      :market cost
+      :twap (rebalance/twap-cost cost (:twap-min (execution-order-type/row-params model row)))
+      nil)))
+
+(defn- expected-all-in-label
+  [model rows]
+  (let [priced (map (fn [row] [(:cost row) (sliced-or-one-shot model row)]) rows)
+        fee-of (fn [[cost crossing]] (if crossing (:estimated-fee-usd cost) (:maker-fee-usd cost)))
+        slip (reduce + 0 (map (fn [[_ crossing]] (if crossing (:estimated-slippage-usd crossing) 0)) priced))
+        fees (reduce + 0 (map #(if (finite? (fee-of %)) (fee-of %) 0) priced))
+        lower-bound? (boolean (some (fn [[_ crossing :as pair]]
+                                      (or (not (finite? (fee-of pair)))
+                                          (and crossing (:estimate-floor? crossing))))
+                                    priced))
+        text (opt-format/format-usdc (+ slip fees))]
+    (if lower-bound? (str "≥ " text) text)))
+
+(deftest high-cost-warning-lists-sliced-costs-and-lower-bound-all-in-savings-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [specs (gen/vector live-book-row-gen 1 3)
+                               maker-fee (gen/elements [nil 1.5])
+                               default-type (gen/elements [:market :twap])
+                               overrides (overrides-gen [:market :twap :passive])]
+                  (let [{:keys [summary rows]} (plan-rows (rebalance/build-rebalance-preview (live-book-opts specs maker-fee)))
+                        rows (ready-only rows)
+                        model (staged-model summary {:default-order-type default-type :overrides overrides})
+                        flagged (->> rows
+                                     (keep (fn [row]
+                                             (when-let [crossing (sliced-or-one-shot model row)]
+                                               (when (>= (:slippage-bps crossing) execution-order-type/high-cost-crossing-bps)
+                                                 [row (:slippage-bps crossing)]))))
+                                     (sort-by (comp - second)))
+                        rested (update model :overrides into (map (fn [[row _]] [(:row-id row) :passive]) flagged))
+                        banner (#'strategy-band/high-cost-warning model rows)
+                        text (hiccup/node-text banner)]
+                    (and (seq rows)
+                         (if (empty? flagged)
+                           (nil? banner)
+                           (and (str/includes? text (str (count flagged) (if (= 1 (count flagged)) " order crosses" " orders cross")
+                                                         " the spread at ≥ 20 bp estimated cost: "
+                                                         (str/join " · " (map (fn [[row bps]]
+                                                                                (str (:instrument-label row) " " (bp-text bps)))
+                                                                              flagged))))
+                                (str/includes? text (str " cuts est. all-in cost from "
+                                                         (expected-all-in-label model rows)
+                                                         " to "
+                                                         (expected-all-in-label rested rows)
+                                                         " — but "))))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))

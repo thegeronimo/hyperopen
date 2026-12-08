@@ -1,5 +1,7 @@
 (ns hyperopen.portfolio.optimizer.application.return-views-run-gate-regression-properties-test
   (:require [cljs.test :refer-macros [deftest is]]
+            [clojure.set :as set]
+            [clojure.string :as str]
             [clojure.test.check :as tc]
             [clojure.test.check.generators :as gen]
             [clojure.test.check.properties :as prop :include-macros true]
@@ -9,7 +11,9 @@
             [hyperopen.portfolio.optimizer.actions.run :as run-actions]
             [hyperopen.portfolio.optimizer.application.black-litterman-editor-model :as bl-model]
             [hyperopen.portfolio.optimizer.application.return-inputs :as return-inputs]
+            [hyperopen.portfolio.optimizer.application.return-views :as return-views]
             [hyperopen.portfolio.optimizer.application.setup-readiness :as setup-readiness]
+            [hyperopen.portfolio.optimizer.application.view-library :as view-library]
             [hyperopen.portfolio.optimizer.contracts :as contracts]
             [hyperopen.portfolio.optimizer.fixtures :as fixtures]))
 
@@ -280,4 +284,80 @@
                         optimizer-route? (boolean (re-find #"^/portfolio/optimize" path))
                         loads (filter #(= [:effects/load-portfolio-optimizer-view-library] %) effects)]
                     (= (if optimizer-route? 1 0) (count loads)))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(def ^:private library-ids
+  ["perp:BTC" "perp:ETH" "perp:SOL" "perp:HYPE" "spot:PURR"])
+
+(def ^:private stored-entries-gen
+  (gen/fmap (fn [ids]
+              (into {}
+                    (map (fn [id]
+                           [id {:instrument-id id
+                                :return 0.01
+                                :confidence-level :low
+                                :updated-at-ms 1000}]))
+                    ids))
+            (gen/vector (gen/elements library-ids) 0 5)))
+
+(def ^:private upserts-gen
+  (gen/fmap (fn [pairs]
+              (vec (vals (into {}
+                               (map (fn [[id pct level]]
+                                      [id {:instrument-id id
+                                           :return (/ pct 100)
+                                           :confidence-level level}]))
+                               pairs))))
+            (gen/vector (gen/tuple (gen/elements library-ids)
+                                   (gen/choose 2 60)
+                                   (gen/elements [:low :medium :high]))
+                        0 3)))
+
+(deftest view-library-sync-forgets-removed-instruments-and-stamps-upserts-property-test
+  (let [result (tc/quick-check
+                200
+                (prop/for-all [entries stored-entries-gen
+                               removes (gen/vector (gen/elements (into library-ids [nil "" "  "]))
+                                                   0 4)
+                               upserts upserts-gen
+                               now-ms (gen/choose 2000 9000)]
+                  (let [synced (view-library/apply-sync entries
+                                                        {:upserts upserts :removes removes}
+                                                        now-ms)
+                        upserted-ids (set (map :instrument-id upserts))
+                        surviving-ids (set/difference (set (keys entries))
+                                                      (set removes)
+                                                      upserted-ids)]
+                    (and (= (set/union surviving-ids upserted-ids) (set (keys synced)))
+                         (every? #(= (get entries %) (get synced %)) surviving-ids)
+                         (every? (fn [{:keys [instrument-id return confidence-level]}]
+                                   (= {:instrument-id instrument-id
+                                       :return return
+                                       :confidence-level confidence-level
+                                       :updated-at-ms now-ms}
+                                      (get synced instrument-id)))
+                                 upserts)))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(deftest return-views-summary-line-names-stale-views-exactly-when-some-exist-property-test
+  (let [result (tc/quick-check
+                200
+                (prop/for-all [yours (gen/choose 0 12)
+                               implied (gen/choose 0 12)
+                               stale-seed (gen/choose 0 12)]
+                  (let [stale (min yours stale-seed)
+                        line (return-views/summary-line {:total (+ yours implied)
+                                                         :yours yours
+                                                         :implied implied
+                                                         :stale stale})
+                        segments (str/split line #" · ")]
+                    (if (zero? yours)
+                      (and (= 1 (count segments))
+                           (str/includes? line (str " " implied " "))
+                           (not (str/includes? line "stale")))
+                      (and (= (if (pos? stale) 3 2) (count segments))
+                           (str/starts-with? (first segments) (str yours " your view"))
+                           (= (= 1 yours) (str/ends-with? (first segments) "view"))
+                           (= (str implied " implied") (second segments))
+                           (= (when (pos? stale) (str stale " stale")) (get segments 2)))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))

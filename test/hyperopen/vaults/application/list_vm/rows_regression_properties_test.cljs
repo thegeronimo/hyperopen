@@ -112,14 +112,23 @@
                       (str prefix (style (str/replace alias "-" separator)) suffix)))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
+(defn- camel-case-alias
+  [alias capitalize-first?]
+  (let [[first-word & more-words] (str/split alias #"-")]
+    (apply str
+           (if capitalize-first? (str/capitalize first-word) first-word)
+           (map str/capitalize more-words))))
+
 (deftest snapshot-key-camel-case-aliases-normalize-property-test
-  (let [camel-forms {"threeMonth" :three-month
-                     "sixMonth" :six-month
-                     "oneYear" :one-year
-                     "twoYear" :two-year
-                     "allTime" :all-time}
-        result (tc/quick-check
-                100
-                (prop/for-all [[text expected] (gen/elements (vec camel-forms))]
-                  (= expected (snapshots/normalize-snapshot-key text))))]
+  (let [result (tc/quick-check
+                200
+                (prop/for-all [[snapshot-key alias] (gen/let [k (gen/elements (keys aliases-by-key))
+                                                              a (gen/elements (get aliases-by-key k))]
+                                                      [k a])
+                               capitalize-first? gen/boolean
+                               prefix (gen/elements ["" "_" "(" "-" "." "__" "[ "])
+                               suffix (gen/elements ["" "_" ")" "-" "." "!" " ]"])]
+                  (= snapshot-key
+                     (snapshots/normalize-snapshot-key
+                      (str prefix (camel-case-alias alias capitalize-first?) suffix)))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))

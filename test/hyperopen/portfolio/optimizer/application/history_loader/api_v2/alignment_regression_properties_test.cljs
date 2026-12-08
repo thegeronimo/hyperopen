@@ -260,3 +260,48 @@
                          (= :api-v2-aligned-returns
                             (get-in aligned [:alignment-source :kind]))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(def ^:private extra-only-days
+  (vec (range (inc max-day) (+ 41 max-day))))
+
+(defn- extra-only-days-gen
+  [day-count]
+  (gen/fmap #(set (take day-count %)) (gen/shuffle extra-only-days)))
+
+(defn- non-empty-subset-gen
+  [values]
+  (gen/such-that seq
+                 (gen/fmap (fn [keep-flags]
+                             (set (keep-indexed (fn [idx value]
+                                                  (when (nth keep-flags idx) value))
+                                                values)))
+                           (gen/vector gen/boolean (count values)))
+                 100))
+
+(def ^:private padded-return-calendar-scenario-gen
+  (gen/let [members (gen/such-that
+                     (fn [specs]
+                       (seq (shared-return-calendar specs (shared-calendar specs))))
+                     member-specs-gen
+                     100)
+            padding-surplus (gen/choose 0 3)
+            extra-first-return? gen/boolean]
+    (let [calendar-days (shared-calendar members)
+          member-return-days (shared-return-calendar members calendar-days)]
+      (gen/let [omitted (non-empty-subset-gen member-return-days)
+                padding (extra-only-days-gen (+ (count omitted) padding-surplus))]
+        {:members members
+         :extras [{:days padding :first-return? extra-first-return?}]
+         :common-days (vec (sort (into (set calendar-days) padding)))
+         :return-days* (vec (sort (into (set (remove omitted member-return-days)) padding)))
+         :aligned-returns? true}))))
+
+(deftest return-calendar-padded-past-an-omitted-member-return-day-is-recomputed-property-test
+  (let [result (tc/quick-check
+                120
+                (prop/for-all [{:keys [members extras] :as scenario}
+                               padded-return-calendar-scenario-gen]
+                  (let [aligned (align-scenario scenario)]
+                    (and (window-equals-member-window? aligned members)
+                         (members-only-result? aligned members extras)))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))

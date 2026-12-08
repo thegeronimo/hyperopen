@@ -168,7 +168,7 @@
 (deftest self-trader-benchmark-reads-viewed-account-summary-property-test
   (with-redefs [account-equity-view/account-equity-metrics stub-equity]
     (run-property
-     60
+     100
      (prop/for-all [self-address address-gen
                     other-address address-gen
                     pnls pnls-gen]
@@ -194,7 +194,7 @@
 (deftest portfolio-vm-benchmark-cache-follows-viewed-account-property-test
   (with-redefs [account-equity-view/account-equity-metrics stub-equity]
     (run-property
-     25
+     50
      (prop/for-all [address-a address-gen
                     address-b address-gen
                     pnls pnls-gen]

@@ -277,12 +277,25 @@
                          (<= (count excluded) (get-in plan [:summary :skipped-count]))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
-(def ^:private live-book-row-gen
+(def ^:private level-size-gen
+  (gen/fmap #(/ % 4) (gen/choose 1 20)))
+
+(def ^:private tight-touch-steep-book-row-gen
   (gen/hash-map :side (gen/elements [:buy :sell])
                 :reference (gen/one-of [(gen/elements [100 2500 60000]) (gen/choose 100 100000)])
-                :ladder (gen/vector (gen/tuple (gen/choose 0 400) (gen/fmap #(/ % 4) (gen/choose 1 20))) 1 5)
-                :multiple (gen/one-of [(gen/elements [0.5 1.5 10 100])
-                                       (gen/fmap #(/ % 10) (gen/choose 5 1000))])))
+                :ladder (gen/fmap (fn [[touch deeper]] (into [touch] deeper))
+                                  (gen/tuple (gen/tuple (gen/choose 0 12) level-size-gen)
+                                             (gen/vector (gen/tuple (gen/choose 20 120) level-size-gen) 1 4)))
+                :multiple (gen/fmap #(/ % 10) (gen/choose 5 30))))
+
+(def ^:private live-book-row-gen
+  (gen/one-of
+   [tight-touch-steep-book-row-gen
+    (gen/hash-map :side (gen/elements [:buy :sell])
+                  :reference (gen/one-of [(gen/elements [100 2500 60000]) (gen/choose 100 100000)])
+                  :ladder (gen/vector (gen/tuple (gen/choose 0 400) level-size-gen) 1 5)
+                  :multiple (gen/one-of [(gen/elements [0.5 1.5 10 100])
+                                         (gen/fmap #(/ % 10) (gen/choose 5 1000))]))]))
 
 (defn- ladder-levels
   [side reference ladder]
@@ -363,6 +376,22 @@
                             (set (map :row-id (strategy-band/high-cost-crossing-rows
                                                {:default-order-type :twap} rows))))
                          (= any-floor? (str/includes? (#'strategy-band/tile-consequence {} :market rows) "≥"))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(deftest high-cost-warning-rows-clear-the-bar-when-slicing-takes-them-under-it-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [specs (gen/vector tight-touch-steep-book-row-gen 1 3)]
+                  (let [rows (staged-rows (rebalance/build-rebalance-preview (live-book-opts specs)))
+                        bar execution-order-type/high-cost-crossing-bps
+                        flagged-ids (fn [order-type]
+                                      (set (map :row-id (strategy-band/high-cost-crossing-rows
+                                                         {:default-order-type order-type} rows))))]
+                    (and (seq rows)
+                         (= (set (keep #(when (>= (sliced-bps %) bar) (:row-id %)) rows))
+                            (flagged-ids :twap))
+                         (= (set (keep #(when (>= (get-in % [:cost :slippage-bps]) bar) (:row-id %)) rows))
+                            (flagged-ids :market))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (deftest resting-rows-without-a-maker-fee-mark-totals-incomplete-property-test

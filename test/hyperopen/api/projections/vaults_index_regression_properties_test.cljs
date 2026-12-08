@@ -141,7 +141,7 @@
 (deftest vault-index-fetch-joins-the-in-flight-request-without-restarting-the-load-property-test
   (let [result (tc/quick-check
                 150
-                (prop/for-all [{:keys [loading? rows call-count] :as fetch-case} index-fetch-case-gen]
+                (prop/for-all [{:keys [loading? rows preview? call-count] :as fetch-case} index-fetch-case-gen]
                   (with-cleared-flight
                     #'hyperopen.vaults.effects/vault-index-with-cache-flight
                     (fn []
@@ -172,7 +172,7 @@
                              (if (seq rows)
                                (and (= 1 @requests) (zero? @metadata-loads))
                                (and (zero? @requests) (= 1 @metadata-loads)))
-                             (<= @record-loads 1)))))))]
+                             (= (if (or (seq rows) preview?) 0 1) @record-loads)))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (def ^:private summaries-fetch-case-gen

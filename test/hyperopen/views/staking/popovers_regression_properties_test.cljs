@@ -82,7 +82,7 @@
 
 (deftest popover-panel-uses-the-deterministic-surface-class-property-test
   (let [result (tc/quick-check
-                50
+                100
                 (prop/for-all [anchor anchor-gen
                                kind kind-gen]
                   (let [layer (render-layer-without-dom

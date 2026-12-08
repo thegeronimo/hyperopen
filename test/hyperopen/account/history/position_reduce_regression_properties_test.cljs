@@ -17,14 +17,38 @@
 (def ^:private positive-price-gen
   (gen/fmap #(/ % 1000) (gen/choose 1 100000000)))
 
+(def ^:private sub-micro-offset-gen
+  (gen/fmap #(* % 1e-9) (gen/one-of [(gen/choose 1 499) (gen/choose 501 999)])))
+
+(def ^:private over-precise-price-gen
+  (gen/fmap (fn [[price offset]] (+ price offset))
+            (gen/tuple positive-price-gen sub-micro-offset-gen)))
+
+(defn- with-trailing-zeros
+  [price zeros]
+  (let [text (str price)]
+    (str text (when-not (str/includes? text ".") ".") zeros)))
+
+(def ^:private non-canonical-positive-text-gen
+  (gen/one-of [(gen/fmap (fn [[price zeros]] (with-trailing-zeros price zeros))
+                         (gen/tuple positive-price-gen (gen/elements ["0" "00" "000"])))
+               (gen/fmap #(str " " % " ") positive-price-gen)
+               (gen/fmap (fn [[price junk]] (str price junk))
+                         (gen/tuple positive-price-gen (gen/elements ["abc" "px" " usd"])))
+               (gen/fmap #(str "0" %) positive-price-gen)
+               (gen/fmap str over-precise-price-gen)]))
+
 (def ^:private price-candidate-gen
   (gen/frequency [[1 (gen/return nil)]
                   [1 (gen/return "")]
                   [1 (gen/return "0")]
+                  [1 (gen/return "0.000")]
                   [1 (gen/fmap #(str "-" %) positive-price-gen)]
                   [1 (gen/return "abc")]
                   [3 (gen/fmap str positive-price-gen)]
-                  [3 positive-price-gen]]))
+                  [3 positive-price-gen]
+                  [5 non-canonical-positive-text-gen]
+                  [2 over-precise-price-gen]]))
 
 (def ^:private candidate-paths
   [[:position :midPx]
@@ -66,14 +90,26 @@
   [row]
   (some #(positive-candidate (get-in row %)) candidate-paths))
 
-(defn- clean-positive-number-text?
+(def ^:private mid-price-decimals 6)
+
+(defn- canonical-price-text?
   [text]
   (boolean (and (string? text)
-                (re-matches #"^\d+(\.\d*[1-9])?$" text))))
+                (re-matches #"^(0|[1-9]\d*)(\.\d*[1-9])?$" text))))
+
+(defn- decimal-count
+  [text]
+  (count (second (str/split text #"\."))))
 
 (defn- close-to?
   [a b]
   (< (js/Math.abs (- a b)) 1e-6))
+
+(defn- nearest-grid-text?
+  [expected text]
+  (and (canonical-price-text? text)
+       (<= (decimal-count text) mid-price-decimals)
+       (< (js/Math.abs (- expected (js/parseFloat text))) 5.0001e-7)))
 
 (deftest reduce-popover-mid-price-is-first-positive-quote-property-test
   (let [result (tc/quick-check
@@ -83,8 +119,19 @@
                         expected (expected-mid row)]
                     (if (nil? expected)
                       (nil? mid)
-                      (and (clean-positive-number-text? mid)
-                           (close-to? expected (js/parseFloat mid)))))))]
+                      (nearest-grid-text? expected mid)))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(deftest reduce-popover-mid-price-is-canonical-six-decimal-text-property-test
+  (let [result (tc/quick-check
+                200
+                (prop/for-all [coin (gen/elements ["BTC" "ETH" "xyz:NVDA"])
+                               path (gen/elements candidate-paths)
+                               candidate (gen/one-of [non-canonical-positive-text-gen
+                                                      over-precise-price-gen])]
+                  (let [row (assoc-in {:position {:coin coin :szi "1"}} path candidate)
+                        mid (:mid-price (position-reduce/from-position-row row))]
+                    (nearest-grid-text? (positive-candidate candidate) mid))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (defn- mid-price-of

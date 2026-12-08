@@ -192,7 +192,7 @@
 
 (deftest vault-detail-vm-shows-follower-metrics-only-to-the-viewer-they-belong-to-property-test
   (let [result (tc/quick-check
-                70
+                100
                 (prop/for-all [{:keys [fetcher equity pnl] :as case} viewer-follower-case-gen]
                   (let [{:keys [state viewer other-follower]} (viewer-follower-case->state case)
                         metrics (:metrics (detail-vm/vault-detail-vm state {:now-ms 1700000000000}))]
@@ -218,7 +218,7 @@
 
 (deftest vault-detail-vm-range-returns-come-from-the-vault-portfolio-summary-property-test
   (let [result (tc/quick-check
-                40
+                100
                 (prop/for-all [{:keys [vault snapshot-range start-value pnl-permille decoy-offset]} range-summary-case-gen]
                   (let [vault* (canonical vault)
                         pnl (/ (* start-value pnl-permille) 1000)

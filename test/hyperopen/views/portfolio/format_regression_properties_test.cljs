@@ -125,13 +125,73 @@
             :hover {:active? false}}
     :selectors {:summary-time-range {:value :month}}}))
 
+(def ^:private plot-gap-px 10)
+
+(defn- px-value
+  [style-value]
+  (some->> style-value (re-find #"^(-?[0-9.]+)px$") second js/parseFloat))
+
+(defn- percent-value
+  [style-value]
+  (some->> style-value (re-find #"^(.+)%$") second js/parseFloat))
+
+(defn- top-percent
+  [node]
+  (percent-value (get-in node [1 :style :top])))
+
+(defn- positioned?
+  [tag]
+  (fn [node]
+    (and (= tag (first node))
+         (some? (get-in node [1 :style :top])))))
+
 (defn- rendered-y-axis
   [view]
   (let [axis (hiccup/find-by-data-role view "portfolio-chart-y-axis")
-        width-style (get-in axis [1 :style :width])]
-    {:width (some->> width-style (re-find #"^([0-9.]+)px$") second js/parseFloat)
-     :labels (mapv hiccup/node-text
-                   (hiccup/find-all-nodes axis #(= :span (first %))))}))
+        plot-area (hiccup/find-by-data-role view "portfolio-chart-plot-area")
+        label-nodes (hiccup/find-all-nodes axis #(= :span (first %)))]
+    {:width (px-value (get-in axis [1 :style :width]))
+     :plot-left (px-value (get-in plot-area [1 :style :left]))
+     :labels (mapv hiccup/node-text label-nodes)
+     :label-tops (mapv top-percent label-nodes)
+     :mark-tops (mapv top-percent (hiccup/find-all-nodes axis (positioned? :div)))}))
+
+(defn- same-percents?
+  [expected actual]
+  (and (= (count expected) (count actual))
+       (every? true?
+               (map (fn [expected-percent actual-percent]
+                      (and (number? actual-percent)
+                           (< (js/Math.abs (- expected-percent actual-percent)) 1e-9)))
+                    expected
+                    actual))))
+
+(defn- tick-percents
+  [ticks]
+  (mapv #(* 100 (:y-ratio %)) ticks))
+
+(deftest chart-card-plot-area-starts-clear-of-the-y-axis-gutter-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [axis-kind axis-kind-gen
+                               ticks chart-ticks-gen]
+                  (let [{:keys [width plot-left labels]} (rendered-y-axis (render-chart-card axis-kind ticks))
+                        widest-chars (reduce max 0 (map count labels))]
+                    (and (number? plot-left)
+                         (= plot-left (+ width plot-gap-px))
+                         (> plot-left (+ padding-px (* char-width-px widest-chars)))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(deftest chart-card-places-each-tick-label-and-mark-at-its-y-ratio-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [axis-kind axis-kind-gen
+                               ticks chart-ticks-gen]
+                  (let [{:keys [label-tops mark-tops]} (rendered-y-axis (render-chart-card axis-kind ticks))
+                        expected (tick-percents ticks)]
+                    (and (same-percents? expected label-tops)
+                         (same-percents? expected mark-tops)))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (deftest chart-card-y-axis-renders-each-tick-label-and-fits-the-widest-property-test
   (let [result (tc/quick-check

@@ -154,19 +154,35 @@
 (deftest tooltip-benchmark-value-is-latest-point-at-or-before-hover-time-property-test
   (let [result (tc/quick-check
                 200
-                (prop/for-all [benchmark time-series-gen
-                               hover-time (gen/choose 0 100000)]
-                  (let [points (mapv #(assoc % :time-ms (:time-ms %)) benchmark)
-                        prior (last (filter #(<= (:time-ms %) hover-time) points))
+                (prop/for-all [points time-series-gen
+                               hover-time (gen/choose 0 100000)
+                               hovered-index (gen/elements [nil 0])]
+                  (let [prior (last (filter #(<= (:time-ms %) hover-time) points))
                         rows (tooltip-core/benchmark-rows
                               {:metric-kind :returns
                                :hover-time-ms hover-time
-                               :hovered-index 0
+                               :hovered-index hovered-index
                                :series [{:id :benchmark-0 :coin "SPY" :points points}]}
-                              {:format-benchmark-value identity})]
-                    (if prior
-                      (= [(:value prior)] (mapv :value rows))
-                      (= [(:value (first points))] (mapv :value rows))))))]
+                              {:format-benchmark-value identity})
+                        expected (cond
+                                   prior [(:value prior)]
+                                   hovered-index [(:value (nth points hovered-index))]
+                                   :else [])]
+                    (= expected (mapv :value rows)))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(deftest tooltip-without-hover-index-or-hover-time-has-no-benchmark-rows-property-test
+  (let [result (tc/quick-check
+                100
+                (prop/for-all [points time-series-gen
+                               hover-time (gen/elements [nil js/NaN js/Infinity])]
+                  (= []
+                     (tooltip-core/benchmark-rows
+                      {:metric-kind :returns
+                       :hover-time-ms hover-time
+                       :hovered-index nil
+                       :series [{:id :benchmark-0 :coin "SPY" :points points}]}
+                      {:format-benchmark-value identity}))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (def ^:private candle-points-gen

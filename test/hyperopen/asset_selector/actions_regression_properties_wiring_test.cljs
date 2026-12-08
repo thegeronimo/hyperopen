@@ -10,6 +10,7 @@
             [hyperopen.system :as app-system]
             [hyperopen.views.asset-selector.rows :as rows]
             [hyperopen.views.trade.order-form-commands :as commands]
+            [hyperopen.views.trade.order-form-handlers :as order-form-handlers]
             [hyperopen.views.trade.order-form-intent-adapter :as intent-adapter]
             [nexus.registry :as nxr]))
 
@@ -251,5 +252,47 @@
                  (= expected-coin (:active-asset next-state))
                  (= expected-coin (:coin (:active-market next-state)))
                  (= (:key market) (:key (:active-market next-state))))))
+        result (tc/quick-check 100 property)]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(def ^:private price-entry-state-gen
+  (gen/let [entry-mode (gen/elements [:market :limit :pro])
+            order-type (gen/elements [:market :limit :stop-limit :stop-market])
+            price (gen/elements ["" "123.4" "2500"])
+            focused? gen/boolean
+            mark (gen/choose 1 100000)]
+    {:active-asset "BTC"
+     :active-market {:key "perp:BTC" :coin "BTC" :mark mark :maxLeverage 40 :szDecimals 4}
+     :orderbooks {"BTC" {:bids [{:px (str mark)}]
+                         :asks [{:px (str (inc mark))}]}}
+     :order-form {:type order-type :side :buy :price price :size ""}
+     :order-form-ui {:entry-mode entry-mode
+                     :price-input-focused? focused?}}))
+
+(defn- price-entry-accepts-typing?
+  [state]
+  (case (get-in state [:order-form-ui :entry-mode])
+    :market false
+    :limit true
+    :pro (= :stop-limit (get-in state [:order-form :type]))))
+
+(deftest price-input-focus-and-blur-handlers-toggle-the-focus-flag-property-test
+  (let [property
+        (prop/for-all [state price-entry-state-gen]
+          (let [{:keys [on-focus on-blur]} (:price (order-form-handlers/build-handlers))
+                focused (run-registered-actions state on-focus)
+                blurred (run-registered-actions focused on-blur)
+                blurred-directly (run-registered-actions
+                                  (assoc-in state [:order-form-ui :price-input-focused?] true)
+                                  on-blur)]
+            (and (= [[:actions/focus-order-price-input]] on-focus)
+                 (= [[:actions/blur-order-price-input]] on-blur)
+                 (map? focused)
+                 (map? blurred)
+                 (map? blurred-directly)
+                 (= (price-entry-accepts-typing? state)
+                    (get-in focused [:order-form-ui :price-input-focused?]))
+                 (false? (get-in blurred [:order-form-ui :price-input-focused?]))
+                 (false? (get-in blurred-directly [:order-form-ui :price-input-focused?])))))
         result (tc/quick-check 100 property)]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))

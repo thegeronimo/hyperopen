@@ -220,3 +220,39 @@
                             (universe-vm/selected-history-label
                              state readiness load-state status-by-id instrument))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(def ^:private warning-copy-by-code
+  {:rejected "backend rejected optimizer history."
+   :source-fetch-failed "source refresh failed; cached optimizer history may be stale."})
+
+(def ^:private labelled-warning-gen
+  (gen/let [coin base-gen
+            asset-name (gen/one-of [(gen/return nil)
+                                    (gen/fmap #(str "Name " %) base-gen)])
+            asset-symbol (gen/one-of [(gen/return nil)
+                                      (gen/fmap #(str "SYM-" %) base-gen)])
+            requested? gen/boolean
+            code (gen/elements (vec (keys warning-copy-by-code)))]
+    (let [instrument-id (str "perp:" coin)]
+      {:code code
+       :instrument-id instrument-id
+       :request {:requested-universe
+                 (if requested?
+                   [(cond-> {:instrument-id instrument-id :market-type :perp :coin coin}
+                      asset-name (assoc :name asset-name)
+                      asset-symbol (assoc :symbol asset-symbol))]
+                   [])}
+       :expected-label (if requested?
+                         (or asset-name asset-symbol coin)
+                         instrument-id)})))
+
+(deftest rejected-and-refresh-failure-warnings-read-as-sentences-about-the-asset-property-test
+  (let [result (tc/quick-check
+                200
+                (prop/for-all [{:keys [code instrument-id request expected-label]}
+                               labelled-warning-gen]
+                  (= (str expected-label ": " (get warning-copy-by-code code))
+                     (setup-readiness/warning-display-message
+                      request
+                      {:code code :instrument-id instrument-id}))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))

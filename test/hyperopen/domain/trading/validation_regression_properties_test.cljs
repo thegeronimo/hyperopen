@@ -1,10 +1,12 @@
 (ns hyperopen.domain.trading.validation-regression-properties-test
   (:require [cljs.test :refer-macros [deftest is]]
+            [clojure.string :as str]
             [clojure.test.check :as tc]
             [clojure.test.check.generators :as gen]
             [clojure.test.check.properties :as prop :include-macros true]
             [hyperopen.domain.trading.validation :as validation]
             [hyperopen.state.trading :as trading]
+            [hyperopen.views.account-info.tabs.twap :as twap-tab]
             [hyperopen.views.trade.order-form-vm :as vm]))
 
 (def ^:private minutes-per-day 1440)
@@ -87,4 +89,86 @@
                       (and (true? (:disabled? submit))
                            (= :validation-errors (:reason submit))
                            (= runtime-invalid-message (:tooltip submit)))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(def ^:private optional-price-gen
+  (gen/one-of [(gen/return nil)
+               (gen/double* {:min 0.01 :max 100000 :NaN? false :infinite? false})]))
+
+(def ^:private twap-row-common-gen
+  (gen/hash-map :coin (gen/elements ["BTC" "ETH" "xyz:GOLD" "PURR/USDC"])
+                :side (gen/elements ["B" "A" "S" nil])
+                :size (gen/double* {:min 0 :max 1000 :NaN? false :infinite? false})
+                :executed-size (gen/double* {:min 0 :max 1000 :NaN? false :infinite? false})
+                :average-price optional-price-gen
+                :trigger-px optional-price-gen
+                :stop-price optional-price-gen
+                :reduce-only? gen/boolean))
+
+(def ^:private twap-active-row-gen
+  (gen/fmap (fn [[row twap-id created]]
+              (assoc row
+                     :twap-id twap-id
+                     :creation-time-ms created
+                     :running-label "1h 2m / 4h"))
+            (gen/tuple twap-row-common-gen gen/nat (gen/choose 1600000000000 1900000000000))))
+
+(def ^:private twap-history-row-gen
+  (gen/fmap (fn [[row time-ms status-key tooltip randomize?]]
+              (assoc row
+                     :time-ms time-ms
+                     :status-key status-key
+                     :status-label (name status-key)
+                     :status-tooltip tooltip
+                     :randomize? randomize?
+                     :total-runtime-label "4h"))
+            (gen/tuple twap-row-common-gen
+                       (gen/choose 1600000000000 1900000000000)
+                       (gen/elements [:activated :finished :terminated :error])
+                       (gen/elements [nil "Insufficient margin"])
+                       gen/boolean)))
+
+(def ^:private twap-tab-case-gen
+  (gen/one-of
+   [(gen/hash-map :subtab (gen/elements [:active nil])
+                  :rows (gen/vector twap-active-row-gen 1 6)
+                  :read-only? gen/boolean)
+    (gen/hash-map :subtab (gen/return :history)
+                  :rows (gen/vector twap-history-row-gen 1 6)
+                  :read-only? gen/boolean)]))
+
+(defn- render-twap-tab [{:keys [subtab rows read-only?]}]
+  (twap-tab/twap-tab-content
+   (cond-> {:twap-state (cond-> {} subtab (assoc :selected-subtab subtab))
+            :read-only? read-only?}
+     (= :history subtab) (assoc :twap-history-rows rows)
+     (not= :history subtab) (assoc :twap-active-rows rows))))
+
+(defn- grid-node? [node]
+  (and (vector? node)
+       (map? (second node))
+       (coll? (:class (second node)))
+       (some #{"grid"} (:class (second node)))))
+
+(defn- grid-track-count [node]
+  (let [template (get-in (second node) [:style :grid-template-columns])]
+    (if (string? template)
+      (count (remove str/blank? (str/split template #"\s+")))
+      0)))
+
+(defn- grid-cell-count [node]
+  (count (remove nil? (drop 2 node))))
+
+(deftest twap-tab-grid-rows-declare-one-inline-track-per-cell-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [{:keys [subtab rows read-only?] :as tab-case} twap-tab-case-gen]
+                  (let [grids (filter grid-node? (tree-seq coll? seq (render-twap-tab tab-case)))
+                        expected-cells (cond
+                                         (= :history subtab) 10
+                                         read-only? 8
+                                         :else 9)]
+                    (and (= (inc (count rows)) (count grids))
+                         (every? #(= expected-cells (grid-cell-count %) (grid-track-count %)) grids)
+                         (apply = (map #(get-in (second %) [:style :grid-template-columns]) grids))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))

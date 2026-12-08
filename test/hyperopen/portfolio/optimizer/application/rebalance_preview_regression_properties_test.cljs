@@ -31,15 +31,15 @@
   (gen/fmap #(vec (distinct %)) (gen/vector (gen/elements pool-ids) 0 4)))
 
 (defn- request-for
-  [nav current-ids current-weights]
+  [nav current-ids current-weights prices-by-id]
   {:current-portfolio
    {:capital {:nav-usdc nav}
     :by-instrument (into {}
                          (map (fn [id weight]
                                 [id {:instrument-id id
                                      :weight weight
-                                     :mark-price 100
-                                     :close 100}])
+                                     :mark-price (get prices-by-id id)
+                                     :close (get prices-by-id id)}])
                               current-ids
                               current-weights))}
    :universe (mapv (fn [id]
@@ -48,7 +48,7 @@
                       :coin (coin-of id)})
                    pool-ids)
    :history {:price-series-by-instrument
-             (into {} (map (fn [id] [id [{:close 100}]])) pool-ids)}
+             (into {} (map (fn [id] [id [{:close (get prices-by-id id)}]])) pool-ids)}
    :execution-assumptions {:fee-mode :taker
                            :default-fee-bps 4.5
                            :fallback-slippage-bps 25}})
@@ -66,14 +66,68 @@
 (def ^:private draft-case-gen
   (gen/let [target-ids nonempty-subset-gen
             target-weights (gen/vector weight-gen (count target-ids))
+            result-current-weights (gen/vector weight-gen (count target-ids))
             current-ids subset-gen
             current-weights (gen/vector weight-gen (count current-ids))
+            prices (gen/vector (gen/choose 1 5000) (count pool-ids))
             nav (gen/choose 100 1000000)]
-    {:target-ids target-ids
-     :target-weights target-weights
-     :current-ids current-ids
-     :current-weights current-weights
-     :request (request-for nav current-ids current-weights)}))
+    (let [prices-by-id (zipmap pool-ids prices)]
+      {:target-ids target-ids
+       :target-weights target-weights
+       :result-current-weights result-current-weights
+       :current-ids current-ids
+       :current-weights current-weights
+       :nav nav
+       :prices-by-id prices-by-id
+       :request (request-for nav current-ids current-weights prices-by-id)})))
+
+(defn- close-to?
+  [expected actual]
+  (and (number? actual)
+       (<= (js/Math.abs (- expected actual))
+           (* 1e-9 (max 1 (js/Math.abs expected))))))
+
+(defn- row-matches-generated-inputs?
+  [{:keys [nav prices-by-id target-by-id current-by-id]} row]
+  (let [id (:instrument-id row)
+        current-weight (get current-by-id id 0)]
+    (and (= current-weight (:current-weight row))
+         (= (get prices-by-id id) (:price row))
+         (if (contains? target-by-id id)
+           (let [target-weight (get target-by-id id)]
+             (and (= target-weight (:target-weight row))
+                  (close-to? (- target-weight current-weight) (:delta-weight row))
+                  (close-to? (* nav (- target-weight current-weight))
+                             (:delta-notional-usd row))))
+           (and (nil? (:target-weight row))
+                (= :excluded (:status row))
+                (= 0 (:delta-notional-usd row)))))))
+
+(deftest derived-preview-rows-carry-generated-nav-weights-and-prices-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [{:keys [target-ids target-weights result-current-weights
+                                       current-ids current-weights nav prices-by-id request]}
+                               draft-case-gen
+                               result-carries-current-weights? gen/boolean]
+                  (let [solved (cond-> (solved-result-for target-ids target-weights)
+                                 result-carries-current-weights?
+                                 (assoc :current-weights result-current-weights))
+                        preview (:rebalance-preview
+                                 (rebalance-preview/result-with-rebalance-preview request solved))
+                        expected {:nav nav
+                                  :prices-by-id prices-by-id
+                                  :target-by-id (zipmap target-ids target-weights)
+                                  :current-by-id (merge
+                                                  (when result-carries-current-weights?
+                                                    (zipmap target-ids result-current-weights))
+                                                  (zipmap current-ids current-weights))}]
+                    (and (= nav (:capital-usd preview))
+                         (= (count (distinct (concat target-ids current-ids)))
+                            (count (:rows preview)))
+                         (every? #(row-matches-generated-inputs? expected %)
+                                 (:rows preview))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (deftest solved-draft-result-without-preview-gets-a-preview-over-target-and-current-ids-property-test
   (let [result (tc/quick-check

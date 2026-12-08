@@ -10,7 +10,8 @@
             [hyperopen.portfolio.optimizer.domain.constraints :as constraints]
             [hyperopen.portfolio.optimizer.domain.exposure-policy :as policy]
             [hyperopen.portfolio.optimizer.domain.objectives :as objectives]
-            [hyperopen.portfolio.optimizer.infrastructure.osqp :as osqp]))
+            [hyperopen.portfolio.optimizer.infrastructure.osqp :as osqp]
+            [hyperopen.views.portfolio.optimize.infeasible-remediation :as remediation]))
 
 (def ^:private osqp-nan-sentinel
   2143289344.0)
@@ -387,4 +388,36 @@
                                      (assoc opts :encoded-constraints encoded))]
                         (= :ok (:status rescued)))
                       true))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(deftest the-set-gross-floor-button-rescues-a-cash-collapsed-minimum-risk-run-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [scenario planning-scenario-gen]
+                  (let [opts (assoc scenario :objective {:kind :minimum-variance})
+                        plan (objectives/build-solver-plan opts)
+                        suggested (get-in plan [:details :violations 0 :suggested-gross-floor])
+                        suggestions (remediation/suggestions plan)
+                        button (first (filter #(= :set-gross-floor (:id %)) suggestions))]
+                    (cond
+                      (not= :objective-collapses-to-cash (:reason plan))
+                      true
+
+                      (and (number? suggested) (>= suggested 0.01))
+                      (let [[[action control value] & more] (:actions button)
+                            rescued (objectives/build-solver-plan
+                                     (assoc opts :encoded-constraints
+                                            (constraints/encode-constraints
+                                             (assoc-in (:request scenario)
+                                                       [:constraints :gross-floor] value))))]
+                        (and (nil? more)
+                             (= :actions/set-portfolio-optimizer-constraint action)
+                             (= :gross-min control)
+                             (number? value)
+                             (<= 0.01 value (+ suggested 1e-9))
+                             (= :ok (:status rescued))))
+
+                      :else
+                      (and (seq suggestions)
+                           (not-any? :actions suggestions))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))

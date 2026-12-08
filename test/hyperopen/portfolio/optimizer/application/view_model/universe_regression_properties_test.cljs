@@ -377,3 +377,60 @@
                                        (zero? (:candle-count scenario))))
                              (= "missing" status))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(defn- state-with-stored-load-state
+  [scenario]
+  (assoc-in (state-with-cache (:instrument scenario) (:cached? scenario) nil)
+            contracts/history-load-state-path
+            (wired-load-state scenario)))
+
+(defn- selected-row-status
+  [model instrument]
+  (some #(when (= (:instrument-id instrument) (:instrument-id %)) (:history-status %))
+        (:selected-rows model)))
+
+(def ^:private stored-in-flight-scenario-gen
+  (gen/fmap #(assoc % :prefetch nil :load-status :loading :in-signature? true)
+            scenario-gen))
+
+(deftest section-model-without-load-state-opt-reads-stored-in-flight-load-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [scenario stored-in-flight-scenario-gen
+                               arity (gen/elements [:draft-only :readiness-only :panel])]
+                  (let [instrument (:instrument scenario)
+                        state (state-with-stored-load-state scenario)
+                        draft {:universe [instrument]}
+                        model (case arity
+                                :draft-only (universe/universe-section-model state draft)
+                                :readiness-only (universe/universe-section-model
+                                                 state draft
+                                                 {:readiness (wired-readiness scenario)})
+                                :panel (universe/universe-panel-model state draft))]
+                    (and (= (wired-load-state scenario) (:history-load-state model))
+                         (= :loading (selected-row-status model instrument))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(def ^:private stored-validated-missing-scenario-gen
+  (gen/let [base scenario-gen
+            code (gen/elements missing-codes)]
+    (assoc base
+           :cached? false
+           :prefetch nil
+           :load-status :succeeded
+           :in-signature? true
+           :eligible? false
+           :requested? false
+           :warning-code code)))
+
+(deftest section-model-without-load-state-opt-reads-stored-validated-load-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [scenario stored-validated-missing-scenario-gen]
+                  (let [instrument (:instrument scenario)
+                        model (universe/universe-section-model
+                               (state-with-stored-load-state scenario)
+                               {:universe [instrument]}
+                               {:readiness (wired-readiness scenario)})]
+                    (= :missing (selected-row-status model instrument)))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))

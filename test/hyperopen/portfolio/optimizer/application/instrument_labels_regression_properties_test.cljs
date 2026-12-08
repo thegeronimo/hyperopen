@@ -239,6 +239,117 @@
                            (not= vault-markers/accent shell-color))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
+(def ^:private vowel-heavy-word-gen
+  (gen/fmap str/join
+            (gen/vector (gen/elements (seq "aeiouAEIOUbcdkzBCDKZ7")) 1 8)))
+
+(def ^:private token-separator-gen
+  (gen/elements [" " "  " "-" " - " "_"]))
+
+(defn- padded-to-three
+  [code]
+  (subs (str code "VLT") 0 3))
+
+(defn- consonant-skeleton-code
+  [word]
+  (let [upper (str/upper-case word)
+        skeleton (str (subs upper 0 1)
+                      (str/replace (subs upper 1) #"[AEIOU]" ""))]
+    (padded-to-three (if (<= 3 (count skeleton)) skeleton upper))))
+
+(defn- initials-code
+  [words]
+  (let [leading-ticker? (and (< 3 (count words))
+                             (<= 2 (count (first words)) 6))]
+    (->> (if leading-ticker? (rest words) words)
+         (take 3)
+         (map #(subs % 0 1))
+         str/join
+         str/upper-case)))
+
+(def ^:private named-vault-case-gen
+  (gen/one-of
+   [(gen/fmap (fn [[words separator]]
+                {:label (str/join separator words)
+                 :expected-code (initials-code words)})
+              (gen/tuple (gen/vector vowel-heavy-word-gen 3 5) token-separator-gen))
+    (gen/fmap (fn [[word generic separator]]
+                {:label (str word separator generic)
+                 :expected-code (consonant-skeleton-code word)})
+              (gen/tuple vowel-heavy-word-gen
+                         (gen/elements ["Vault" "POOL" "fund" "Strategy"])
+                         token-separator-gen))
+    (gen/fmap (fn [[first-word second-word separator]]
+                {:label (str first-word separator second-word)
+                 :expected-code (str (str/upper-case (subs first-word 0 1))
+                                     (subs (consonant-skeleton-code second-word) 0 2))})
+              (gen/tuple vowel-heavy-word-gen vowel-heavy-word-gen token-separator-gen))
+    (gen/fmap (fn [word]
+                {:label word
+                 :expected-code (consonant-skeleton-code word)})
+              vowel-heavy-word-gen)
+    (gen/fmap (fn [label] {:label label :expected-code "VAU"})
+              (gen/elements ["--" "- -" "__"]))]))
+
+(def ^:private explicit-code-keys
+  [:abbreviation :short-name :ticker :symbol])
+
+(def ^:private explicit-code-gen
+  (gen/one-of
+   [(gen/return {:value nil :valid? false})
+    (gen/fmap (fn [value] {:value value :valid? false})
+              (gen/elements ["" "  " "x" "toolong7" "a-b" "ab cd"]))
+    (gen/fmap (fn [chars] {:value (str/join chars) :valid? true})
+              (gen/vector (gen/elements (seq "abqXYZ019")) 2 6))]))
+
+(defn- vault-point-with-codes
+  [label explicit-codes]
+  (reduce (fn [point [code-key {:keys [value]}]]
+            (cond-> point
+              (some? value) (assoc code-key value)))
+          {:instrument-id "vault:0xfeed"
+           :market-type :vault
+           :label label
+           :expected-return 0.1
+           :volatility 0.2
+           :target-weight 0.3}
+          (map vector explicit-code-keys explicit-codes)))
+
+(defn- rendered-vault-code
+  [mode point]
+  (hiccup/collect-strings
+   (hiccup/find-by-data-role
+    (render-marker mode point)
+    (str "portfolio-optimizer-frontier-vault-code-" (name mode) "-" (:instrument-id point)))))
+
+(deftest vault-badge-code-is-derived-from-the-vault-name-property-test
+  (let [result (tc/quick-check
+                200
+                (prop/for-all [{:keys [label expected-code]} named-vault-case-gen
+                               mode (gen/elements [:standalone :contribution])]
+                  (let [point (vault-point-with-codes label [])]
+                    (and (= expected-code (vault-markers/short-code point))
+                         (= [expected-code] (rendered-vault-code mode point))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(deftest vault-badge-code-prefers-the-first-valid-explicit-code-property-test
+  (let [result (tc/quick-check
+                200
+                (prop/for-all [{:keys [label expected-code]} named-vault-case-gen
+                               explicit-codes (gen/vector explicit-code-gen
+                                                          (count explicit-code-keys))
+                               mode (gen/elements [:standalone :contribution])]
+                  (let [point (vault-point-with-codes label explicit-codes)
+                        expected (or (some->> explicit-codes
+                                              (filter :valid?)
+                                              first
+                                              :value
+                                              str/upper-case)
+                                     expected-code)]
+                    (and (= expected (vault-markers/short-code point))
+                         (= [expected] (rendered-vault-code mode point))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
 (deftest perp-instruments-label-with-trimmed-coin-or-id-property-test
   (let [result (tc/quick-check
                 200

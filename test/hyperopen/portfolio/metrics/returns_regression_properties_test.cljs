@@ -3,6 +3,7 @@
             [clojure.test.check :as tc]
             [clojure.test.check.generators :as gen]
             [clojure.test.check.properties :as prop :include-macros true]
+            [hyperopen.portfolio.metrics :as metrics]
             [hyperopen.portfolio.metrics.drawdown :as drawdown]
             [hyperopen.portfolio.metrics.history :as history]
             [hyperopen.portfolio.metrics.returns :as returns]))
@@ -123,4 +124,36 @@
                         dense (returns/interval-cagr (history/cumulative-rows->irregular-intervals denser))]
                     (and (> (count denser) (count rows))
                          (rel-close? base dense)))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(def ^:private open-core-gates
+  {:core-min-intervals 1
+   :core-min-span-days 0
+   :structural-gap-days 100000})
+
+(def ^:private sparse-curve-gen
+  (gen/let [steps (gen/vector (gen/tuple (gen/choose 2 30)
+                                         (gen/double* {:min -0.2 :max 0.3 :NaN? false :infinite? false}))
+                              2 40)]
+    (reduce (fn [rows [gap-days r]]
+              (let [[t pct] (peek rows)]
+                (conj rows [(+ t (* gap-days day-ms))
+                            (* 100 (dec (* (+ 1 (/ pct 100)) (+ 1 r))))])))
+            [[1700000000000 0]]
+            steps)))
+
+(deftest pipeline-cagr-annualises-over-elapsed-time-on-sparse-history-property-test
+  (let [result (tc/quick-check
+                100
+                (prop/for-all [rows sparse-curve-gen
+                               ppy periods-per-year-gen]
+                  (let [metrics* (metrics/compute-performance-metrics
+                                  {:strategy-cumulative-rows rows
+                                   :periods-per-year ppy
+                                   :quality-gates open-core-gates})
+                        expected (reference-elapsed-cagr rows)]
+                    (and (rel-close? expected (:cagr metrics*))
+                         (rel-close? expected (:all-time-ann metrics*))
+                         (rel-close? expected (:expected-yearly metrics*))
+                         (not= :suppressed (get-in metrics* [:metric-status :cagr]))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))

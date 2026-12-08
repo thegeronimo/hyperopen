@@ -32,6 +32,7 @@
             [hyperopen.account.surface-service-regression-properties-test]
             [hyperopen.account.surface-service-test]
             [hyperopen.active-asset.funding-insights-test]
+            [hyperopen.active-asset.funding-market-inference-regression-properties-test]
             [hyperopen.active-asset.funding-policy-regression-properties-alias-test]
             [hyperopen.active-asset.funding-policy-regression-properties-test]
             [hyperopen.api-wallets.actions-regression-properties-test]
@@ -104,6 +105,7 @@
             [hyperopen.api.projections.user-abstraction-test]
             [hyperopen.api.projections.user-fees-test]
             [hyperopen.api.projections.vaults-index-regression-properties-test]
+            [hyperopen.api.projections.vaults-index-settled-regression-properties-test]
             [hyperopen.api.projections.vaults-regression-properties-test]
             [hyperopen.api.projections.vaults-test]
             [hyperopen.api.promise-effects-test]
@@ -134,6 +136,7 @@
             [hyperopen.app.startup-test]
             [hyperopen.asset-selector.actions-property-test]
             [hyperopen.asset-selector.actions-regression-properties-list-test]
+            [hyperopen.asset-selector.actions-regression-properties-rows-test]
             [hyperopen.asset-selector.actions-regression-properties-test]
             [hyperopen.asset-selector.actions-regression-properties-wiring-test]
             [hyperopen.asset-selector.actions-test]
@@ -300,6 +303,7 @@
             [hyperopen.hyperevm.infrastructure.rpc-balances-test]
             [hyperopen.hyperevm.infrastructure.rpc-bridge-reads-test]
             [hyperopen.hyperevm.infrastructure.rpc-test]
+            [hyperopen.hyperevm.stall-watch-regression-properties-test]
             [hyperopen.i18n.locale-test]
             [hyperopen.leaderboard.actions-test]
             [hyperopen.leaderboard.cache-test]
@@ -442,8 +446,10 @@
             [hyperopen.portfolio.optimizer.application.history-loader-test]
             [hyperopen.portfolio.optimizer.application.history-loader-vaults-test]
             [hyperopen.portfolio.optimizer.application.history-loader.alignment-regression-properties-test]
+            [hyperopen.portfolio.optimizer.application.history-loader.alignment-status-regression-properties-test]
             [hyperopen.portfolio.optimizer.application.history-loader.api-v2.alignment-regression-properties-test]
             [hyperopen.portfolio.optimizer.application.history-loader.api-v2.discovery-regression-properties-test]
+            [hyperopen.portfolio.optimizer.application.history-loader.api-v2.sparse-lane-disclosure-regression-properties-test]
             [hyperopen.portfolio.optimizer.application.history-loader.api-v2.sparse-lane-regression-properties-test]
             [hyperopen.portfolio.optimizer.application.history-loader.api-v2.sparse-lane-vault-history-regression-properties-test]
             [hyperopen.portfolio.optimizer.application.history-loader.calendar-regression-properties-test]
@@ -563,6 +569,7 @@
             [hyperopen.portfolio.optimizer.domain.exposure-policy-regression-properties-test]
             [hyperopen.portfolio.optimizer.domain.exposure-policy-test]
             [hyperopen.portfolio.optimizer.domain.exposure-reachability-regression-properties-test]
+            [hyperopen.portfolio.optimizer.domain.exposure-reachability-surface-regression-properties-test]
             [hyperopen.portfolio.optimizer.domain.exposure-reachability-test]
             [hyperopen.portfolio.optimizer.domain.exposure-reachability-wiring-regression-properties-test]
             [hyperopen.portfolio.optimizer.domain.frontier-overlays-test]
@@ -893,6 +900,7 @@
             [hyperopen.views.account-equity.outcome-shares-metrics-test]
             [hyperopen.views.account-equity.pricing-regression-properties-test]
             [hyperopen.views.account-equity.unified-regression-properties-test]
+            [hyperopen.views.account-equity.unified-summary-regression-properties-test]
             [hyperopen.views.account-info-view-regression-properties-test]
             [hyperopen.views.account-info-view-test]
             [hyperopen.views.account-info.cache-keys-test]
@@ -911,6 +919,7 @@
             [hyperopen.views.account-info.projections.balances-moves-test]
             [hyperopen.views.account-info.projections.balances-named-dex-regression-properties-test]
             [hyperopen.views.account-info.projections.balances-regression-properties-test]
+            [hyperopen.views.account-info.projections.balances-tab-sort-regression-properties-test]
             [hyperopen.views.account-info.projections.coins-regression-properties-test]
             [hyperopen.views.account-info.projections.orders-regression-properties-test]
             [hyperopen.views.account-info.projections.outcome-contexts-regression-properties-test]
@@ -1394,6 +1403,7 @@
             [hyperopen.wallet.agent-session-enable-regression-properties-test]
             [hyperopen.wallet.agent-session-regression-properties-test]
             [hyperopen.wallet.agent-session-test]
+            [hyperopen.wallet.agent-signing-flow-regression-properties-test]
             [hyperopen.wallet.connection-restore-test]
             [hyperopen.wallet.connection-runtime-test]
             [hyperopen.wallet.copy-feedback-runtime-test]
@@ -1459,6 +1469,7 @@
             [hyperopen.websocket.orderbook-policy-regression-properties-test]
             [hyperopen.websocket.orderbook-policy-test]
             [hyperopen.websocket.orderbook-test]
+            [hyperopen.websocket.orderbook-view-regression-properties-test]
             [hyperopen.websocket.outcome-bbo-test]
             [hyperopen.websocket.outcome-bbo-write-rate-test]
             [hyperopen.websocket.runtime-state-coverage-test]
@@ -1519,6 +1530,7 @@
              'hyperopen.account.surface-service-regression-properties-test
              'hyperopen.account.surface-service-test
              'hyperopen.active-asset.funding-insights-test
+             'hyperopen.active-asset.funding-market-inference-regression-properties-test
              'hyperopen.active-asset.funding-policy-regression-properties-alias-test
              'hyperopen.active-asset.funding-policy-regression-properties-test
              'hyperopen.api-wallets.actions-regression-properties-test
@@ -1591,6 +1603,7 @@
              'hyperopen.api.projections.user-abstraction-test
              'hyperopen.api.projections.user-fees-test
              'hyperopen.api.projections.vaults-index-regression-properties-test
+             'hyperopen.api.projections.vaults-index-settled-regression-properties-test
              'hyperopen.api.projections.vaults-regression-properties-test
              'hyperopen.api.projections.vaults-test
              'hyperopen.api.promise-effects-test
@@ -1621,6 +1634,7 @@
              'hyperopen.app.startup-test
              'hyperopen.asset-selector.actions-property-test
              'hyperopen.asset-selector.actions-regression-properties-list-test
+             'hyperopen.asset-selector.actions-regression-properties-rows-test
              'hyperopen.asset-selector.actions-regression-properties-test
              'hyperopen.asset-selector.actions-regression-properties-wiring-test
              'hyperopen.asset-selector.actions-test
@@ -1787,6 +1801,7 @@
              'hyperopen.hyperevm.infrastructure.rpc-balances-test
              'hyperopen.hyperevm.infrastructure.rpc-bridge-reads-test
              'hyperopen.hyperevm.infrastructure.rpc-test
+             'hyperopen.hyperevm.stall-watch-regression-properties-test
              'hyperopen.i18n.locale-test
              'hyperopen.leaderboard.actions-test
              'hyperopen.leaderboard.cache-test
@@ -1929,8 +1944,10 @@
              'hyperopen.portfolio.optimizer.application.history-loader-test
              'hyperopen.portfolio.optimizer.application.history-loader-vaults-test
              'hyperopen.portfolio.optimizer.application.history-loader.alignment-regression-properties-test
+             'hyperopen.portfolio.optimizer.application.history-loader.alignment-status-regression-properties-test
              'hyperopen.portfolio.optimizer.application.history-loader.api-v2.alignment-regression-properties-test
              'hyperopen.portfolio.optimizer.application.history-loader.api-v2.discovery-regression-properties-test
+             'hyperopen.portfolio.optimizer.application.history-loader.api-v2.sparse-lane-disclosure-regression-properties-test
              'hyperopen.portfolio.optimizer.application.history-loader.api-v2.sparse-lane-regression-properties-test
              'hyperopen.portfolio.optimizer.application.history-loader.api-v2.sparse-lane-vault-history-regression-properties-test
              'hyperopen.portfolio.optimizer.application.history-loader.calendar-regression-properties-test
@@ -2050,6 +2067,7 @@
              'hyperopen.portfolio.optimizer.domain.exposure-policy-regression-properties-test
              'hyperopen.portfolio.optimizer.domain.exposure-policy-test
              'hyperopen.portfolio.optimizer.domain.exposure-reachability-regression-properties-test
+             'hyperopen.portfolio.optimizer.domain.exposure-reachability-surface-regression-properties-test
              'hyperopen.portfolio.optimizer.domain.exposure-reachability-test
              'hyperopen.portfolio.optimizer.domain.exposure-reachability-wiring-regression-properties-test
              'hyperopen.portfolio.optimizer.domain.frontier-overlays-test
@@ -2380,6 +2398,7 @@
              'hyperopen.views.account-equity.outcome-shares-metrics-test
              'hyperopen.views.account-equity.pricing-regression-properties-test
              'hyperopen.views.account-equity.unified-regression-properties-test
+             'hyperopen.views.account-equity.unified-summary-regression-properties-test
              'hyperopen.views.account-info-view-regression-properties-test
              'hyperopen.views.account-info-view-test
              'hyperopen.views.account-info.cache-keys-test
@@ -2398,6 +2417,7 @@
              'hyperopen.views.account-info.projections.balances-moves-test
              'hyperopen.views.account-info.projections.balances-named-dex-regression-properties-test
              'hyperopen.views.account-info.projections.balances-regression-properties-test
+             'hyperopen.views.account-info.projections.balances-tab-sort-regression-properties-test
              'hyperopen.views.account-info.projections.coins-regression-properties-test
              'hyperopen.views.account-info.projections.orders-regression-properties-test
              'hyperopen.views.account-info.projections.outcome-contexts-regression-properties-test
@@ -2881,6 +2901,7 @@
              'hyperopen.wallet.agent-session-enable-regression-properties-test
              'hyperopen.wallet.agent-session-regression-properties-test
              'hyperopen.wallet.agent-session-test
+             'hyperopen.wallet.agent-signing-flow-regression-properties-test
              'hyperopen.wallet.connection-restore-test
              'hyperopen.wallet.connection-runtime-test
              'hyperopen.wallet.copy-feedback-runtime-test
@@ -2946,6 +2967,7 @@
              'hyperopen.websocket.orderbook-policy-regression-properties-test
              'hyperopen.websocket.orderbook-policy-test
              'hyperopen.websocket.orderbook-test
+             'hyperopen.websocket.orderbook-view-regression-properties-test
              'hyperopen.websocket.outcome-bbo-test
              'hyperopen.websocket.outcome-bbo-write-rate-test
              'hyperopen.websocket.runtime-state-coverage-test

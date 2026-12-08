@@ -238,3 +238,103 @@
                          (close? baseline (:prior-return row))
                          (close? expected (:posterior-return row))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(def ^:private prior-returns-shape-gen
+  (gen/elements [:valid :absent :too-short :too-long :not-a-number :infinite]))
+
+(defn- shaped-prior-returns
+  [shape prior-returns corrupt-index]
+  (case shape
+    :valid prior-returns
+    :absent nil
+    :too-short (vec (rest prior-returns))
+    :too-long (conj prior-returns 0.01)
+    :not-a-number (assoc prior-returns corrupt-index js/NaN)
+    :infinite (assoc prior-returns corrupt-index js/Infinity)))
+
+(defn- equilibrium-returns
+  [risk-aversion covariance prior-weights]
+  (mapv (fn [covariance-row]
+          (* (or risk-aversion 1)
+             (reduce + (map * covariance-row prior-weights))))
+        covariance))
+
+(defn- provenance-views
+  [view-shape viewed-id q confidence]
+  (case view-shape
+    :none nil
+    :matching [{:id "view"
+                :kind :absolute
+                :instrument-id viewed-id
+                :weights {viewed-id 1}
+                :return q
+                :confidence confidence}]
+    :unmatched [{:id "view"
+                 :kind :absolute
+                 :instrument-id "perp:ABSENT"
+                 :weights {"perp:ABSENT" 1}
+                 :return q
+                 :confidence confidence}]))
+
+(def ^:private prior-provenance-case-gen
+  (gen/bind (gen/choose 1 4)
+            (fn [n]
+              (gen/hash-map :ids (gen/return (asset-ids n))
+                            :covariance (spd-covariance-gen n)
+                            :prior-returns (gen/vector return-gen n)
+                            :prior-weights (gen/vector (ratio-gen 0.05 1 100) n)
+                            :shape prior-returns-shape-gen
+                            :index (gen/choose 0 (dec n))
+                            :risk-aversion (gen/elements [nil 1 2.5 4])
+                            :view-shape (gen/elements [:none :matching :unmatched])
+                            :q return-gen
+                            :confidence confidence-gen))))
+
+(deftest prior-return-provenance-and-equilibrium-fallback-follow-prior-returns-validity-property-test
+  (let [result (tc/quick-check
+                200
+                (prop/for-all [{:keys [ids covariance prior-returns prior-weights shape index
+                                       risk-aversion view-shape q confidence]}
+                               prior-provenance-case-gen]
+                  (let [valid? (= :valid shape)
+                        prior (if valid?
+                                prior-returns
+                                (equilibrium-returns risk-aversion covariance prior-weights))
+                        view-row (assoc (vec (repeat (count ids) 0)) index 1)
+                        view-return (fn [returns] (reduce + (map * view-row returns)))
+                        posterior (black-litterman/posterior-returns
+                                   {:instrument-ids ids
+                                    :covariance covariance
+                                    :prior-weights prior-weights
+                                    :prior-returns (shaped-prior-returns shape prior-returns index)
+                                    :risk-aversion risk-aversion
+                                    :views (provenance-views view-shape (nth ids index) q confidence)})
+                        returns (:expected-returns posterior)]
+                    (and (= (if valid? :provided :implied-equilibrium)
+                            (get-in posterior [:diagnostics :prior-return-source]))
+                         (= (count ids) (count returns))
+                         (if (= :matching view-shape)
+                           (close? (+ (* (- 1 confidence) (view-return prior))
+                                      (* confidence q))
+                                   (view-return returns))
+                           (every? true? (map close? prior returns)))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(deftest engine-context-labels-baseline-prior-returns-and-weight-prior-source-property-test
+  (let [result (tc/quick-check
+                100
+                (prop/for-all [[ids series-by-id expected-by-id prior-weights q confidence] engine-request-gen
+                               weight-prior-source (gen/elements [:market-cap
+                                                                  :current-portfolio
+                                                                  :fallback-equal-weight])
+                               view-shape (gen/elements [:none :matching :unmatched])]
+                  (let [request (-> (bl-request ids series-by-id expected-by-id prior-weights
+                                                (provenance-views view-shape (first ids) q confidence))
+                                    (assoc-in [:black-litterman-prior :source] weight-prior-source)
+                                    (assoc :objective {:kind :minimum-variance}))
+                        diagnostics (get-in (engine-context/optimization-context request)
+                                            [:return-result :diagnostics])]
+                    (and (= :baseline-expected-returns (:prior-return-source diagnostics))
+                         (= weight-prior-source (:weight-prior-source diagnostics))
+                         (= weight-prior-source (:prior-source diagnostics))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))

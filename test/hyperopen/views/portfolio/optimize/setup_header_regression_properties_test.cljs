@@ -3,7 +3,9 @@
             [clojure.test.check :as tc]
             [clojure.test.check.generators :as gen]
             [clojure.test.check.properties :as prop :include-macros true]
+            [hyperopen.portfolio.optimizer.application.run-bridge-workflow :as run-bridge-workflow]
             [hyperopen.portfolio.optimizer.domain.exposure-policy :as exposure-policy]
+            [hyperopen.portfolio.routes :as portfolio-routes]
             [hyperopen.test-support.hiccup :as hiccup]
             [hyperopen.views.portfolio.optimize.setup-constraint-controls :as constraint-controls]))
 
@@ -78,4 +80,48 @@
                     (and (contains? strings expected-label)
                          (= (= expected-label holdings-label)
                             (contains? strings holdings-label))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(def ^:private run-scenario-id-gen
+  (gen/one-of [(gen/return nil)
+               (gen/return "draft")
+               (gen/fmap #(str "scn_" %) (gen/choose 1 99999))]))
+
+(def ^:private setup-workspace-path-gen
+  (gen/elements ["/portfolio/optimize" "/portfolio/optimize/new"]))
+
+(defn- running-state
+  [router-path run-id run-scenario-id]
+  {:router {:path router-path}
+   :portfolio {:optimizer {:draft {}
+                           :run-state {:status :running
+                                       :run-id run-id
+                                       :scenario-id run-scenario-id
+                                       :request-signature {:scenario-id run-scenario-id}
+                                       :started-at-ms 100
+                                       :error nil}
+                           :optimization-progress {:run-id run-id
+                                                   :status :running
+                                                   :steps []}}}})
+
+(deftest solved-run-from-setup-workspace-reveals-results-on-draft-alias-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [router-path setup-workspace-path-gen
+                               run-scenario-id run-scenario-id-gen
+                               message-type (gen/elements ["optimizer-result" :optimizer-result])]
+                  (let [{:keys [commands]} (run-bridge-workflow/handle-worker-message
+                                            {:state (running-state router-path "run-1" run-scenario-id)
+                                             :message {:id "run-1"
+                                                       :type message-type
+                                                       :payload {:status :solved
+                                                                 :target-weights [1]}}
+                                             :computed-at-ms 200})
+                        reveals (filter #(= :optimizer.workflow/reveal-results (:command/type %))
+                                        commands)
+                        revealed-route (portfolio-routes/parse-portfolio-route
+                                        (:path (first reveals)))]
+                    (and (= 1 (count reveals))
+                         (= :optimize-scenario (:kind revealed-route))
+                         (= "draft" (:scenario-id revealed-route))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))

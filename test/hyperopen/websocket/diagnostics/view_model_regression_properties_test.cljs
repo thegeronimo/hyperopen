@@ -175,6 +175,42 @@
                                    (dissoc mobile-state :show-tabs? :active-tab-override :websocket-health))))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
+(defn- wrapper-with-class
+  [tree class-name]
+  (hiccup/find-first-node tree #(and (= :div (first %))
+                                     (contains? (hiccup/node-class-set %) class-name))))
+
+(deftest orderbook-panel-shell-renders-surface-specific-state-in-mobile-slot-property-test
+  (let [result (tc/quick-check
+                100
+                (prop/for-all [surface (gen/elements [:orderbook :trades])
+                               stored-tab (gen/elements [:orderbook :trades nil])
+                               viewport-width (gen/elements [375 430 1280 1600])]
+                  (let [state (-> (trade-support/base-state)
+                                  (assoc-in [:trade-ui :mobile-surface] surface)
+                                  (assoc-in [:orderbook-ui :active-tab] stored-tab))
+                        desktop? (>= viewport-width 1024)
+                        layout-context (trade-support/with-viewport-width
+                                         viewport-width
+                                         #(#'trade-view/trade-view-layout-context state))
+                        panel-context (trade-panel-context viewport-width state)
+                        tree (trade-shell/render-orderbook-panel-shell
+                              desktop?
+                              layout-context
+                              panel-context
+                              {:render-orderbook-panel l2-orderbook-view/l2-orderbook-view})
+                        mobile-slot (wrapper-with-class tree "lg:hidden")
+                        desktop-slot (wrapper-with-class tree "lg:block")]
+                    (if desktop?
+                      (and (not (trades-tab-rendered? mobile-slot))
+                           (not (has-data-role? mobile-slot "orderbook-tabs-row"))
+                           (has-data-role? desktop-slot "orderbook-tabs-row")
+                           (= (= :trades stored-tab) (trades-tab-rendered? desktop-slot)))
+                      (and (nil? (hiccup/find-first-node desktop-slot #(= :button (first %))))
+                           (not (has-data-role? mobile-slot "orderbook-tabs-row"))
+                           (= (= :trades surface) (trades-tab-rendered? mobile-slot)))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
 (def ^:private event-kinds
   [:connected :disconnected :reconnecting :gap-detected :reset])
 

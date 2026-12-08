@@ -203,6 +203,52 @@
                    (done)))
           (.catch (async-support/unexpected-error done))))))
 
+(defn- closed-flags-after-run!
+  [deps store addrs]
+  (.then (runner/start-run! (assoc deps :store store) 1)
+         (fn [_]
+           (let [results (get-in @store [:vaults :screener :results])]
+             (mapv #(true? (get-in results [% :deposits-closed?])) addrs)))))
+
+(defn- memo-rerun-case!
+  [allow-flags]
+  (runner/reset-runner-state!)
+  (let [addrs (vec (take (count allow-flags) addresses))
+        clock (atom 1000000)
+        requests (atom [])
+        records (atom {})
+        deps (run-deps nil clock requests records (zipmap addrs allow-flags))
+        expected (mapv false? allow-flags)]
+    (-> (closed-flags-after-run! deps (run-store addrs) addrs)
+        (.then (fn [first-flags]
+                 (reset! records {})
+                 (reset! requests [])
+                 (.then (closed-flags-after-run! deps (run-store addrs) addrs)
+                        (fn [second-flags]
+                          (when-not (and (= expected first-flags)
+                                         (= expected second-flags)
+                                         (empty? @requests))
+                            {:allow-flags allow-flags
+                             :first-run first-flags
+                             :second-run second-flags
+                             :second-run-requests @requests}))))))))
+
+(deftest runner-session-memo-keeps-the-deposits-closed-flag-without-refetching-property-test
+  (async done
+    (let [cases (gen/sample (gen/vector fetch-allow-gen 1 6) 30)]
+      (-> (reduce (fn [acc allow-flags]
+                    (.then acc
+                           (fn [failures]
+                             (.then (memo-rerun-case! allow-flags)
+                                    (fn [failure]
+                                      (cond-> failures failure (conj failure)))))))
+                  (js/Promise.resolve [])
+                  cases)
+          (.then (fn [failures]
+                   (is (empty? failures) (pr-str (take 3 failures)))
+                   (done)))
+          (.catch (async-support/unexpected-error done))))))
+
 (defn- graded-screener-state
   [vault-specs]
   (let [state (screener-state (mapv :closed? vault-specs))

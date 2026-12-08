@@ -186,6 +186,9 @@
                         chart (class-set (:chart-panel-classes layout))]
                     (and (= open? (contains? strip "overflow-visible"))
                          (= open? (contains? strip "relative"))
+                         (= open? (contains? strip "z-[200]"))
+                         (= open? (contains? shell "lg:z-[160]"))
+                         (= (not open?) (contains? shell "lg:z-[130]"))
                          (= open? (contains? shell "overflow-visible"))
                          (= open? (contains? chart "overflow-visible"))
                          (= open? (contains? chart "z-[160]"))
@@ -416,5 +419,8 @@
                     (and (= expected (:funding-tooltip-open? context))
                          (= expected (contains? (set (:desktop-active-asset-shell-classes layout)) "overflow-visible"))
                          (= expected (contains? (set (:mobile-active-asset-strip-classes layout)) "overflow-visible"))
+                         (= expected (contains? (set (:mobile-active-asset-strip-classes layout)) "z-[200]"))
+                         (= expected (contains? (set (:desktop-active-asset-shell-classes layout)) "lg:z-[160]"))
+                         (= (not expected) (contains? (set (:desktop-active-asset-shell-classes layout)) "lg:z-[130]"))
                          (= expected (contains? (set (:chart-panel-classes layout)) "z-[160]"))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))

@@ -1,5 +1,5 @@
 (ns hyperopen.views.subaccounts-view-regression-properties-test
-  (:require [cljs.test :refer-macros [deftest is]]
+  (:require [cljs.test :refer-macros [async deftest is]]
             [clojure.string :as str]
             [clojure.test.check :as tc]
             [clojure.test.check.generators :as gen]
@@ -246,47 +246,159 @@
   [& _]
   (js/Promise. (fn [_ _])))
 
+(defn- owner-snapshot-requests
+  [load-deps viewed-master force-refresh? token]
+  (let [calls (atom [])
+        store (atom {:router {:path "/subAccounts"}
+                     :wallet {:address viewed-master}
+                     :account-context {:subaccounts {:status :idle}}})]
+    (with-redefs [api/request-clearinghouse-state!
+                  (fn
+                    ([address dex]
+                     (swap! calls conj [:clearinghouse address dex nil])
+                     (never-settles))
+                    ([address dex opts]
+                     (swap! calls conj [:clearinghouse address dex opts])
+                     (never-settles)))
+                  api/request-spot-clearinghouse-state!
+                  (fn
+                    ([address]
+                     (swap! calls conj [:spot address nil nil])
+                     (never-settles))
+                    ([address opts]
+                     (swap! calls conj [:spot address nil opts])
+                     (never-settles)))]
+      (effects/load-subaccounts!
+       (merge (load-deps store)
+              {:request-sub-accounts! never-settles
+               :request-owner-mode! never-settles
+               :local-storage-get (constantly nil)
+               :now-ms-fn (constantly token)
+               :force-refresh? force-refresh?})))
+    {:calls @calls
+     :snapshot (get-in @store [:account-context :subaccounts :owner-snapshot])}))
+
+(defn- opts-by-request-kind
+  [calls]
+  (into {} (map (fn [[request-kind _ _ opts]] [request-kind opts])) calls))
+
+(defn- bypasses-cache?
+  [opts]
+  (and (true? (:force-refresh? opts))
+       (some? (:cache-key opts))
+       (some? (:dedupe-key opts))))
+
+(defn- shares-cache?
+  [opts]
+  (not-any? #(contains? opts %) [:force-refresh? :cache-key :dedupe-key]))
+
 (deftest subaccounts-load-fetches-owner-snapshot-through-runtime-api-for-viewed-master-property-test
   (let [load-deps @#'effect-adapters/subaccounts-load-deps
         result (tc/quick-check
                 100
                 (prop/for-all [viewed-master hex-address-gen
-                               force-refresh? gen/boolean]
-                  (let [calls (atom [])
-                        store (atom {:router {:path "/subAccounts"}
-                                     :wallet {:address viewed-master}
-                                     :account-context {:subaccounts {:status :idle}}})]
-                    (with-redefs [api/request-clearinghouse-state!
-                                  (fn
-                                    ([address dex]
-                                     (swap! calls conj [:clearinghouse address dex])
-                                     (never-settles))
-                                    ([address dex _opts]
-                                     (swap! calls conj [:clearinghouse address dex])
-                                     (never-settles)))
-                                  api/request-spot-clearinghouse-state!
-                                  (fn
-                                    ([address]
-                                     (swap! calls conj [:spot address])
-                                     (never-settles))
-                                    ([address _opts]
-                                     (swap! calls conj [:spot address])
-                                     (never-settles)))]
-                      (effects/load-subaccounts!
-                       (merge (load-deps store)
-                              {:request-sub-accounts! never-settles
-                               :request-owner-mode! never-settles
-                               :local-storage-get (constantly nil)
-                               :force-refresh? force-refresh?})))
-                    (and (= #{[:clearinghouse viewed-master nil] [:spot viewed-master]}
-                            (set @calls))
+                               force-refresh? gen/boolean
+                               first-token (gen/choose 1 1000000000000)
+                               token-gap (gen/choose 1 100000)]
+                  (let [first-load (owner-snapshot-requests load-deps viewed-master force-refresh? first-token)
+                        later-load (owner-snapshot-requests load-deps viewed-master force-refresh?
+                                                            (+ first-token token-gap))
+                        first-opts (opts-by-request-kind (:calls first-load))
+                        later-opts (opts-by-request-kind (:calls later-load))]
+                    (and (= [[:clearinghouse viewed-master nil] [:spot viewed-master nil]]
+                            (sort (map #(subvec % 0 3) (:calls first-load))))
                          (= {:owner viewed-master
                              :clearinghouse-state nil
                              :spot-state nil
                              :loading? true
                              :error nil}
-                            (get-in @store [:account-context :subaccounts :owner-snapshot]))))))]
+                            (:snapshot first-load))
+                         (if force-refresh?
+                           (and (every? bypasses-cache? (vals first-opts))
+                                (every? bypasses-cache? (vals later-opts))
+                                (= 4 (count (set (map :cache-key (concat (vals first-opts)
+                                                                         (vals later-opts))))))
+                                (= 4 (count (set (map :dedupe-key (concat (vals first-opts)
+                                                                          (vals later-opts)))))))
+                           (and (every? shares-cache? (vals first-opts))
+                                (every? shares-cache? (vals later-opts))))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(def ^:private owner-fetch-failure-case-gen
+  (gen/hash-map :prior prior-snapshot-gen
+                :failing-request (gen/elements [:clearinghouse :spot])
+                :message (gen/fmap #(str "fetch failed " %) gen/nat)
+                :still-viewed? gen/boolean
+                :clearinghouse-state clearinghouse-state-gen
+                :spot-state spot-state-gen))
+
+(defn- rejectable-request
+  [rejecters request-kind]
+  (fn [& _]
+    (js/Promise. (fn [_ reject] (swap! rejecters assoc request-kind reject)))))
+
+(defn- start-owner-fetch-failure!
+  [{:keys [prior failing-request message still-viewed? clearinghouse-state spot-state] :as failure-case}]
+  (let [store (owner-store prior)
+        rejecters (atom {})
+        succeeding-request (if (= :clearinghouse failing-request)
+                             {:request-owner-spot-state!
+                              (fn [& _] (js/Promise.resolve spot-state))}
+                             {:request-owner-clearinghouse-state!
+                              (fn [& _] (js/Promise.resolve clearinghouse-state))})
+        failing-request-key (if (= :clearinghouse failing-request)
+                              :request-owner-clearinghouse-state!
+                              :request-owner-spot-state!)]
+    (effects/load-subaccounts!
+     (merge {:store store
+             :request-sub-accounts! never-settles
+             :request-owner-mode! never-settles
+             :local-storage-get (constantly nil)
+             :force-refresh? false
+             failing-request-key (rejectable-request rejecters failing-request)}
+            succeeding-request))
+    (when-not still-viewed?
+      (swap! store assoc-in [:wallet :address] stranger-address))
+    (let [before-rejection @store]
+      ((get @rejecters failing-request) (js/Error. message))
+      {:failure-case failure-case
+       :store store
+       :before-rejection before-rejection})))
+
+(defn- owner-fetch-failure-recorded?
+  [{:keys [failure-case store before-rejection]}]
+  (let [{:keys [prior message still-viewed?]} failure-case
+        same-owner? (= owner-address (:owner prior))]
+    (if still-viewed?
+      (= (assoc-in before-rejection
+                   [:account-context :subaccounts :owner-snapshot]
+                   {:owner owner-address
+                    :clearinghouse-state (when same-owner? (:clearinghouse-state prior))
+                    :spot-state (when same-owner? (:spot-state prior))
+                    :loading? false
+                    :error message})
+         @store)
+      (= before-rejection @store))))
+
+(defn- observed-owner-fetch-failure
+  [{:keys [failure-case store]}]
+  {:failure-case (select-keys failure-case [:failing-request :message :still-viewed?])
+   :prior-owner (get-in failure-case [:prior :owner])
+   :observed (select-keys (get-in @store [:account-context :subaccounts :owner-snapshot])
+                          [:owner :loading? :error])})
+
+(deftest rejected-owner-snapshot-fetch-records-the-error-only-for-the-viewed-master-property-test
+  (async done
+    (let [trials (mapv start-owner-fetch-failure!
+                       (gen/sample owner-fetch-failure-case-gen 120))]
+      (js/setTimeout
+       (fn []
+         (let [violations (mapv observed-owner-fetch-failure
+                                (take 2 (remove owner-fetch-failure-recorded? trials)))]
+           (is (= #{true false} (set (map (comp :still-viewed? :failure-case) trials))))
+           (is (empty? violations) (pr-str violations)))
+         (done))
+       0))))
 
 (defn- saved-owner-snapshot
   [effects]
@@ -302,17 +414,28 @@
   (let [result (tc/quick-check
                 150
                 (prop/for-all [prior prior-snapshot-gen
-                               entry (gen/elements [:route-load :refresh])]
-                  (let [state @(owner-store prior)
+                               entry (gen/elements [:route-load :refresh])
+                               master-connected? gen/boolean]
+                  (let [state (cond-> @(owner-store prior)
+                                (not master-connected?) (dissoc :wallet))
                         effects (if (= :route-load entry)
                                   (actions/load-subaccounts-route state "/subAccounts")
                                   (actions/refresh-subaccounts state))
-                        expected (if (= owner-address (:owner prior))
-                                   (assoc prior :loading? true :error nil)
-                                   {:owner owner-address
-                                    :clearinghouse-state nil
-                                    :spot-state nil
-                                    :loading? true
-                                    :error nil})]
-                    (= [expected] (saved-owner-snapshot effects)))))]
+                        expected (cond
+                                   (and (not master-connected?) (= :route-load entry))
+                                   [nil]
+
+                                   (not master-connected?)
+                                   nil
+
+                                   (= owner-address (:owner prior))
+                                   [(assoc prior :loading? true :error nil)]
+
+                                   :else
+                                   [{:owner owner-address
+                                     :clearinghouse-state nil
+                                     :spot-state nil
+                                     :loading? true
+                                     :error nil}])]
+                    (= expected (saved-owner-snapshot effects)))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))

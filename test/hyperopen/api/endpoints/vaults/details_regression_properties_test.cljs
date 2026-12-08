@@ -234,7 +234,8 @@
   [{:keys [vault listed-children book-by-address details-fail? spot-fails? spot]}]
   (fn [body _opts]
     (let [type* (get body "type")
-          book (get book-by-address (get body "user"))]
+          user (some-> (get body "user") str/lower-case)
+          book (get book-by-address user)]
       (cond
         (= "vaultDetails" type*)
         (if details-fail?
@@ -242,7 +243,7 @@
           (js/Promise.resolve {:relationship {:data {:childAddresses listed-children}}}))
 
         (= "spotClearinghouseState" type*)
-        (if (and spot-fails? (= vault (get body "user")))
+        (if (and spot-fails? (= vault user))
           (js/Promise.reject (js/Error. "spot down"))
           (js/Promise.resolve spot))
 

@@ -6,6 +6,7 @@
             [clojure.test.check.properties :as prop :include-macros true]
             [hyperopen.borrow-lend.account :as bl-account]
             [hyperopen.test-support.hiccup :as hiccup]
+            [hyperopen.views.account-info.tabs.earn :as account-earn-tab]
             [hyperopen.views.earn-view :as earn-view]
             [hyperopen.views.earn.vm :as vm]))
 
@@ -215,4 +216,75 @@
                                           (= [apy] (vec (hiccup/node-children apy-cell)))
                                           (= [interest] (vec (hiccup/node-children interest-cell))))))
                                  rows)))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(def ^:private scrolling-classes #{"overflow-x-auto" "overflow-auto"})
+
+(def ^:private clipping-classes (conj scrolling-classes "overflow-hidden"))
+
+(defn- scroll-container-anchoring
+  ([node] (scroll-container-anchoring node false))
+  ([node anchored-by-ancestor?]
+   (cond
+     (vector? node)
+     (let [classes (hiccup/node-class-set node)
+           anchored? (or anchored-by-ancestor?
+                         (and (contains? classes "relative")
+                              (boolean (some clipping-classes classes))))
+           below (mapcat #(scroll-container-anchoring % anchored?) (hiccup/node-children node))]
+       (if (some scrolling-classes classes)
+         (cons anchored? below)
+         below))
+
+     (sequential? node)
+     (mapcat #(scroll-container-anchoring % anchored-by-ancestor?) node)
+
+     :else nil)))
+
+(defn- every-scroll-container-anchored?
+  [node minimum-count]
+  (let [anchoring (scroll-container-anchoring node)]
+    (and (>= (count anchoring) minimum-count)
+         (every? true? anchoring))))
+
+(def ^:private interest-rows-gen
+  (gen/vector (gen/let [time-ms (gen/choose 1 1000)
+                        token (gen/elements ["USDC" "HYPE"])
+                        supply (gen/elements [0 0.5 3])
+                        borrow (gen/elements [0 0.25 2])]
+                {:time-ms time-ms :token token :supply supply :borrow borrow})
+              0 4))
+
+(deftest earn-page-scroll-containers-anchor-their-absolutely-positioned-content-property-test
+  (let [result (tc/quick-check
+                120
+                (prop/for-all [tab (gen/elements [:markets :positions :history])
+                               positions positions-gen
+                               interest interest-rows-gen]
+                  (let [state (-> (base-state positions)
+                                  (assoc-in [:borrow-lend-ui :active-tab] tab)
+                                  (assoc-in [:borrow-lend :interest] interest))
+                        earn-vm (vm/earn-vm state)
+                        view (earn-view/earn-view state earn-vm)
+                        section (fn [role] (hiccup/find-by-data-role view role))]
+                    (and (= tab (:tab earn-vm))
+                         (every-scroll-container-anchored? view 0)
+                         (case tab
+                           :markets (and (every-scroll-container-anchored? (section "earn-pools") 1)
+                                         (every-scroll-container-anchored? (section "earn-collateral") 1))
+                           :positions (or (empty? (:positions earn-vm))
+                                          (every-scroll-container-anchored? (section "earn-positions") 1))
+                           :history (or (empty? (:history earn-vm))
+                                        (every-scroll-container-anchored? (section "earn-history") 1)))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(deftest account-earn-tab-positions-scroll-container-is-anchored-property-test
+  (let [result (tc/quick-check
+                100
+                (prop/for-all [positions positions-gen]
+                  (let [model (account-earn-tab/earn-tab-model (base-state positions))
+                        content (account-earn-tab/earn-tab-content {:earn model})]
+                    (if (seq (:positions model))
+                      (every-scroll-container-anchored? content 1)
+                      (some? (hiccup/find-by-data-role content "account-earn-empty"))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))

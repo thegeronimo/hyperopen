@@ -5,6 +5,7 @@
             [clojure.test.check.generators :as gen]
             [clojure.test.check.properties :as prop :include-macros true]
             [hyperopen.websocket.acl.subscription-errors :as acl-errors]
+            [hyperopen.websocket.application.runtime :as runtime]
             [hyperopen.websocket.application.runtime-reducer :as reducer]
             [hyperopen.websocket.client :as ws-client]
             [hyperopen.websocket.domain.model :as model]
@@ -101,6 +102,34 @@
                            :subscription subscription}]
                          @published)
                       (empty? @published)))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(def ^:private unrecoverable-echo-gen
+  (gen/elements [""
+                 ": no echo attached"
+                 ": {broken"
+                 ": {\"method\":\"subscribe\"}"
+                 ": {\"method\":\"subscribe\",\"subscription\":\"webData2\"}"
+                 ": {\"method\":\"subscribe\",\"subscription\":null}"
+                 ": {\"type\":7}"]))
+
+(deftest schema-errors-without-recoverable-subscription-echo-never-reject-property-test
+  (let [result (tc/quick-check
+                200
+                (prop/for-all [prefix prefix-gen
+                               tail unrecoverable-echo-gen
+                               now-ms gen/nat]
+                  (let [text (str prefix tail)
+                        published (atom [])
+                        handle! (subscription-errors/create-error-handler
+                                 {:publish-control! #(swap! published conj %)
+                                  :now-ms-fn (constantly now-ms)
+                                  :log-fn (fn [& _] nil)})]
+                    (handle! {:channel "error" :data text})
+                    (and (= {:kind (if (some #(= prefix %) benign-prefixes) :benign :unknown)
+                             :subscription nil}
+                            (acl-errors/classify-error-text text))
+                         (empty? @published)))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (def ^:private optional-ms-gen
@@ -224,6 +253,69 @@
                                 (= (some? (:rejected-at expected))
                                    (= :rejected (health/derive-stream-status 100000 stream))))
                            (nil? stream))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(def ^:private bystander-l2-subscription
+  {:type "l2Book" :coin "BYSTANDER"})
+
+(defn- subscribed-runtime-state
+  [subscription bystander? seeded-status]
+  (let [sub-key (model/subscription-key subscription)]
+    (-> (cond-> (apply-op (connected-runtime-state) [:subscribe 100 subscription])
+          bystander? (apply-op [:subscribe 110 bystander-l2-subscription]))
+        (assoc-in [:streams sub-key :status] seeded-status))))
+
+(deftest subscription-rejection-marks-stream-rejected-stops-expecting-its-traffic-and-refreshes-health-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [subscription subscription-gen
+                               bystander? gen/boolean
+                               seeded-status (gen/elements [:idle :live :delayed])
+                               pending-count (gen/choose 0 3)
+                               reject-delay-ms (gen/choose 1 900)]
+                  (let [sub-key (model/subscription-key subscription)
+                        bystander-key (model/subscription-key bystander-l2-subscription)
+                        reject-ts (+ 110 reject-delay-ms)
+                        before (-> (subscribed-runtime-state subscription bystander? seeded-status)
+                                   (update-in [:streams sub-key] assoc
+                                              :status-pending-status :delayed
+                                              :status-pending-count pending-count))
+                        after (apply-op before [:reject reject-ts subscription])
+                        stream (get-in after [:streams sub-key])]
+                    (and (= (or bystander? (= "l2Book" (:type subscription)))
+                            (get-in before [:transport :expected-traffic?]))
+                         (= bystander? (get-in after [:transport :expected-traffic?]))
+                         (= :rejected (:status stream))
+                         (nil? (:status-pending-status stream))
+                         (= 0 (:status-pending-count stream))
+                         (= reject-ts (:health-projection-last-refresh-at-ms after))
+                         (= bystander? (true? (get-in after [:streams bystander-key :subscribed?])))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(deftest published-subscription-rejection-reaches-reducer-through-runtime-intake-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [subscription subscription-gen
+                               prefix (gen/elements rejected-prefixes)
+                               shape echo-shape-gen
+                               now-ms (gen/choose 200 100000)]
+                  (let [dispatched (atom [])
+                        fake-runtime {:clock nil
+                                      :dispatch! #(swap! dispatched conj %)}
+                        handle! (subscription-errors/create-error-handler
+                                 {:publish-control! #(runtime/publish-command! fake-runtime %)
+                                  :now-ms-fn (constantly now-ms)
+                                  :log-fn (fn [& _] nil)})
+                        sub-key (model/subscription-key subscription)
+                        subscribed (apply-op (connected-runtime-state) [:subscribe 100 subscription])]
+                    (handle! {:channel "error"
+                              :data (echo-text prefix shape "subscribe" subscription)})
+                    (let [after (reduce reducer-step subscribed @dispatched)
+                          stream (get-in after [:streams sub-key])]
+                      (and (= [:evt/subscription-rejected] (mapv :msg/type @dispatched))
+                           (true? (get-in subscribed [:streams sub-key :subscribed?]))
+                           (false? (:subscribed? stream))
+                           (= now-ms (:rejected-at-ms stream)))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (deftest clearinghouse-handler-routes-blank-dex-frames-to-base-book-property-test

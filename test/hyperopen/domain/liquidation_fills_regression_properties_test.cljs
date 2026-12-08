@@ -317,6 +317,45 @@
                           (own-flags-in-order (zipmap (map :tid rows) (map (comp not :own?) entries)) second-sorted))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
+(defn- hiccup-node-with-data-role
+  [node data-role]
+  (first (filter #(and (vector? %) (map? (second %)) (= data-role (:data-role (second %))))
+                 (tree-seq #(or (vector? %) (seq? %)) seq node))))
+
+(defn- rendered-row-liquidation-flags
+  [rendered]
+  (mapv (fn [row-node]
+          (boolean (some #(str/starts-with? % liquidation-label-prefix) (hiccup-strings row-node))))
+        (drop 2 (hiccup-node-with-data-role rendered "account-tab-rows-viewport"))))
+
+(deftest trade-history-tab-direction-sort-orders-rendered-rows-by-the-wallet-accounts-liquidations-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [{:keys [account entries]} viewed-liquidation-fills-gen
+                               direction (gen/elements [:asc :desc])]
+                  (trade-history-shared/reset-trade-history-sort-cache!)
+                  (let [rows (vec (map-indexed trade-history-close-row entries))
+                        vm (account-info-vm/account-info-vm
+                            {:account-info {:selected-tab :trade-history
+                                            :trade-history {:sort {:column "Direction" :direction direction}}}
+                             :asset-selector {:market-by-key {}}
+                             :orders {:open-orders []
+                                      :open-orders-snapshot []
+                                      :open-orders-snapshot-by-dex {}
+                                      :order-history []
+                                      :fills rows}
+                             :spot {:meta nil :clearinghouse-state nil}
+                             :perp-dex-clearinghouse {}
+                             :wallet {:address account}})
+                        rendered (trade-history-tab/trade-history-table (:trade-history-rows vm)
+                                                                        (:trade-history-state vm))
+                        closes-then-liquidations (sort-by #(if % 1 0) (map :own? entries))]
+                    (= (vec (if (= :asc direction)
+                              closes-then-liquidations
+                              (reverse closes-then-liquidations)))
+                       (rendered-row-liquidation-flags rendered)))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
 (defn- celebration-for
   [account rows]
   (let [calls (atom [])]

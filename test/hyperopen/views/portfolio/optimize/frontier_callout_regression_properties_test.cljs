@@ -174,6 +174,38 @@
                          (< y1 (first-row-y tree))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
+(defn- title-line-offsets
+  [tree]
+  (let [title (first (filter #(= :text (first %)) (support/hiccup-nodes tree)))]
+    (mapv #(:dy (support/node-attrs %))
+          (filter #(= :tspan (first %)) (support/hiccup-nodes title)))))
+
+(def ^:private wrapping-case-gen
+  (gen/fmap (fn [[c token]] (assoc c :label token))
+            (gen/tuple callout-case-gen long-token-gen)))
+
+(deftest callout-wrapped-title-lines-each-drop-one-line-height-property-test
+  (let [result (tc/quick-check
+                200
+                (prop/for-all [c (gen/one-of [callout-case-gen wrapping-case-gen])]
+                  (let [tree (render c)
+                        line-count (count (title-lines tree))]
+                    (and (= (into [0] (repeat (dec line-count) title-line-height))
+                            (title-line-offsets tree))
+                         (= (+ 18 (* title-line-height (dec line-count)))
+                            (last-title-baseline tree))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(deftest callout-title-longer-than-one-line-is-drawn-on-two-rows-property-test
+  (let [result (tc/quick-check
+                100
+                (prop/for-all [{:keys [label variant] :as c} wrapping-case-gen]
+                  (= (if (> (count label) (title-limit variant))
+                       [0 title-line-height]
+                       [0])
+                     (title-line-offsets (render c)))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
 (deftest callout-card-stays-inside-the-chart-bounds-property-test
   (let [result (tc/quick-check
                 200
@@ -231,6 +263,30 @@
                                    (every? #(= "end" (:text-anchor (support/node-attrs %)))
                                            matches))))
                           values)))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(def ^:private horizon-callout-case-gen
+  (gen/fmap (fn [[c point horizons variant]]
+              (assoc c
+                     :variant variant
+                     :rows (callout/point-rows
+                            point
+                            {:horizons (zipmap [:daily :weekly :monthly] horizons)})))
+            (gen/tuple callout-case-gen
+                       support/frontier-point-gen
+                       (gen/vector support/positive-double-gen 3)
+                       variant-gen)))
+
+(deftest callout-horizon-divider-row-uses-kebab-case-stroke-attrs-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [c horizon-callout-case-gen]
+                  (let [tree (render c)
+                        lines (filter #(= :line (first %)) (support/hiccup-nodes tree))]
+                    (and (= 1 (count (filter :divider? (:rows c))))
+                         (= 2 (count lines))
+                         (empty? (support/banned-attr-hits tree))
+                         (every? #(= 1 (:stroke-width (support/node-attrs %))) lines)))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (deftest chart-hover-targets-never-use-title-nodes-property-test

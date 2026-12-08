@@ -5,6 +5,7 @@
             [clojure.test.check.properties :as prop :include-macros true]
             [hyperopen.platform :as platform]
             [hyperopen.portfolio.actions :as portfolio-actions]
+            [hyperopen.startup.init :as startup-init]
             [hyperopen.state.app-defaults :as app-defaults]
             [hyperopen.test-support.hiccup :as hiccup]
             [hyperopen.vaults.actions :as vault-actions]
@@ -166,5 +167,79 @@
                          {:keys [value label]} (first options)]
                      (and (= [{:range value :label label :marked? true}] checked)
                           (= label trigger-label))))
+        result (tc/quick-check 100 property)]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(defn- ignore-call
+  [& _]
+  nil)
+
+(def ^:private startup-deps
+  (merge
+   (zipmap [:restore-ui-font-preference!
+            :restore-ui-locale-preference!
+            :restore-chart-options!
+            :restore-orderbook-ui!
+            :restore-agent-storage-mode!
+            :restore-spectate-mode-preferences!
+            :restore-spectate-mode-url!
+            :restore-trade-route-tab!
+            :restore-active-asset!
+            :restore-asset-selector-markets-cache!
+            :restore-asset-selector-sort-settings!
+            :restore-open-orders-sort-settings!
+            :restore-funding-history-pagination-settings!
+            :restore-trade-history-pagination-settings!
+            :restore-order-history-pagination-settings!
+            :set-on-connected-handler!
+            :init-wallet!
+            :init-router!
+            :kick-render!
+            :initialize-remote-data-streams!
+            :register-icon-service-worker!
+            :schedule-post-render-startup!]
+           (repeat ignore-call))
+   {:restore-vaults-snapshot-range! vault-actions/restore-vaults-snapshot-range!
+    :restore-portfolio-summary-time-range! portfolio-actions/restore-portfolio-summary-time-range!}))
+
+(def ^:private persisted-and-other-range-gen
+  (gen/let [persisted preset-gen
+            other (gen/elements (remove #{persisted} presets))]
+    {:persisted persisted :other other}))
+
+(defn- store-with-ranges
+  [range-key]
+  (atom {:vaults-ui {:snapshot-range range-key}
+         :portfolio-ui {:summary-time-range range-key}}))
+
+(deftest critical-startup-restore-applies-the-persisted-vault-range-property-test
+  (let [property (prop/for-all [{:keys [persisted other]} persisted-and-other-range-gen]
+                   (let [store (store-with-ranges other)]
+                     (with-local-storage {"vaults-snapshot-range" (name persisted)}
+                       #(startup-init/restore-critical-ui-state! (assoc startup-deps :store store)))
+                     (= persisted (get-in @store [:vaults-ui :snapshot-range]))))
+        result (tc/quick-check 100 property)]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(deftest deferred-startup-restore-applies-the-persisted-portfolio-range-property-test
+  (let [property (prop/for-all [{:keys [persisted other]} persisted-and-other-range-gen]
+                   (let [store (store-with-ranges other)]
+                     (with-local-storage {"portfolio-summary-time-range" (name persisted)}
+                       #(startup-init/restore-deferred-ui-state! (assoc startup-deps :store store)))
+                     (= persisted (get-in @store [:portfolio-ui :summary-time-range]))))
+        result (tc/quick-check 100 property)]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(deftest persisted-vault-range-wins-over-the-range-the-router-leaves-behind-property-test
+  (let [property (prop/for-all [{:keys [persisted other]} persisted-and-other-range-gen]
+                   (let [store (store-with-ranges persisted)
+                         router-overwrites-range! (fn [store*]
+                                                    (swap! store* assoc-in [:vaults-ui :snapshot-range] other))]
+                     (with-local-storage {"vaults-snapshot-range" (name persisted)}
+                       #(startup-init/initialize-systems!
+                         (assoc startup-deps
+                                :store store
+                                :init-router! router-overwrites-range!)))
+                     (= persisted (get-in @store [:vaults-ui :snapshot-range]))))
         result (tc/quick-check 100 property)]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))

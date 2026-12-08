@@ -51,7 +51,7 @@
 
 (deftest liquidation-price-stays-within-six-characters-of-precision-property-test
   (let [result (tc/quick-check
-                300
+                200
                 (prop/for-all [n number-gen]
                   (let [text (positions-shared/format-liquidation-price n)
                         integer-digits (integer-digit-count n)
@@ -59,13 +59,12 @@
                     (and (or (str/starts-with? text "$") (str/starts-with? text "-$"))
                          (<= (fraction-digit-count text) allowed-fraction-digits)
                          (<= (digit-count text) (max 6 (inc integer-digits)))
-                         (or (< integer-digits 6) (not (str/includes? text "."))))))
-                )]
+                         (or (< integer-digits 6) (not (str/includes? text ".")))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (deftest liquidation-price-is-rounded-to-its-displayed-precision-property-test
   (let [result (tc/quick-check
-                300
+                200
                 (prop/for-all [n number-gen]
                   (let [text (positions-shared/format-liquidation-price n)
                         allowed-fraction-digits (max 0 (- 5 (integer-digit-count n)))

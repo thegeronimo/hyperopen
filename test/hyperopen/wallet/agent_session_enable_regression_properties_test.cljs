@@ -258,10 +258,11 @@
                 (:persist-local-protection-mode-preference! deps)]
     (wallet-effect-adapters/set-agent-local-protection-mode nil store next-mode)))
 
-(defn- run-ready-protection-mode-switch
-  [switch! {:keys [wallet-address storage-mode current-mode next-mode session]}]
+(defn- run-protection-mode-switch
+  [switch! {:keys [wallet-address storage-mode current-mode next-mode session status]
+            :or {status :ready}}]
   (let [store (atom {:wallet {:address wallet-address
-                              :agent {:status :ready
+                              :agent {:status status
                                       :agent-address (:agent-address session)
                                       :last-approved-at (:last-approved-at session)
                                       :nonce-cursor (:nonce-cursor session)
@@ -332,13 +333,70 @@
                                 :next-mode next-mode
                                 :session session}]
                     (every? (fn [switch!]
-                              (let [{:keys [agent calls]} (run-ready-protection-mode-switch switch! switch)]
+                              (let [{:keys [agent calls]} (run-protection-mode-switch switch! switch)]
                                 (and (session-kept-ready? agent session storage-mode next-mode)
                                      (= [[:persist-local-protection-mode-preference! next-mode]]
                                         (calls-named calls :persist-local-protection-mode-preference!))
                                      (if (= :passkey next-mode)
                                        (session-locked-behind-passkey? calls wallet-address session storage-mode)
                                        (session-restored-as-plain? calls wallet-address session storage-mode)))))
+                            [switch-through-injected-runtime switch-through-effect-adapter]))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(def ^:private unlock-required-message
+  "Unlock trading before turning off passkey protection.")
+
+(def ^:private session-wiping-calls
+  #{:clear-agent-session-by-mode! :delete-locked-session! :clear-unlocked-session!
+    :clear-passkey-session-metadata! :create-locked-session! :persist-agent-session-by-mode!})
+
+(defn- persisted-sessions-untouched?
+  [calls]
+  (not-any? #(contains? session-wiping-calls (first %)) calls))
+
+(defn- only-protection-mode-changed?
+  [agent session status storage-mode]
+  (and (= status (:status agent))
+       (= :passkey (:local-protection-mode agent))
+       (= storage-mode (:storage-mode agent))
+       (= (:agent-address session) (:agent-address agent))
+       (= (:last-approved-at session) (:last-approved-at agent))
+       (= (:nonce-cursor session) (:nonce-cursor agent))
+       (nil? (:error agent))))
+
+(defn- passkey-kept-with-unlock-prompt?
+  [agent storage-mode]
+  (and (= :passkey (:local-protection-mode agent))
+       (= storage-mode (:storage-mode agent))
+       (= unlock-required-message (:error agent))
+       (not= :ready (:status agent))))
+
+(deftest unready-session-passkey-toggle-never-wipes-or-downgrades-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [wallet-address wallet-address-gen
+                               agent-address wallet-address-gen
+                               status (gen/elements [:not-ready :error :approving :locked :unlocking])
+                               storage-mode (gen/elements [:local :session])
+                               [current-mode next-mode] (gen/elements [[:plain :passkey] [:passkey :plain]])
+                               last-approved-at (gen/choose 1 2000000000)
+                               nonce-cursor (gen/choose 1 2000000000)]
+                  (let [session {:agent-address agent-address
+                                 :private-key (str "0x" (subs agent-address 2) "abcdef")
+                                 :last-approved-at last-approved-at
+                                 :nonce-cursor nonce-cursor}
+                        switch {:wallet-address wallet-address
+                                :storage-mode storage-mode
+                                :current-mode current-mode
+                                :next-mode next-mode
+                                :session session
+                                :status status}]
+                    (every? (fn [switch!]
+                              (let [{:keys [agent calls]} (run-protection-mode-switch switch! switch)]
+                                (and (persisted-sessions-untouched? calls)
+                                     (if (= :passkey next-mode)
+                                       (only-protection-mode-changed? agent session status storage-mode)
+                                       (passkey-kept-with-unlock-prompt? agent storage-mode)))))
                             [switch-through-injected-runtime switch-through-effect-adapter]))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 

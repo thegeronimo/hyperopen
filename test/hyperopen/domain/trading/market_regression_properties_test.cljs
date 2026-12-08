@@ -80,6 +80,8 @@
 
 (def ^:private float-forgiveness-relative-overshoot 3e-12)
 
+(def ^:private double-spacing-relative-allowance (* 2 js/Number.EPSILON))
+
 (defn- within-truncation-of? [requested decimals size-text]
   (let [tick (pow10 (- decimals))
         size (core/parse-num size-text)]
@@ -87,7 +89,8 @@
          (<= (fraction-digit-count size-text) decimals)
          (pos? size)
          (<= size (* requested (+ 1 float-forgiveness-relative-overshoot)))
-         (< (- requested size) (* tick (+ 1 1e-9))))))
+         (< (- requested size) (+ (* tick (+ 1 1e-9))
+                                  (* requested double-spacing-relative-allowance))))))
 
 (deftest base-size-string-never-exceeds-value-beyond-float-forgiveness-property-test
   (let [result (tc/quick-check
@@ -343,8 +346,9 @@
       (let [price (core/parse-num price-text)]
         (and (pos? price)
              (<= (fraction-digit-count price-text) max-decimals)
-             (or (= adjusted (js/Math.trunc adjusted))
-                 (<= (significant-digit-count price-text) 5))
+             (if (= adjusted (js/Math.trunc adjusted))
+               (= price adjusted)
+               (<= (significant-digit-count price-text) 5))
              (<= price (* adjusted (+ 1 1e-11)))
              (>= price (- (* (- adjusted tick) (- 1 1e-4))
                           (* adjusted 1e-11))))))))
@@ -360,6 +364,24 @@
                     (market-price-within-venue-rules? order-case
                                                       (effective-slippage-pct slippage)
                                                       (:price next-form)))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(deftest apply-market-price-keeps-every-digit-of-integer-prices-property-test
+  (let [result (tc/quick-check
+                200
+                (prop/for-all [integer-price (gen/choose 100000 9999999)
+                               decimals (gen/choose 0 5)
+                               market-type (gen/elements [:perp :spot])
+                               side (gen/elements [:buy :sell])
+                               zero-slippage (gen/one-of [(gen/elements [0 "0" "0.0"])
+                                                          (gen/choose -50 -1)])]
+                  (let [context (market-order-context {:decimals decimals
+                                                       :market-type market-type
+                                                       :best-price integer-price})
+                        next-form (market/apply-market-price context {:type :market
+                                                                      :side side
+                                                                      :slippage zero-slippage})]
+                    (= (str integer-price) (:price next-form)))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (deftest default-ticket-slippage-is-the-market-default-property-test

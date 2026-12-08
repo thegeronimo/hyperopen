@@ -243,9 +243,10 @@
 
 (def ^:private metric-map-gen
   (gen/let [keys* (gen/vector-distinct (gen/elements (into relative-keys [:cagr :sharpe :volatility])))
-            entries (gen/vector (gen/tuple metric-value-gen status-gen reason-gen) (count keys*))]
-    (reduce (fn [acc [k [v st re]]]
-              (cond-> (assoc acc k v)
+            entries (gen/vector (gen/tuple gen/boolean metric-value-gen status-gen reason-gen) (count keys*))]
+    (reduce (fn [acc [k [value-present? v st re]]]
+              (cond-> acc
+                value-present? (assoc k v)
                 st (assoc-in [:metric-status k] st)
                 re (assoc-in [:metric-reason k] re)))
             {:metric-status {} :metric-reason {}}

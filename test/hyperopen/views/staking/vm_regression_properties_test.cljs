@@ -3,6 +3,10 @@
             [clojure.test.check :as tc]
             [clojure.test.check.generators :as gen]
             [clojure.test.check.properties :as prop :include-macros true]
+            [hyperopen.runtime.collaborators :as collaborators]
+            [hyperopen.runtime.registry-composition :as registry-composition]
+            [hyperopen.schema.contracts :as contracts]
+            [hyperopen.schema.runtime-registration-catalog :as runtime-registration-catalog]
             [hyperopen.staking.actions :as staking-actions]
             [hyperopen.test-support.hiccup :as hiccup]
             [hyperopen.views.staking-view :as staking-view]
@@ -116,3 +120,99 @@
                                (hiccup/collect-strings pagination))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
+
+(defn- registered-action-handler
+  [action-id]
+  (let [handler-key (some (fn [[bound-id bound-key]]
+                            (when (= bound-id action-id) bound-key))
+                          (runtime-registration-catalog/action-binding-rows))
+        handlers (registry-composition/runtime-action-handlers
+                  (collaborators/runtime-action-deps {}))]
+    (when handler-key
+      (get handlers handler-key))))
+
+(defn- apply-save-many-effects
+  [state effects]
+  (reduce (fn [acc [effect-id path-values]]
+            (if (= :effects/save-many effect-id)
+              (reduce (fn [inner [path value]] (assoc-in inner path value))
+                      acc
+                      path-values)
+              acc))
+          state
+          effects))
+
+(defn- accepts-action-args?
+  [action-id args]
+  (try
+    (contracts/assert-action-args! action-id args {:phase :test})
+    true
+    (catch :default _
+      false)))
+
+(deftest view-all-click-dispatched-through-the-runtime-registry-shows-the-other-mode-property-test
+  (let [result (tc/quick-check
+                100
+                (prop/for-all [n (gen/choose 1 120)
+                               show-all? gen/boolean
+                               page page-request-gen
+                               junk-arg (gen/one-of [gen/small-integer
+                                                     gen/string-alphanumeric
+                                                     (gen/return nil)])]
+                  (let [state {:wallet {:connected? false}
+                               :staking {:validator-summaries (summaries n)}
+                               :staking-ui {:validator-show-all? show-all?
+                                            :validator-page page}}
+                        toggle (hiccup/find-by-data-role (staking-view/staking-view state)
+                                                         "staking-validator-toggle-view-all")
+                        [action-id & args] (first (get-in toggle [1 :on :click]))
+                        handler (registered-action-handler action-id)
+                        next-state (when handler
+                                     (apply-save-many-effects state (apply handler state args)))
+                        vm (staking-vm/staking-vm next-state 0)
+                        now-show-all? (not show-all?)]
+                    (and (contains? (contracts/contracted-action-ids) action-id)
+                         (accepts-action-args? action-id (vec args))
+                         (not (accepts-action-args? action-id [junk-arg]))
+                         (not (accepts-action-args? action-id []))
+                         (some? handler)
+                         (= now-show-all? (:validator-show-all? vm))
+                         (= 0 (:validator-page vm))
+                         (= (if now-show-all? n (min n 25)) (count (:validators vm)))
+                         (= (if now-show-all? 1 (max 1 (int (js/Math.ceil (/ n 25)))))
+                            (:validator-page-count vm))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(defn- class-set
+  [node]
+  (set (get-in node [1 :class])))
+
+(defn- height-capping-class?
+  [class-name]
+  (boolean (re-find #"^max-h-" class-name)))
+
+(deftest validator-table-scrolls-visibly-inside-a-height-bounded-panel-property-test
+  (let [result (tc/quick-check
+                100
+                (prop/for-all [n validator-count-gen
+                               show-all? gen/boolean
+                               page page-request-gen]
+                  (let [view (rendered-staking-view n show-all? page)
+                        panel (hiccup/find-by-data-role view "staking-validator-panel")
+                        region (hiccup/find-by-data-role panel "staking-validator-table-scroll-region")
+                        region-classes (class-set region)
+                        panel-classes (class-set panel)]
+                    (and (some? region)
+                         (contains? region-classes "overflow-y-auto")
+                         (contains? region-classes "overflow-x-auto")
+                         (contains? region-classes "min-h-0")
+                         (contains? region-classes "flex-1")
+                         (not (contains? region-classes "scrollbar-hide"))
+                         (not-any? height-capping-class? region-classes)
+                         (contains? panel-classes "flex")
+                         (contains? panel-classes "flex-col")
+                         (string? (get-in panel [1 :style :max-height]))
+                         (= (pos? n)
+                            (some? (hiccup/find-by-data-role panel "staking-validator-pagination")))
+                         (nil? (hiccup/find-by-data-role region "staking-validator-pagination"))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))

@@ -126,10 +126,10 @@
       (and (<= (:gross-max axis') (:gross-max axis))
            (<= (:net-extent axis') (:net-extent axis))))))
 
-(deftest dragging-under-an-absolute-net-band-never-rescales-the-pad-property-test
+(deftest dragging-under-any-net-band-never-rescales-the-pad-property-test
   (let [result (tc/quick-check
                 200
-                (prop/for-all [{:keys [state current-exposure bounds pointers]} (scenario-gen absolute-net-band-gen)]
+                (prop/for-all [{:keys [state current-exposure bounds pointers]} (scenario-gen net-band-pct-gen)]
                   (loop [state state
                          pointers pointers]
                     (if-let [pointer (first pointers)]
@@ -142,10 +142,10 @@
                       true))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
-(deftest drag-targets-under-an-absolute-net-band-stay-inside-the-axis-property-test
+(deftest drag-targets-under-any-net-band-stay-inside-the-axis-property-test
   (let [result (tc/quick-check
                 200
-                (prop/for-all [{:keys [state current-exposure bounds pointers]} (scenario-gen absolute-net-band-gen)]
+                (prop/for-all [{:keys [state current-exposure bounds pointers]} (scenario-gen net-band-pct-gen)]
                   (let [model (pad-model state current-exposure)
                         {:keys [gross-max net-extent]} (:axis model)
                         {:keys [gross-band net-band-pct]} (policy/constraints->policy

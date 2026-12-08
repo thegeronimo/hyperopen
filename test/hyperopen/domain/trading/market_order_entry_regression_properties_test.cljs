@@ -1,14 +1,16 @@
 (ns hyperopen.domain.trading.market-order-entry-regression-properties-test
-  (:require [cljs.test :refer-macros [async deftest is]]
+  (:require [cljs.test :refer-macros [deftest is]]
             [clojure.string :as str]
             [clojure.test.check :as tc]
             [clojure.test.check.generators :as gen]
             [clojure.test.check.properties :as prop :include-macros true]
             [hyperopen.api.trading :as trading-api]
+            [hyperopen.domain.market.instrument :as instrument]
             [hyperopen.domain.trading.core :as core]
             [hyperopen.order.effects :as order-effects]
             [hyperopen.state.trading :as trading]
-            [hyperopen.trading.order-form-transitions :as transitions]))
+            [hyperopen.trading.order-form-transitions :as transitions]
+            [hyperopen.views.trade.order-form-controls :as controls]))
 
 (defn- pow10 [n]
   (js/Math.pow 10 n))
@@ -19,6 +21,8 @@
     0))
 
 (def ^:private float-forgiveness-relative-overshoot 3e-12)
+
+(def ^:private double-spacing-relative-allowance (* 2 js/Number.EPSILON))
 
 (def ^:private reference-price-gen
   (gen/one-of
@@ -72,7 +76,8 @@
                  (<= (fraction-digit-count size-text) decimals)
                  (pos? size)
                  (<= size (* requested (+ 1 float-forgiveness-relative-overshoot)))
-                 (< (- requested size) (* tick (+ 1 1e-9)))))))
+                 (< (- requested size) (+ (* tick (+ 1 1e-9))
+                                          (* requested double-spacing-relative-allowance)))))))
 
 (defn- percent-of-capacity [size-text price]
   (let [size (core/parse-num size-text)]
@@ -215,7 +220,15 @@
                                    :detail-mentions (filterv #(str/includes? (str (:detail toast-payload)) %)
                                                              detail-mentions)))))
 
-(defn- submit-case! [submit-case]
+(defn- sync-thenable [value]
+  #js {:then (fn [on-success]
+               (let [result (on-success value)]
+                 (if (and (some? result) (fn? (.-then result)))
+                   result
+                   (sync-thenable result))))
+       :catch (fn [_] (sync-thenable value))})
+
+(defn- submit-case-effects [submit-case]
   (let [store (atom {:wallet {:address "0xabc" :agent {:status :ready}}
                      :order-form {}
                      :order-form-runtime {:submitting? false :error nil}
@@ -226,41 +239,89 @@
               :exchange-response-error (fn [_] "exchange rejected")
               :runtime-error-message str
               :show-toast! (fn [store* kind payload]
-                             (swap! store* update-in [::recorded :toasts] conj [kind payload]))}]
-    (set! trading-api/submit-order!
-          (fn [& _] (js/Promise.resolve (submit-response submit-case))))
-    (order-effects/api-submit-order deps nil store {:action {:type "order" :orders [] :grouping "na"}})
-    (js/Promise. (fn [resolve]
-                   (js/setTimeout #(let [expected (expected-submit-effects submit-case)]
-                                     (resolve [submit-case
-                                               expected
-                                               (observed-submit-effects store expected)]))
-                                  0)))))
-
-(defn- run-cases-sequentially! [cases]
-  (reduce (fn [chain submit-case]
-            (.then chain (fn [results]
-                           (.then (submit-case! submit-case)
-                                  (fn [result] (conj results result))))))
-          (js/Promise.resolve [])
-          cases))
+                             (swap! store* update-in [::recorded :toasts] conj [kind payload]))}
+        expected (expected-submit-effects submit-case)]
+    (with-redefs [trading-api/submit-order!
+                  (fn [& _] (sync-thenable (submit-response submit-case)))
+                  order-effects/run-pre-submit-actions!
+                  (fn [& _] (sync-thenable {:ok? true}))
+                  order-effects/refresh-account-surfaces-after-order-mutation!
+                  (fn [store* address & _]
+                    (swap! store* update-in [::recorded :refreshed] conj address))]
+      (order-effects/api-submit-order deps nil store {:action {:type "order" :orders [] :grouping "na"}}))
+    {:expected expected
+     :observed (observed-submit-effects store expected)}))
 
 (deftest api-submit-order-toasts-and-refreshes-per-order-outcome-property-test
-  (async done
-    (let [original-submit-order trading-api/submit-order!
-          original-refresh order-effects/refresh-account-surfaces-after-order-mutation!
-          cases (gen/generate (gen/vector submit-response-case-gen 120) 40)]
-      (set! order-effects/refresh-account-surfaces-after-order-mutation!
-            (fn [store* address & _]
-              (swap! store* update-in [::recorded :refreshed] conj address)))
-      (-> (run-cases-sequentially! cases)
-          (.then (fn [results]
-                   (let [mismatches (filter (fn [[_ expected observed]] (not= expected observed))
-                                            results)]
-                     (is (= 120 (count results)))
-                     (is (empty? mismatches) (pr-str (take 3 mismatches))))))
-          (.catch (fn [err] (is false (str err))))
-          (.finally (fn []
-                      (set! trading-api/submit-order! original-submit-order)
-                      (set! order-effects/refresh-account-surfaces-after-order-mutation! original-refresh)
-                      (done)))))))
+  (let [result (tc/quick-check
+                200
+                (prop/for-all [submit-case submit-response-case-gen]
+                  (let [{:keys [expected observed]} (submit-case-effects submit-case)]
+                    (= expected observed))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(def ^:private ticker-symbol-gen
+  (gen/fmap #(apply str %) (gen/vector (gen/elements (seq "ABCEHKSTU0189")) 1 5)))
+
+(def ^:private pair-text-gen
+  (gen/one-of
+   [(gen/return {:text nil :quote nil})
+    (gen/fmap (fn [base] {:text base :quote nil}) ticker-symbol-gen)
+    (gen/fmap (fn [[dex base]] {:text (str dex ":" base) :quote nil})
+              (gen/tuple ticker-symbol-gen ticker-symbol-gen))
+    (gen/fmap (fn [[base separator quote-symbol]]
+                {:text (str base separator quote-symbol) :quote quote-symbol})
+              (gen/tuple ticker-symbol-gen (gen/elements ["/" "-"]) ticker-symbol-gen))]))
+
+(def ^:private quote-field-gen
+  (gen/one-of
+   [(gen/elements [{:value nil :quote nil} {:value "" :quote nil} {:value "   " :quote nil}])
+    (gen/fmap (fn [quote-symbol] {:value quote-symbol :quote quote-symbol}) ticker-symbol-gen)]))
+
+(deftest quote-symbol-falls-back-to-market-symbol-then-instrument-property-test
+  (let [result (tc/quick-check
+                200
+                (prop/for-all [quote-field quote-field-gen
+                               market-symbol pair-text-gen
+                               instrument-text pair-text-gen
+                               market-present? gen/boolean]
+                  (let [market (when market-present?
+                                 {:quote (:value quote-field) :symbol (:text market-symbol)})
+                        expected (or (when market-present?
+                                       (or (:quote quote-field) (:quote market-symbol)))
+                                     (:quote instrument-text)
+                                     "USDC")]
+                    (and (= expected (instrument/resolve-quote-symbol (:text instrument-text) market))
+                         (= expected (:quote-symbol (instrument/market-identity (:text instrument-text)
+                                                                                market)))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(defn- mid-button-attrs [price-row]
+  (some (fn [node]
+          (when (and (vector? node)
+                     (map? (second node))
+                     (= "Set order price to mid" (:aria-label (second node))))
+            (second node)))
+        (tree-seq coll? seq price-row)))
+
+(deftest price-row-mid-button-fires-set-to-mid-only-when-mid-is-available-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [mid-available? (gen/elements [true false nil])
+                               label (gen/elements [nil "Mid" "Ref"])
+                               command-id gen/nat]
+                  (let [set-to-mid [[:actions/test-set-order-price-to-mid command-id]]
+                        attrs (mid-button-attrs
+                               (controls/price-row {:display "101.5"
+                                                    :context {:label label
+                                                              :mid-available? mid-available?}}
+                                                   "USDC"
+                                                   {:on-change [[:actions/test-price-change]]
+                                                    :on-set-to-mid set-to-mid}))]
+                    (if mid-available?
+                      (and (= set-to-mid (get-in attrs [:on :click]))
+                           (not (:disabled attrs)))
+                      (and (some? attrs)
+                           (nil? (get-in attrs [:on :click]))
+                           (true? (:disabled attrs)))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))

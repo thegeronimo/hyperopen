@@ -7,7 +7,10 @@
             [hyperopen.portfolio.optimizer.actions.execution :as exec-actions]
             [hyperopen.portfolio.optimizer.application.view-model.execution :as execution-vm]
             [hyperopen.portfolio.optimizer.fixtures :as fixtures]
+            [hyperopen.portfolio.optimizer.runtime-catalog :as optimizer-runtime-catalog]
             [hyperopen.runtime.effect-adapters.portfolio-optimizer :as portfolio-optimizer-adapters]
+            [hyperopen.schema.contracts :as contracts]
+            [hyperopen.schema.runtime-registration-catalog :as runtime-registration-catalog]
             [hyperopen.test-support.async :as async-support]
             [hyperopen.views.portfolio.optimize.execution-tab :as execution-tab-view]
             [hyperopen.views.portfolio.optimize.format :as opt-format]))
@@ -323,6 +326,28 @@
        [])
      dispatched))
 
+(defn- contracted-action-call?
+  [action-id args]
+  (try
+    (contracts/assert-action-args! action-id args {:phase :test})
+    true
+    (catch :default _
+      false)))
+
+(defn- runtime-handler-for-dispatched-action
+  [[action-id & args]]
+  (let [handler-key-by-action-id (into {} (runtime-registration-catalog/action-binding-rows))]
+    (when (and (contains? handler-key-by-action-id action-id)
+               (contracted-action-call? action-id (vec args)))
+      (get-in (optimizer-runtime-catalog/action-deps)
+              [:portfolio-optimizer (get handler-key-by-action-id action-id)]))))
+
+(defn- every-dispatched-action-runs-the-restage-handler?
+  [{:keys [dispatched]}]
+  (every? #(identical? exec-actions/restage-portfolio-optimizer-execution-plan
+                       (runtime-handler-for-dispatched-action %))
+          (mapcat identity dispatched)))
+
 (deftest landed-order-books-restage-the-staged-plan-property-test
   (async done
     (let [cases (gen/sample snapshot-case-gen 40)]
@@ -333,7 +358,9 @@
                   (js/Promise.resolve [])
                   cases)
           (.then (fn [outcomes]
-                   (let [failures (remove restage-dispatched-iff-a-book-landed? outcomes)]
+                   (let [failures (remove (every-pred restage-dispatched-iff-a-book-landed?
+                                                      every-dispatched-action-runs-the-restage-handler?)
+                                          outcomes)]
                      (is (empty? failures) (pr-str (first failures))))
                    (done)))
           (.catch (async-support/unexpected-error done))))))

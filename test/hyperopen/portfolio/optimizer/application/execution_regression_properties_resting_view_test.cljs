@@ -8,7 +8,9 @@
             [hyperopen.portfolio.optimizer.application.view-model :as view-model]
             [hyperopen.test-support.hiccup :as hiccup]
             [hyperopen.views.portfolio.optimize.execution-order-table :as order-table]
-            [hyperopen.views.portfolio.optimize.execution-tab :as execution-tab]))
+            [hyperopen.views.portfolio.optimize.execution-shared :as shared]
+            [hyperopen.views.portfolio.optimize.execution-tab :as execution-tab]
+            [hyperopen.views.portfolio.optimize.format :as opt-format]))
 
 (defn- passes?
   [property]
@@ -241,3 +243,145 @@
                              (and (= "open" text) (not (str/includes? text "filled")))
                              true)))
                     cells))))))
+
+(defn- paragraph-texts
+  [node]
+  (map hiccup/node-text (hiccup/find-all-nodes node #(= :p (first %)))))
+
+(def ^:private statuses-with-a-resting-row-gen
+  (gen/fmap (fn [[before after]] (vec (concat before [:resting] after)))
+            (gen/tuple (gen/vector row-status-gen 0 6) (gen/vector row-status-gen 0 6))))
+
+(def ^:private statuses-often-resting-gen
+  (gen/one-of [statuses-with-a-resting-row-gen (gen/vector row-status-gen 0 12)]))
+
+(deftest running-band-sub-line-names-the-resting-count-beside-the-filled-count-property-test
+  (passes?
+   (prop/for-all [statuses statuses-often-resting-gen
+                  abort-requested? gen/boolean]
+     (let [{:keys [filled resting total]} (expected-counts statuses)
+           band (#'execution-tab/running-band {:abort-requested? abort-requested?}
+                                              (status-rows statuses))
+           counts-line (str/join " · " (remove nil? [(str filled " filled")
+                                                     (when (pos? resting)
+                                                       (str resting " resting"))]))
+           expected (str counts-line " / " total
+                         (when abort-requested? " · in-flight orders still settle"))]
+       (boolean (some #{expected} (paragraph-texts band)))))))
+
+(deftest stopped-run-headline-names-resting-orders-between-filled-and-failed-property-test
+  (passes?
+   (prop/for-all [statuses statuses-often-resting-gen
+                  phase (gen/elements [:halted :partial])]
+     (let [by (frequencies statuses)
+           resting (get by :resting 0)
+           band (#'execution-tab/control-band {:phase phase} (status-rows statuses))
+           segments (remove nil? [(str (get by :submitted 0) " filled")
+                                  (when (pos? resting) (str resting " resting"))
+                                  (str (get by :failed 0) " failed")])
+           expected (str (if (= :partial phase) "Execution partial — " "Execution halted — ")
+                         (str/join " · " segments))]
+       (boolean (some #{expected} (paragraph-texts band)))))))
+
+(def ^:private unblocked-status-gen
+  (gen/elements [:ready :working :submitted :resting :failed :skipped]))
+
+(deftest orders-kpi-sub-line-reports-orders-resting-on-the-book-property-test
+  (passes?
+   (prop/for-all [statuses (gen/one-of [(gen/vector unblocked-status-gen 0 12)
+                                        (gen/vector row-status-gen 0 12)])
+                  phase display-phase-gen]
+     (let [by (frequencies statuses)
+           resting (get by :resting 0)
+           blocked (get by :blocked 0)
+           strip (#'execution-tab/kpi-strip {:summary {} :phase phase :labels-by-instrument {}}
+                                            (status-rows statuses))
+           sub (hiccup/node-text
+                (nth (hiccup/find-by-data-role strip "portfolio-optimizer-execution-kpi-orders") 4))]
+       (cond
+         (pos? blocked) (= (str blocked " blocked") sub)
+         (pos? resting) (= (str resting " resting on book") sub)
+         :else (not (str/includes? sub "resting")))))))
+
+(def ^:private costed-statuses #{:ready :working :submitted :resting})
+
+(defn- costed-rows
+  [statuses source]
+  (vec (map-indexed (fn [i row]
+                      (assoc row :cost {:maker-fee-usd (inc i)
+                                        :estimated-fee-usd (inc i)
+                                        :source source}))
+                    (status-rows statuses))))
+
+(defn- costed-model
+  [phase order-type]
+  {:summary {} :phase phase :labels-by-instrument {} :default-order-type order-type})
+
+(defn- diag-part-text
+  [rail label part-class]
+  (let [diag (hiccup/find-first-node
+              rail
+              (fn [node]
+                (and (contains? (hiccup/node-class-set node) "optimizer-diag")
+                     (= label (hiccup/node-text
+                               (hiccup/find-first-node
+                                node
+                                #(contains? (hiccup/node-class-set %) "optimizer-diag-label")))))))]
+    (hiccup/node-text (hiccup/find-first-node
+                       diag
+                       #(contains? (hiccup/node-class-set %) part-class)))))
+
+(defn- expected-fee-text
+  [rows]
+  (opt-format/format-usdc
+   (reduce + 0 (map #(get-in % [:cost :maker-fee-usd])
+                    (filter #(contains? costed-statuses (:status %)) rows)))))
+
+(def ^:private one-shot-order-type-gen (gen/elements [:market :passive :limit]))
+
+(deftest kpi-fee-estimate-includes-orders-resting-on-the-book-property-test
+  (passes?
+   (prop/for-all [statuses statuses-with-a-resting-row-gen
+                  phase display-phase-gen
+                  order-type one-shot-order-type-gen]
+     (let [rows (costed-rows statuses :orderbook)
+           strip (#'execution-tab/kpi-strip (costed-model phase order-type) rows)]
+       (= (expected-fee-text rows)
+          (kpi-value-text strip "portfolio-optimizer-execution-kpi-fees"))))))
+
+(deftest health-rail-fee-estimate-includes-orders-resting-on-the-book-property-test
+  (passes?
+   (prop/for-all [statuses statuses-with-a-resting-row-gen
+                  phase display-phase-gen
+                  order-type one-shot-order-type-gen]
+     (let [rows (costed-rows statuses :orderbook)
+           rail (#'execution-tab/health-rail (costed-model phase order-type) rows)]
+       (= (expected-fee-text rows)
+          (diag-part-text rail "Est. fees" "optimizer-diag-value"))))))
+
+(deftest health-rail-cost-sources-count-orders-resting-on-the-book-property-test
+  (passes?
+   (prop/for-all [statuses statuses-with-a-resting-row-gen
+                  phase display-phase-gen
+                  order-type one-shot-order-type-gen
+                  source (gen/elements [:orderbook :flat-fallback :l2-snapshot])]
+     (let [rows (costed-rows statuses source)
+           rail (#'execution-tab/health-rail (costed-model phase order-type) rows)
+           priced (count (filter #(contains? costed-statuses (:status %)) rows))
+           segments (str/split (diag-part-text rail "Est. price cost" "optimizer-diag-sub")
+                               #" · ")]
+       (boolean (some #{(str priced " " (opt-format/keyword-label source))} segments))))))
+
+(deftest staged-notional-fallback-sums-every-run-row-including-resting-property-test
+  (passes?
+   (prop/for-all [statuses statuses-with-a-resting-row-gen
+                  phase display-phase-gen]
+     (let [rows (status-rows statuses)
+           run-notional (reduce + 0 (map #(js/Math.abs (:delta-notional-usd %))
+                                         (remove #(contains? #{:blocked :skipped} (:status %))
+                                                 rows)))
+           strip (#'execution-tab/kpi-strip {:summary {} :phase phase :labels-by-instrument {}} rows)
+           sub (hiccup/node-text
+                (nth (hiccup/find-by-data-role strip "portfolio-optimizer-execution-kpi-notional")
+                     4))]
+       (= (str "of " (shared/format-knotional run-notional) " staged") sub)))))

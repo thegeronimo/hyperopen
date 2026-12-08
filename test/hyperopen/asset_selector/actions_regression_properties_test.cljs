@@ -181,6 +181,28 @@
         result (tc/quick-check 150 property)]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
+(def ^:private selection-timeframe-gen
+  (gen/elements [nil :1m :15m :1h :1d]))
+
+(deftest select-asset-leaves-candle-fetching-to-the-subscribe-handler-property-test
+  (let [property
+        (prop/for-all [current optional-coin-gen
+                       market market-gen
+                       kind select-input-kind-gen
+                       draft order-draft-gen
+                       timeframe selection-timeframe-gen]
+          (let [state (cond-> (selection-state current draft {:visible-dropdown :asset-selector})
+                        timeframe (assoc-in [:chart-options :selected-timeframe] timeframe))
+                effects (actions/select-asset state (select-input kind market))
+                ids (effect-ids effects)
+                network-ids (remove #{:effects/save :effects/save-many} ids)]
+            (and (seq effects)
+                 (not-any? #{:effects/fetch-candle-snapshot} ids)
+                 (= 1 (count (filter #{:effects/subscribe-active-asset} ids)))
+                 (apply distinct? network-ids))))
+        result (tc/quick-check 150 property)]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
 (def ^:private unlisted-market-gen
   (gen/fmap (fn [n]
               {:key (str "listing:" n)

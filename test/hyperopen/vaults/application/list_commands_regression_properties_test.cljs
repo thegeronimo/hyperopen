@@ -3,6 +3,8 @@
             [clojure.test.check :as tc]
             [clojure.test.check.generators :as gen]
             [clojure.test.check.properties :as prop :include-macros true]
+            [hyperopen.runtime.collaborators.vaults :as vault-collaborators]
+            [hyperopen.schema.runtime-registration.vaults :as vault-registration]
             [hyperopen.vaults.application.list-commands :as list-commands]
             [hyperopen.vaults.application.list-vm :as list-vm]
             [hyperopen.vaults.application.ui-state :as ui-state]
@@ -157,5 +159,82 @@
                                              [:user-pagination :page-size-dropdown-open?]))]
                     (and (= (not (true? flag)) (open-in-vm toggled))
                          (false? (open-in-vm selected))))))]
+    (list-vm/reset-vault-list-vm-cache!)
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(defn- registered-action-handler
+  [action-id]
+  (let [handler-key (some (fn [[id handler-key]] (when (= id action-id) handler-key))
+                          vault-registration/action-binding-rows)]
+    (get (vault-collaborators/action-deps) handler-key)))
+
+(defn- dispatch-click
+  [state actions]
+  (when (seq actions)
+    (reduce (fn [acc [action-id & args]]
+              (let [handler (registered-action-handler action-id)]
+                (if (and acc (fn? handler))
+                  (apply-effects acc (apply handler acc args))
+                  (reduced nil))))
+            state
+            actions)))
+
+(defn- click-actions-where
+  [hiccup pred]
+  (->> (hiccup-nodes hiccup)
+       (filter #(and (map? %) (pred %)))
+       (mapv #(get-in % [:on :click]))))
+
+(defn- toggle-click-actions
+  [hiccup]
+  (click-actions-where hiccup #(= "vaults-user-page-size" (:id %))))
+
+(defn- backdrop-click-actions
+  [hiccup]
+  (click-actions-where hiccup #(= "Close rows per page menu" (:aria-label %))))
+
+(defn- option-click-actions
+  [hiccup]
+  (click-actions-where hiccup #(= "option" (:role %))))
+
+(defn- render-pagination
+  [state]
+  (list-vm/reset-vault-list-vm-cache!)
+  (pagination-view/user-vault-pagination-controls
+   (:user-pagination (list-vm/vault-list-vm state {:now-ms 1}))))
+
+(def ^:private page-size-path
+  [:vaults-ui :user-vaults-page-size])
+
+(deftest pagination-clicks-drive-dropdown-through-registered-actions-property-test
+  (let [options ui-state/vault-user-page-size-options
+        result (tc/quick-check
+                150
+                (prop/for-all [flag gen/boolean
+                               source (gen/elements [:live :startup-preview])
+                               row-count (gen/choose 1 12)
+                               current-size (gen/elements options)
+                               option-index (gen/choose 0 (dec (count options)))]
+                  (let [state (assoc-in (list-state flag source row-count) page-size-path current-size)
+                        opened (assoc-in state open-path true)
+                        closed (assoc-in state open-path false)
+                        open-hiccup (render-pagination opened)
+                        closed-hiccup (render-pagination closed)
+                        toggle-clicks (toggle-click-actions (render-pagination state))
+                        backdrop-clicks (backdrop-click-actions open-hiccup)
+                        option-clicks (option-click-actions open-hiccup)
+                        after-toggle (dispatch-click state (first toggle-clicks))
+                        after-backdrop (dispatch-click opened (first backdrop-clicks))
+                        after-option (dispatch-click opened (get option-clicks option-index))]
+                    (and (= 1 (count toggle-clicks))
+                         (= (not flag) (get-in after-toggle open-path))
+                         (= 1 (count backdrop-clicks))
+                         (false? (get-in after-backdrop open-path))
+                         (= current-size (get-in after-backdrop page-size-path))
+                         (= (count options) (count option-clicks))
+                         (= (nth options option-index) (get-in after-option page-size-path))
+                         (false? (get-in after-option open-path))
+                         (empty? (backdrop-click-actions closed-hiccup))
+                         (empty? (option-click-actions closed-hiccup))))))]
     (list-vm/reset-vault-list-vm-cache!)
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))

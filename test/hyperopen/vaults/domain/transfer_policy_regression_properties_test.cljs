@@ -84,6 +84,33 @@
           result (tc/quick-check 200 property)]
       (is (true? (:pass? result)) (pr-str mode (:shrunk result))))))
 
+(defn- float-product-falls-short?
+  [micros]
+  (< (js/Math.floor (* (js/parseFloat (micros->text micros)) 1000000)) micros))
+
+(def ^:private float-short-balance-micros-gen
+  (gen/such-that float-product-falls-short?
+                 (gen/one-of [(gen/choose 1 2000000)
+                              (gen/choose 1 1000000000000)])
+                 5000))
+
+(deftest deposit-of-exactly-a-float-imprecise-balance-is-accepted-property-test
+  (let [property (prop/for-all [balance float-short-balance-micros-gen
+                                other balance-micros-gen]
+                   (let [classic (account-state :classic other balance)
+                         unified (account-state :unified balance other)
+                         classic-spot-only (account-state :classic balance 0)]
+                     (and (true? (:ok? (deposit-preview classic balance)))
+                          (false? (:ok? (deposit-preview classic (inc balance))))
+                          (true? (:ok? (deposit-preview unified balance)))
+                          (false? (:ok? (deposit-preview unified (inc balance))))
+                          (= spot-shortfall-message
+                             (:display-message (deposit-preview classic-spot-only balance)))
+                          (= plain-shortfall-message
+                             (:display-message (deposit-preview classic-spot-only (inc balance)))))))
+        result (tc/quick-check 200 property)]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
 (deftest classic-deposit-ignores-spot-usdc-property-test
   (let [property (prop/for-all [spot balance-micros-gen
                                 amount (gen/choose 1 1000000000)]
@@ -132,4 +159,18 @@
                           (close? (floor-to-cents spot)
                                   (:deposit-max-usdc (read-model :unified))))))
         result (tc/quick-check 100 property)]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(deftest deposit-max-in-detail-read-model-uses-perps-withdrawable-while-mode-is-unknown-property-test
+  (let [property (prop/for-all [spot balance-micros-gen
+                                perps balance-micros-gen]
+                   (let [read-model (detail-transfer/read-model
+                                     (account-state nil spot perps)
+                                     {:vault-address vault-address
+                                      :vault-name "Vault Detail"
+                                      :details {}})]
+                     (< (js/Math.abs (- (floor-to-cents perps)
+                                        (:deposit-max-usdc read-model)))
+                        0.0000001)))
+        result (tc/quick-check 200 property)]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))

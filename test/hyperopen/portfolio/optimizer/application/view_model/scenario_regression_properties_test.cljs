@@ -426,12 +426,28 @@
                                         view "portfolio-optimizer-view-results")
                         rebalance-button (hiccup/find-by-data-role
                                           view "portfolio-optimizer-view-rebalance")
+                        sidebar-click (fn [role]
+                                        (get-in (hiccup/node-attrs
+                                                 (hiccup/find-by-data-role view role))
+                                                [:on :click]))
+                        sidebar-results-click (sidebar-click
+                                               "portfolio-optimizer-results-link")
+                        sidebar-rebalance-click (sidebar-click
+                                                 "portfolio-optimizer-rebalance-link")
                         draft-navigate [:actions/navigate "/portfolio/optimize/draft"]]
-                    (if (= :solved run-kind)
-                      (and (= draft-navigate
-                              (first (get-in results-button [1 :on :click])))
-                           (= draft-navigate
-                              (first (get-in rebalance-button [1 :on :click]))))
-                      (and (nil? results-button)
-                           (nil? rebalance-button))))))]
+                    (case run-kind
+                      :solved (and (= draft-navigate
+                                      (first (get-in results-button [1 :on :click])))
+                                   (= draft-navigate
+                                      (first (get-in rebalance-button [1 :on :click])))
+                                   (= [draft-navigate] sidebar-results-click)
+                                   (= [draft-navigate
+                                       [:actions/open-portfolio-optimizer-execution]]
+                                      sidebar-rebalance-click))
+                      :infeasible (and (nil? results-button)
+                                       (nil? rebalance-button))
+                      :none (and (nil? results-button)
+                                 (nil? rebalance-button)
+                                 (nil? sidebar-results-click)
+                                 (nil? sidebar-rebalance-click))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))

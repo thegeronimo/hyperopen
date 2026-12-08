@@ -4,6 +4,7 @@
             [clojure.test.check :as tc]
             [clojure.test.check.generators :as gen]
             [clojure.test.check.properties :as prop]
+            [hyperopen.app.startup :as app-startup]
             [hyperopen.portfolio.actions :as portfolio-actions]
             [hyperopen.runtime.action-adapters.navigation :as navigation]
             [hyperopen.runtime.effect-order-contract :as effect-order-contract]))
@@ -274,4 +275,28 @@
                                                         (remove route-module-load? effects)))))
                          (not (contract-accepts? :actions/navigate-mobile-header-menu
                                                  (mobile-menu-effects duplicated)))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(def ^:private route-change-defer-opts-gen
+  (gen/hash-map
+   :defer-trade-chart? gen/boolean
+   :defer-trading-indicators? gen/boolean
+   :defer-account-surfaces? gen/boolean
+   :defer-account-tab-modules? gen/boolean))
+
+(deftest route-change-loads-deferred-route-module-first-property-test
+  (let [result (tc/quick-check
+                200
+                (prop/for-all [state state-gen
+                               target route-gen
+                               defer-opts (gen/one-of [(gen/return nil) route-change-defer-opts-gen])]
+                  (let [effects (vec (if defer-opts
+                                       (#'app-startup/route-change-effects state target defer-opts)
+                                       (#'app-startup/route-change-effects state target)))
+                        module-effects (filterv route-module-load? effects)]
+                    (if (deferred-route? target)
+                      (and (= [[:effects/load-route-module (normalized-target target)]]
+                              module-effects)
+                           (route-module-load? (first effects)))
+                      (empty? module-effects)))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))

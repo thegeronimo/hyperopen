@@ -6,9 +6,7 @@
             [hyperopen.portfolio.optimizer.application.history-loader :as history-loader]
             [hyperopen.portfolio.optimizer.application.history-loader-fixtures :as fixtures]
             [hyperopen.portfolio.optimizer.application.history-loader.alignment :as alignment]
-            [hyperopen.portfolio.optimizer.application.request-builder :as request-builder]
-            [hyperopen.portfolio.optimizer.application.setup-readiness :as setup-readiness]
-            [hyperopen.portfolio.optimizer.application.view-model.universe :as universe-vm]))
+            [hyperopen.portfolio.optimizer.application.request-builder :as request-builder]))
 
 (def ^:private base-ms
   (fixtures/day-start-ms "2025-01-01"))
@@ -210,15 +208,31 @@
 (def ^:private private-days-gen
   (gen/fmap (comp vec sort) (gen/set (gen/choose 0 30) {:min-elements 2 :max-elements 6})))
 
+(def ^:private short-windows-longest-first
+  [:six-month :three-month :month :week :day])
+
+(def ^:private shared-short-windows-gen
+  (gen/fmap (fn [chosen] (filterv (set chosen) short-windows-longest-first))
+            (gen/set shared-window-gen {:min-elements 1 :max-elements 4})))
+
+(defn- window-days-gen
+  [window-idx]
+  (let [block-start (+ 400 (* 40 window-idx))]
+    (gen/fmap (comp vec sort)
+              (gen/set (gen/choose block-start (+ block-start 30))
+                       {:min-elements 2 :max-elements 8}))))
+
 (def ^:private common-window-case-gen
-  (gen/bind (gen/choose 2 3)
-            (fn [vault-count]
+  (gen/bind (gen/tuple (gen/choose 2 3) shared-short-windows-gen)
+            (fn [[vault-count shared-windows]]
               (gen/hash-map :vault-count (gen/return vault-count)
                             :private-days (gen/vector private-days-gen vault-count)
-                            :shared-window shared-window-gen
-                            :shared-days (gen/fmap (comp vec sort)
-                                                   (gen/set (gen/choose 400 430)
-                                                            {:min-elements 2 :max-elements 8}))
+                            :shared-windows (gen/return shared-windows)
+                            :days-by-window (gen/fmap #(zipmap shared-windows %)
+                                                      (apply gen/tuple
+                                                             (map window-days-gen
+                                                                  (range (count shared-windows)))))
+                            :declared-shortest-first? gen/boolean
                             :pnls (gen/vector (pnl-vector-gen 8) vault-count)))))
 
 (defn- private-block-times
@@ -271,29 +285,37 @@
                 :required min-observations}
                gap))))))
 
-(deftest vaults-without-overlapping-preferred-windows-fall-back-to-a-shared-window-property-test
+(deftest vaults-without-overlapping-preferred-windows-fall-back-to-the-longest-shared-window-property-test
   (quick-check-passes?
-   (prop/for-all [{:keys [vault-count private-days shared-window shared-days pnls]} common-window-case-gen]
+   (prop/for-all [{:keys [vault-count private-days shared-windows days-by-window
+                          declared-shortest-first? pnls]}
+                  common-window-case-gen]
      (let [vaults (mapv vault-instrument (range vault-count))
-           shared-times (mapv #(day-time % 0) shared-days)
+           longest-window (first shared-windows)
+           times-for (fn [window] (mapv #(day-time % 0) (get days-by-window window)))
+           declared-windows (if declared-shortest-first? (reverse shared-windows) shared-windows)
            details (into {}
                          (map (fn [idx]
                                 (let [private-times (private-block-times idx (nth private-days idx))
-                                      pnl (nth pnls idx)]
+                                      pnl (nth pnls idx)
+                                      summary (fn [times] (summary-at times (take (count times) pnl)))]
                                   [(:vault-address (nth vaults idx))
-                                   {:portfolio {:one-year (summary-at private-times (take (count private-times) pnl))
-                                                shared-window (summary-at shared-times (take (count shared-times) pnl))}}])))
+                                   {:portfolio (into (array-map :one-year (summary private-times))
+                                                     (map (fn [window] [window (summary (times-for window))]))
+                                                     declared-windows)}])))
                          (range vault-count))
            aligned (alignment/align-history-inputs
                     {:universe vaults
                      :vault-details-by-address details
-                     :as-of-ms (day-time 431 0)
+                     :as-of-ms (day-time 600 0)
                      :stale-after-ms (* 2 day-ms)})]
-       (and (= shared-times (:calendar aligned))
+       (and (= (times-for longest-window) (:calendar aligned))
             (= (mapv :instrument-id vaults) (eligible-ids aligned))
             (not (common-history-gap? aligned))
             (every-series-fills-calendar? aligned)
-            (= {:kind :common-vault-window :window shared-window :observations (count shared-times)}
+            (= {:kind :common-vault-window
+                :window longest-window
+                :observations (count (times-for longest-window))}
                (:alignment-source aligned)))))))
 
 (def ^:private derived-one-year-case-gen
@@ -342,86 +364,3 @@
             (every-series-fills-calendar? aligned)
             (= {:kind :common-vault-window :window :one-year :observations (count calendar)}
                (:alignment-source aligned)))))))
-
-(def ^:private readiness-ids
-  ["perp:A" "perp:B" "perp:C" "vault:0xa" "vault:0xb" "perp:D"])
-
-(def ^:private per-instrument-warning-gen
-  (gen/elements [:missing-candle-history :missing-vault-history
-                 :insufficient-candle-history :insufficient-vault-history]))
-
-(def ^:private readiness-case-gen
-  (gen/bind (gen/fmap vec (gen/shuffle readiness-ids))
-            (fn [ids]
-              (gen/hash-map :requested (gen/fmap #(vec (take % ids)) (gen/choose 1 (count ids)))
-                            :aligned-mask (gen/vector gen/boolean (count ids))
-                            :warning-codes (gen/vector (gen/one-of [(gen/return nil) per-instrument-warning-gen])
-                                                       (count ids))
-                            :common-gap? gen/boolean))))
-
-(defn- readiness-from
-  [{:keys [requested aligned-mask warning-codes common-gap?]}]
-  (let [aligned (keep-indexed (fn [idx id] (when (nth aligned-mask idx) id)) requested)
-        warnings (keep-indexed (fn [idx id]
-                                 (when-let [code (nth warning-codes idx)]
-                                   {:code code :instrument-id id}))
-                               requested)]
-    {:request {:requested-universe (mapv (fn [id] {:instrument-id id}) requested)
-               :universe (mapv (fn [id] {:instrument-id id}) aligned)
-               :warnings (cond-> (vec warnings)
-                           common-gap? (conj {:code :insufficient-common-history
-                                              :observations 1
-                                              :required 2}))}
-     :warnings []}))
-
-(defn- unwarned-unaligned-ids
-  [{:keys [requested aligned-mask warning-codes]}]
-  (keep-indexed (fn [idx id]
-                  (when (and (not (nth aligned-mask idx)) (nil? (nth warning-codes idx)))
-                    id))
-                requested))
-
-(def ^:private status-for-per-instrument-warning
-  {:missing-candle-history :missing
-   :missing-vault-history :missing
-   :insufficient-candle-history :insufficient
-   :insufficient-vault-history :insufficient})
-
-(defn- expected-history-status-by-id
-  [{:keys [requested aligned-mask warning-codes common-gap?]}]
-  (into {}
-        (map-indexed (fn [idx id]
-                       [id (cond
-                             (some? (nth warning-codes idx))
-                             (status-for-per-instrument-warning (nth warning-codes idx))
-
-                             (nth aligned-mask idx)
-                             :aligned
-
-                             common-gap?
-                             :loaded-but-misaligned
-
-                             :else
-                             :missing)]))
-        requested))
-
-(deftest every-requested-asset-reads-its-warning-then-alignment-then-shared-gap-status-property-test
-  (quick-check-passes?
-   200
-   (prop/for-all [readiness-case readiness-case-gen]
-     (= (expected-history-status-by-id readiness-case)
-        (setup-readiness/history-status-by-instrument (readiness-from readiness-case))))))
-
-(deftest universe-rows-show-a-shared-gap-for-misaligned-loaded-assets-property-test
-  (quick-check-passes?
-   200
-   (prop/for-all [readiness-case (gen/fmap #(assoc % :common-gap? true) readiness-case-gen)
-                  load-status (gen/elements [:succeeded :idle :failed])]
-     (let [readiness (readiness-from readiness-case)
-           status-by-id (setup-readiness/history-status-by-instrument readiness)
-           history-load-state {:status load-status :request-signature {:universe []}}]
-       (every? (fn [id]
-                 (= :shared-gap
-                    (universe-vm/selected-history-status {} readiness history-load-state status-by-id
-                                                         {:instrument-id id :coin id :market-type :perp})))
-               (unwarned-unaligned-ids readiness-case))))))

@@ -263,6 +263,48 @@
                             @store)))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
+(defn- synchronous-rejected
+  [err settled]
+  (let [thenable #js {}]
+    (set! (.-then thenable) (fn [_] thenable))
+    (set! (.-catch thenable)
+          (fn [on-error]
+            (let [outcome (on-error err)]
+              (reset! settled outcome)
+              (when (instance? js/Promise outcome)
+                (.catch outcome (fn [_] nil))))
+            thenable))
+    thenable))
+
+(deftest startup-default-clearinghouse-fetch-records-error-only-for-current-account-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [active-address hex-address-gen
+                               other-address hex-address-gen
+                               current? gen/boolean
+                               shout? gen/boolean
+                               message (gen/fmap #(str "clearinghouse request failed " %) gen/nat)]
+                  (let [requested (cond-> (if current? active-address other-address)
+                                    shout? str/upper-case)
+                        settled (atom ::never-handled)
+                        store (atom {:wallet {:address active-address}
+                                     :webdata2 {:clearinghouseState {:marginSummary {:accountValue -1}}}
+                                     :perp-dex-clearinghouse {"xyz" {:marginSummary {}}}})
+                        before @store
+                        deps (startup-collaborators/startup-base-deps
+                              {:api {:request-clearinghouse-state! (fn [& _]
+                                                                     (synchronous-rejected {:message message} settled))}})
+                        stores? (= (str/lower-case requested) (str/lower-case active-address))]
+                    ((:fetch-default-clearinghouse-state! deps) store requested)
+                    (and (instance? js/Promise @settled)
+                         (= before (dissoc @store
+                                           :perp-dex-clearinghouse-error
+                                           :perp-dex-clearinghouse-error-category))
+                         (= (when stores? message)
+                            (:perp-dex-clearinghouse-error @store))
+                         (= stores? (contains? @store :perp-dex-clearinghouse-error-category))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
 (deftest startup-collaborators-prefer-overrides-else-wire-subscription-errors-and-watcher-without-webdata2-property-test
   (let [result (tc/quick-check
                 150

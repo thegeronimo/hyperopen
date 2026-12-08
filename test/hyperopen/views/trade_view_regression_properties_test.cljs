@@ -1,9 +1,11 @@
 (ns hyperopen.views.trade-view-regression-properties-test
-  (:require [cljs.test :refer-macros [deftest is]]
+  (:require [cljs.test :refer-macros [async deftest is]]
             [clojure.test.check :as tc]
             [clojure.test.check.generators :as gen]
             [clojure.test.check.properties :as prop :include-macros true]
+            [goog.object :as gobj]
             [hyperopen.account-tab-modules :as account-tab-modules]
+            [hyperopen.runtime.effect-adapters :as effect-adapters]
             [hyperopen.test-support.hiccup :as hiccup]
             [hyperopen.views.account-info.tab-registry :as tab-registry]
             [hyperopen.views.account-info.test-support.fixtures :as fixtures]
@@ -13,7 +15,8 @@
             [hyperopen.views.portfolio.test-support :as portfolio-support]
             [hyperopen.views.portfolio-view :as portfolio-view]
             [hyperopen.views.trade-view :as trade-view]
-            [hyperopen.views.trade.test-support :as support]))
+            [hyperopen.views.trade.test-support :as support]
+            [shadow.loader :as loader]))
 
 (def ^:private lazy-tabs
   (filterv account-tab-modules/lazy-tab? tab-registry/available-tabs))
@@ -249,3 +252,147 @@
                             (hiccup/collect-strings flagged))
                          (nil? (hiccup/find-first-node flagged spinner-node?))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(def ^:private chunk-name-by-lazy-tab
+  {:positions "account_positions_outcomes"
+   :outcomes "account_positions_outcomes"
+   :open-orders "account_orders"
+   :order-history "account_orders"
+   :trade-history "account_activity"
+   :twap "account_activity"
+   :funding-history "account_funding_history"})
+
+(def ^:private chunk-load-case-gen
+  (gen/hash-map :tab (gen/elements lazy-tabs)
+                :timeout-ms (gen/choose 1 600000)
+                :chunk-fate (gen/elements [:never-arrives :arrives-after-timeout :arrives-in-time])
+                :entry (gen/elements [:loader :effect])))
+
+(defn- export-slot
+  [tab]
+  (let [path (get @#'account-tab-modules/exported-paths-by-tab tab)]
+    {:parent (reduce (fn [parent segment]
+                       (or (gobj/get parent segment)
+                           (let [child #js {}]
+                             (gobj/set parent segment child)
+                             child)))
+                     (or (some-> js/goog .-global) js/globalThis)
+                     (butlast path))
+     :export-name (last path)}))
+
+(defn- set-export!
+  [{:keys [parent export-name]} renderer]
+  (if (some? renderer)
+    (gobj/set parent export-name renderer)
+    (gobj/remove parent export-name)))
+
+(defn- start-chunk-load!
+  [{:keys [tab timeout-ms entry] :as chunk-case} timers]
+  (let [store (atom {:account-tab-modules (account-tab-modules/default-state)})
+        requested (atom [])
+        outcome (atom :pending)
+        chunk-arrival (atom nil)]
+    (account-tab-modules/reset-account-tab-module-state!)
+    (with-redefs [account-tab-modules/module-load-timeout-ms timeout-ms
+                  loader/loaded? (constantly false)
+                  loader/load (fn [chunk-name]
+                                (swap! requested conj chunk-name)
+                                (js/Promise. (fn [resolve _] (reset! chunk-arrival resolve))))]
+      (-> (if (= :effect entry)
+            (effect-adapters/load-account-tab-module-effect nil store tab)
+            (account-tab-modules/load-account-tab-module! store tab))
+          (.then (fn [value] (reset! outcome [:resolved value]))
+                 (fn [err] (reset! outcome [:rejected (.-message err)])))))
+    {:chunk-case chunk-case
+     :store store
+     :requested @requested
+     :outcome outcome
+     :chunk-arrival @chunk-arrival
+     :scheduled @timers
+     :pending-while-in-flight? (and (account-tab-modules/tab-loading? @store tab)
+                                    (nil? (account-tab-modules/tab-error @store tab)))}))
+
+(defn- settle-chunk!
+  [{:keys [chunk-case chunk-arrival scheduled]}]
+  (let [fire-timeout! (fn [] (doseq [{:keys [callback]} scheduled] (callback)))]
+    (when chunk-arrival
+      (case (:chunk-fate chunk-case)
+        :never-arrives (fire-timeout!)
+        :arrives-after-timeout (do (fire-timeout!) (chunk-arrival nil))
+        :arrives-in-time (chunk-arrival nil)))))
+
+(defn- chunk-load-violations
+  [{:keys [chunk-case store requested outcome scheduled pending-while-in-flight?]} renderer cleared]
+  (let [{:keys [tab timeout-ms chunk-fate entry]} chunk-case
+        chunk-name (get chunk-name-by-lazy-tab tab)
+        module-id (account-tab-modules/module-id-for-tab tab)
+        timeout-message (str "Timed out loading account tab module: " chunk-name)
+        modules (:account-tab-modules @store)
+        checks (merge
+                {:requested-chunk (= [chunk-name] requested)
+                 :pending-while-in-flight pending-while-in-flight?
+                 :one-timer-at-the-bound (= [timeout-ms] (mapv :delay-ms scheduled))
+                 :not-left-loading (not (contains? (:loading modules) module-id))}
+                (if (= :arrives-in-time chunk-fate)
+                  {:resolves-renderer (= [:resolved renderer] @outcome)
+                   :marked-loaded (contains? (:loaded modules) module-id)
+                   :no-error (nil? (get-in modules [:errors module-id]))
+                   :timer-cancelled (= (mapv :timer-id scheduled) cleared)}
+                  {:outcome (= (if (= :effect entry)
+                                 [:resolved nil]
+                                 [:rejected timeout-message])
+                               @outcome)
+                   :not-loaded (not (contains? (:loaded modules) module-id))
+                   :timeout-recorded (= timeout-message (get-in modules [:errors module-id]))}))]
+    (not-empty (vec (keep (fn [[check held?]] (when-not held? check)) checks)))))
+
+(defn- run-chunk-case!
+  [real-set-timeout chunk-case]
+  (js/Promise.
+   (fn [resolve _]
+     (let [timers (atom [])
+           cleared (atom [])
+           slot (export-slot (:tab chunk-case))
+           original-export (gobj/get (:parent slot) (:export-name slot))
+           renderer (fn [_] chunk-case)]
+       (gobj/set js/globalThis "setTimeout"
+                 (fn [callback delay-ms]
+                   (let [timer-id (js-obj)]
+                     (swap! timers conj {:callback callback :delay-ms delay-ms :timer-id timer-id})
+                     timer-id)))
+       (gobj/set js/globalThis "clearTimeout" (fn [timer-id] (swap! cleared conj timer-id)))
+       (set-export! slot nil)
+       (let [trial (start-chunk-load! chunk-case timers)]
+         (when (= :arrives-in-time (:chunk-fate chunk-case))
+           (set-export! slot renderer))
+         (settle-chunk! trial)
+         (real-set-timeout
+          (fn []
+            (let [violations (chunk-load-violations trial renderer @cleared)]
+              (set-export! slot original-export)
+              (account-tab-modules/reset-account-tab-module-state!)
+              (resolve (when violations
+                         {:chunk-case chunk-case :violations violations :outcome @(:outcome trial)}))))
+          0))))))
+
+(deftest lazy-tab-chunk-load-is-bounded-by-the-timeout-and-the-effect-never-rejects-property-test
+  (async done
+    (let [real-set-timeout js/setTimeout
+          real-clear-timeout js/clearTimeout
+          chunk-cases (gen/sample chunk-load-case-gen 100)]
+      (-> (reduce (fn [chain chunk-case]
+                    (.then chain
+                           (fn [failures]
+                             (.then (run-chunk-case! real-set-timeout chunk-case)
+                                    (fn [failure] (cond-> failures failure (conj failure)))))))
+                  (js/Promise.resolve [])
+                  chunk-cases)
+          (.then (fn [failures]
+                   (is (= 6 (count (set (map (juxt :chunk-fate :entry) chunk-cases)))))
+                   (is (empty? failures) (pr-str (take 3 failures)))))
+          (.catch (fn [err]
+                    (is false (str "Unexpected error: " err))))
+          (.then (fn [_]
+                   (gobj/set js/globalThis "setTimeout" real-set-timeout)
+                   (gobj/set js/globalThis "clearTimeout" real-clear-timeout)
+                   (done)))))))

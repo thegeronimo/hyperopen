@@ -7,6 +7,7 @@
             [hyperopen.portfolio.optimizer.actions.default-assumptions :as default-assumption-actions]
             [hyperopen.portfolio.optimizer.application.default-assumptions :as default-assumptions]
             [hyperopen.portfolio.optimizer.application.history-loader.api-v2 :as api-v2]
+            [hyperopen.portfolio.optimizer.application.history-loader.normalization :as normalization]
             [hyperopen.portfolio.optimizer.application.view-model :as view-model]
             [hyperopen.portfolio.optimizer.application.view-model.setup-history-assumption-queue :as queue-vm]
             [hyperopen.portfolio.optimizer.contracts :as contracts]))
@@ -270,4 +271,91 @@
                                 (= (:max-weight rec) (:max-weight entry))
                                 (= :vault-own-history (get-in entry [:metadata :source]))
                                 (= [{:instrument-id instrument-id :held []}] (:applied plan))))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(def ^:private one-year-cutoff-ms (.getTime (js/Date. "2025-10-16T00:00:00.000Z")))
+
+(def ^:private two-year-cutoff-ms (.getTime (js/Date. "2024-10-16T00:00:00.000Z")))
+
+(def ^:private window-edge-sampling-gen
+  (gen/let [span-hours (gen/elements [(* 365 24) (* 730 24)])
+            intervals (gen/elements [20 24 30 40 60 73])]
+    {:samples (inc intervals) :gap-hours (/ span-hours intervals)}))
+
+(def ^:private window-sampling-gen
+  (gen/frequency
+   [[4 (gen/let [samples (gen/choose 20 90)
+                 gap-hours (gen/choose 12 900)]
+         {:samples samples :gap-hours gap-hours})]
+    [1 window-edge-sampling-gen]]))
+
+(def ^:private window-portfolio-gen
+  (gen/let [{:keys [samples gap-hours] :as sampling} window-sampling-gen
+            month-samples (gen/choose 20 47)
+            month? gen/boolean]
+    {:sampling sampling
+     :portfolio (cond-> {:all-time (summary samples (* gap-hours hour-ms))}
+                  month? (assoc :month (summary month-samples (* 16 hour-ms))))}))
+
+(defn- sample-times
+  [{:keys [samples gap-hours]}]
+  (mapv #(- now-ms (* gap-hours hour-ms (- samples 1 %))) (range samples)))
+
+(defn- reaches-back-past?
+  [times cutoff-ms]
+  (boolean (some #(<= % cutoff-ms) times)))
+
+(defn- clipped-times
+  [times cutoff-ms]
+  (if (reaches-back-past? times cutoff-ms)
+    (into [cutoff-ms] (filter #(> % cutoff-ms)) times)
+    times))
+
+(defn- median-of
+  [values]
+  (let [sorted (vec (sort values))
+        mid (quot (count sorted) 2)]
+    (if (odd? (count sorted))
+      (nth sorted mid)
+      (/ (+ (nth sorted (dec mid)) (nth sorted mid)) 2))))
+
+(defn- lane-ready-times?
+  [times]
+  (let [span-days (/ (- (peek times) (first times)) day-ms)
+        gap-days (mapv (fn [[a b]] (/ (- b a) day-ms)) (partition 2 1 times))]
+    (and (>= (count times) 30)
+         (>= span-days 90)
+         (or (> (median-of gap-days) 3)
+             (< (/ (count gap-days) span-days) 0.5)))))
+
+(defn- expected-leading-windows
+  [sampling]
+  (let [all-time (sample-times sampling)
+        two-year (clipped-times all-time two-year-cutoff-ms)
+        one-year (clipped-times all-time one-year-cutoff-ms)
+        lane (cond
+               (lane-ready-times? two-year) [:sparse-two-year two-year]
+               (lane-ready-times? all-time) [:sparse-all-time all-time]
+               :else nil)
+        derived (when (and (reaches-back-past? all-time one-year-cutoff-ms)
+                           (>= (count one-year) 3))
+                  [:derived-one-year one-year])
+        derived-leads? (or (nil? lane)
+                           (and derived (lane-ready-times? one-year)))
+        ordered (remove nil? (if derived-leads? [derived lane] [lane derived]))]
+    (if (and (seq ordered) (apply = (map second ordered)))
+      (vec (take 1 ordered))
+      (vec ordered))))
+
+(deftest vault-windows-lead-with-the-shallowest-lane-ready-clip-unless-one-year-qualifies-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [{:keys [sampling portfolio]} window-portfolio-gen]
+                  (let [expected (expected-leading-windows sampling)
+                        candidates (mapv (juxt :source #(mapv :time-ms (:history %)))
+                                         (normalization/vault-history-candidates
+                                          {:portfolio portfolio}))]
+                    (and (= expected (vec (take (count expected) candidates)))
+                         (not-any? #{:sparse-two-year :sparse-all-time :derived-one-year}
+                                   (map first (drop (count expected) candidates)))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))

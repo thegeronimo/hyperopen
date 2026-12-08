@@ -397,3 +397,58 @@
                          (true? (:open (hiccup/node-attrs editor)))
                          (= counted? (str/ends-with? health-text (issue-suffix issue-count)))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(defn- sync-payloads
+  [effects]
+  (into []
+        (comp (filter #(= :effects/sync-portfolio-optimizer-view-library (first %)))
+              (map second))
+        effects))
+
+(defn- authored-absolute-view?
+  [instrument-id view]
+  (and (= :absolute (:kind view))
+       (= instrument-id (:instrument-id view))))
+
+(deftest reset-to-implied-drops-the-authored-view-and-forgets-its-library-entry-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [{:keys [state views]} draft-state-gen
+                               instrument-id (gen/elements (conj id-pool "perp:OUTSIDE"))]
+                  (let [typing-buffers {(keyword instrument-id) {:return-text "12"}
+                                        :perp:KEPT {:return-text "3"}}
+                        effects (draft-actions/remove-portfolio-optimizer-objective-menu-view
+                                 (-> state
+                                     (assoc-in contracts/ui-objective-menu-view-drafts-path
+                                               typing-buffers)
+                                     (assoc-in contracts/ui-objective-menu-view-order-path
+                                               [instrument-id "perp:KEPT"]))
+                                 instrument-id)
+                        black-litterman? (= :black-litterman
+                                            (get-in state (conj contracts/draft-return-model-path :kind)))
+                        authored? (boolean (some #(authored-absolute-view? instrument-id %) views))
+                        [saved-buffers] (saved-value effects contracts/ui-objective-menu-view-drafts-path)
+                        [saved-order] (saved-value effects contracts/ui-objective-menu-view-order-path)
+                        saved-views (saved-value effects contracts/draft-return-model-views-path)]
+                    (and (= {:perp:KEPT {:return-text "3"}} saved-buffers)
+                         (not (some #{instrument-id} saved-order))
+                         (some #{"perp:KEPT"} saved-order)
+                         (if (and black-litterman? authored?)
+                           (and (= [{:upserts [] :removes [instrument-id]}] (sync-payloads effects))
+                                (= [(filterv #(not (authored-absolute-view? instrument-id %)) views)]
+                                   (mapv vec saved-views)))
+                           (and (empty? (sync-payloads effects))
+                                (nil? saved-views)))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(deftest choosing-black-litterman-return-model-restores-remembered-views-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [scenario draft-state-gen
+                               kind (gen/elements [:black-litterman "black-litterman"])]
+                  (let [effects (draft-actions/set-portfolio-optimizer-return-model-kind
+                                 (:state scenario) kind)
+                        [return-model] (saved-value effects contracts/draft-return-model-path)]
+                    (and (= :black-litterman (:kind return-model))
+                         (views-only-from-draft-or-library? scenario (:views return-model))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))

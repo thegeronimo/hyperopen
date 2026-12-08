@@ -61,9 +61,19 @@
                                other-pick (gen/choose 0 100)]
                   (let [resolver (spot-token-labels/resolver spot-meta)
                         other-index (nth (sort (keys by-index)) (mod other-pick (count by-index)))
-                        coin (:coin (first pairs))]
-                    (and (= (get by-index other-index)
-                            (:base (spot-token-labels/display-fields resolver coin other-index)))
+                        coin (:coin (first pairs))
+                        other-name (get by-index other-index)
+                        expected {:base other-name :symbol (str other-name "/USDC")}
+                        token-forms [other-index
+                                     (str other-index)
+                                     (str "@" other-index)
+                                     (str " @" other-index " ")]]
+                    (and (every? #(= expected (spot-token-labels/display-fields resolver coin %))
+                                 token-forms)
+                         (every? #(= expected (spot-token-labels/display-fields resolver "@9999" %))
+                                 token-forms)
+                         (nil? (spot-token-labels/display-fields resolver "@9999" "@"))
+                         (nil? (spot-token-labels/display-fields resolver "@9999" (str missing-index)))
                          (nil? (spot-token-labels/display-fields resolver "@9999" nil))
                          (nil? (spot-token-labels/display-fields resolver "@9999" missing-index))
                          (nil? (spot-token-labels/display-fields resolver "@9999" (str "@" missing-index)))))))]

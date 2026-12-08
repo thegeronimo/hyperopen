@@ -183,11 +183,54 @@
                                direction (gen/elements [:asc :desc])]
                   (sorting/reset-open-orders-sort-cache!)
                   (let [sort-state {:column "Coin" :direction direction}
-                        cold (sorting/memoized-sorted-open-orders orders :all sort-state market-by-key "")
                         _ (sorting/memoized-sorted-open-orders orders :all sort-state prior-market "")
-                        warm (sorting/memoized-sorted-open-orders orders :all sort-state market-by-key "")]
-                    (and (labels-follow-coin-sort? cold orders market-by-key direction)
-                         (labels-follow-coin-sort? warm orders market-by-key direction)))))]
+                        after-prior (sorting/memoized-sorted-open-orders orders :all sort-state market-by-key "")
+                        repeated (sorting/memoized-sorted-open-orders orders :all sort-state market-by-key "")]
+                    (and (labels-follow-coin-sort? after-prior orders market-by-key direction)
+                         (= after-prior repeated)))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(def ^:private ordered-spot-labels
+  ["AAA" "MMM" "ZZZ"])
+
+(defn- spot-market-by-key
+  [labels]
+  (into {}
+        (map (fn [coin label]
+               [(str "spot:" coin)
+                {:coin coin
+                 :symbol (str label "/USDC")
+                 :base label
+                 :market-type :spot}])
+             spot-coins
+             labels)))
+
+(def ^:private relabelled-spot-orders-gen
+  (gen/fmap (fn [[labels [first-coin second-coin] orders]]
+              {:prior-market (spot-market-by-key labels)
+               :market-by-key (spot-market-by-key (map {"AAA" "ZZZ" "MMM" "MMM" "ZZZ" "AAA"} labels))
+               :orders (vec (map-indexed #(assoc %2 :oid (inc %1))
+                                         (concat [(assoc (first orders) :coin first-coin)
+                                                  (assoc (second orders) :coin second-coin)]
+                                                 (drop 2 orders))))})
+            (gen/tuple (gen/shuffle ordered-spot-labels)
+                       (gen/fmap #(take 2 %) (gen/shuffle spot-coins))
+                       (gen/vector order-gen 2 8))))
+
+(deftest memoized-coin-sort-follows-relabelled-markets-for-same-orders-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [{:keys [orders prior-market market-by-key]} relabelled-spot-orders-gen
+                               direction (gen/elements [:asc :desc])
+                               coin-search (gen/elements ["" "a" "z" "m"])]
+                  (sorting/reset-open-orders-sort-cache!)
+                  (let [sort-state {:column "Coin" :direction direction}
+                        _ (sorting/memoized-sorted-open-orders orders :all sort-state prior-market "")
+                        unfiltered (sorting/memoized-sorted-open-orders orders :all sort-state market-by-key "")
+                        searched (sorting/memoized-sorted-open-orders orders :all sort-state market-by-key coin-search)
+                        searched-labels (map #(display-label (:coin %) market-by-key) searched)]
+                    (and (labels-follow-coin-sort? unfiltered orders market-by-key direction)
+                         (non-decreasing? (if (= :asc direction) searched-labels (reverse searched-labels)))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (defn- rendered-coin-labels

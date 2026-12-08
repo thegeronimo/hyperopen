@@ -84,20 +84,6 @@
                          (every? kept (filter far? all-pairs))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
-(def ^:private upward-spike-closes-gen
-  (gen/let [n (gen/choose 3 40)
-            base (gen/choose 1 1000)
-            steps (gen/vector (gen/choose -5 5) n)
-            raw-positions (gen/vector (gen/choose 1 (max 1 (- n 2))) 0 4)
-            factors (gen/vector (gen/choose 50 1000) 4)]
-    (let [clean (reductions (fn [close step] (* close (+ 1 (/ step 100))))
-                            base
-                            (rest steps))
-          positions (isolate-positions raw-positions)
-          spikes (zipmap positions factors)]
-      {:closes (vec (map-indexed (fn [idx close] (* close (get spikes idx 1))) clean))
-       :spike-rows (set positions)})))
-
 (defn- point-rows
   [closes]
   (mapv (fn [row]
@@ -105,10 +91,10 @@
            :return (naive-return closes [(dec row) row])})
         (range 1 (count closes))))
 
-(deftest point-level-returns-drop-an-upward-price-spike-and-its-revert-property-test
+(deftest point-level-returns-drop-a-price-spike-and-its-revert-in-either-direction-property-test
   (let [result (tc/quick-check
                 200
-                (prop/for-all [{:keys [closes spike-rows]} upward-spike-closes-gen]
+                (prop/for-all [{:keys [closes spike-rows]} corrupted-closes-gen]
                   (let [kept (calendar/point-return-map (point-rows closes))
                         kept-rows (set (map #(/ % day-ms) (keys kept)))
                         touches? (fn [row]

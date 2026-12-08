@@ -4,7 +4,8 @@
             [clojure.test.check.generators :as gen]
             [clojure.test.check.properties :as prop :include-macros true]
             [hyperopen.vol-range.contracts :as contracts]
-            [hyperopen.vol-range.domain.report-marks :as marks]))
+            [hyperopen.vol-range.domain.report-marks :as marks]
+            [hyperopen.vol-range.infrastructure.report-reads :as report-reads]))
 
 (def ^:private hour 3600000)
 (def ^:private margin (:mark-clock-margin-ms contracts/report-policy))
@@ -93,4 +94,33 @@
                     (and (= (if (< from expected-end) [[from expected-end]] []) (vec (:covered entry)))
                          (every? #(and (<= from %) (< % to) (< % bound)) (keys (:closes entry)))
                          (every? pos? (map js/parseFloat (vals (:closes entry))))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(defn- first-candle-request [from-ms to-ms]
+  (let [requests (atom [])
+        post-info! (fn [body _opts]
+                     (swap! requests conj (get body "req"))
+                     (js/Promise.resolve []))]
+    (report-reads/read-hourly-candles! post-info! {:coin "VRT" :from-ms from-ms :to-ms to-ms
+                                                   :now-ms! (constantly 0)})
+    (first @requests)))
+
+(defn- end-exclusive-venue-returns? [request open-ms]
+  (and (<= (get request "startTime") open-ms)
+       (< open-ms (get request "endTime"))))
+
+(deftest first-candle-page-reaches-the-candle-opening-at-the-window-end-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [to-hour (gen/choose 1 500000)
+                               span-hours (gen/choose 1 30000)
+                               from-offset (gen/choose 0 (dec hour))]
+                  (let [to-ms (* hour to-hour)
+                        from-ms (- to-ms (* hour span-hours) from-offset)
+                        request (first-candle-request from-ms to-ms)
+                        end (get request "endTime")]
+                    (and (= "1h" (get request "interval"))
+                         (< to-ms end (+ to-ms hour))
+                         (end-exclusive-venue-returns? request to-ms)
+                         (end-exclusive-venue-returns? request (- to-ms hour))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))

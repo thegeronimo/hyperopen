@@ -83,7 +83,7 @@
 (deftest untouched-default-draft-plan-never-solves-to-all-cash-property-test
   (let [{:keys [net-min net-max]} (:constraints (defaults/default-draft))
         result (tc/quick-check
-                40
+                100
                 (prop/for-all [universe-case default-universe-case-gen]
                   (let [solver-plan (:solver-plan (engine-context/optimization-context
                                                    (default-draft-request universe-case)))
@@ -174,7 +174,7 @@
 
 (deftest current-marker-ignores-holdings-outside-the-selected-universe-property-test
   (let [result (tc/quick-check
-                30
+                100
                 (prop/for-all [marker-case current-marker-case-gen]
                   (let [target [0.5 0.5]
                         with-outside (run-with-target (current-marker-request marker-case true) target)
@@ -191,7 +191,7 @@
 
 (deftest current-marker-holding-the-target-book-sits-on-the-target-point-property-test
   (let [result (tc/quick-check
-                25
+                100
                 (prop/for-all [marker-case current-marker-case-gen]
                   (let [first-run (run-with-target (current-marker-request marker-case true) [0.5 0.5])
                         [btc-target eth-target] (:target-weights first-run)

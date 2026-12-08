@@ -188,3 +188,46 @@
                       (and (not (:disabled? option))
                            (not (contains? option :helper))))
                     (:market-options model)))))))
+
+(def ^:private non-unit-scale-quarters-gen
+  (gen/such-that #(not= hip3-quarter-scale-denominator %)
+                 (gen/choose 0 max-scale-quarters)))
+
+(def ^:private active-market-gen
+  (gen/elements [{:hip3? false :dex "xyz" :market {:dex "xyz" :market-type :spot :coin "xyz:ABC"}}
+                 {:hip3? false :dex "xyz" :market {:dex "xyz" :market-type :spot :stable-pair? true}}
+                 {:hip3? false :dex "xyz" :market {:dex "xyz" :coin "xyz:ABC"}}
+                 {:hip3? false :dex "" :market {:dex "  " :market-type :perp :coin "BTC"}}
+                 {:hip3? true :dex "xyz" :market {:dex "xyz" :market-type :perp :coin "xyz:ABC"}}
+                 {:hip3? true :dex "xyz" :market {:dex " xyz " :market-type :perp :growth-mode? true}}]))
+
+(defn- rows-at-scale
+  [market-type referral staking tier scale]
+  (fee-schedule/fee-schedule-rows
+   market-type
+   (assoc (scenario referral staking tier)
+          :active-fee-context {:deployer-fee-scale scale})))
+
+(deftest hip3-preview-uses-dex-fee-scale-only-when-active-market-is-hip3-property-test
+  (run-property
+   200
+   (prop/for-all [market-type hip3-market-type-gen
+                  {:keys [hip3? dex market]} active-market-gen
+                  scale-quarters non-unit-scale-quarters-gen
+                  referral referral-gen
+                  staking staking-gen
+                  tier rebate-gen]
+     (let [dex-scale (/ scale-quarters hip3-quarter-scale-denominator)
+           model (fee-schedule/fee-schedule-model
+                  {:active-market market
+                   :perp-dex-fee-config-by-name {dex {:deployer-fee-scale dex-scale}}
+                   :portfolio-ui {:fee-schedule-market-type market-type
+                                  :fee-schedule-referral-discount referral
+                                  :fee-schedule-staking-tier staking
+                                  :fee-schedule-maker-rebate-tier tier}
+                   :portfolio {:user-fees nil}})
+           unit-rows (rows-at-scale market-type referral staking tier 1)
+           dex-rows (rows-at-scale market-type referral staking tier dex-scale)]
+       (and (= market-type (:selected-market-type model))
+            (not= unit-rows dex-rows)
+            (= (if hip3? dex-rows unit-rows) (:rows model)))))))

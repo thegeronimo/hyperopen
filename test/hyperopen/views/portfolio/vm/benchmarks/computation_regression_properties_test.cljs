@@ -107,6 +107,35 @@
                          (= rows (rows-for other-strategy))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
+(def ^:private empty-strategy-summary-gen
+  (gen/elements [{}
+                 {:pnlHistory [] :accountValueHistory []}
+                 {:pnlHistory nil :accountValueHistory nil}]))
+
+(deftest trader-and-vault-benchmark-rows-survive-empty-strategy-series-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [empty-summary empty-strategy-summary-gen
+                               trader history-gen
+                               vault history-gen]
+                  (let [trader-coin (str "trader:" trader-address)
+                        vault-coin (str "vault:" vault-address)
+                        trader-context (context-for (trader-state empty-summary (:summary trader))
+                                                    empty-summary
+                                                    trader-coin)
+                        vault-context (context-for (vault-state empty-summary (:summary vault))
+                                                   empty-summary
+                                                   vault-coin)]
+                    (and (empty? (:strategy-cumulative-rows trader-context))
+                         (empty? (:strategy-cumulative-rows vault-context))
+                         (rows-match-history?
+                          (get (:benchmark-cumulative-rows-by-coin trader-context) trader-coin)
+                          trader)
+                         (rows-match-history?
+                          (get (:benchmark-cumulative-rows-by-coin vault-context) vault-coin)
+                          vault)))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
 (def ^:private hour-ms
   3600000)
 
