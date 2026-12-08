@@ -32,13 +32,18 @@
 
 (defn- header-strip
   [{:keys [account-label mode armed? long-usd short-usd gross-usd projected-margin-usd
-           runner-health paper-only-warning?] :as header}
+           runner-health paper-only-warning? gate-status] :as header}
    {:keys [run-state cycle-id skip-reason runner-note]}]
   [:div {:class ["space-y-3"]}
    [:div {:class ["flex" "flex-wrap" "items-center" "gap-2"]}
     [:span {:class ["text-sm" "text-ho-text"] :data-role "strategies-account-label"} account-label]
     (shared/mode-badge mode)
     (shared/armed-badge armed?)
+    (if (= :live mode)
+      (shared/chip {:label (shared/gate-label gate-status)
+                    :tone (if (= :on gate-status) :good :neutral)
+                    :data-role "strategies-gate-chip"})
+      [:span {:class ["hidden"]}])
     (shared/run-state-chip run-state "strategies-run-state")
     (if cycle-id
       [:span {:class ["text-xs" "text-ho-text-secondary" "num"] :data-role "strategies-cycle-id"} cycle-id]
@@ -63,16 +68,32 @@
                      :text "The browser must stay open with the agent session unlocked at each scheduled step. A Sunday exit backstop is not configured."})
      [:div {:class ["hidden"]}])])
 
-(def ^:private columns
-  ["Market" "Fri mid" "Sat mid" "Own move (bps)" "Relative move (bps)" "Target $" "Size" "Executable" "Status"])
+(def ^:private base-columns
+  ["Market" "Fri mid" "Sat mid" "Own move (bps)" "Relative move (bps)" "Target $" "Size" "Executable"])
+
+(def ^:private order-columns
+  ["Filled" "Avg px" "Slippage (bps)"])
+
+(defn- columns-for
+  [show-orders?]
+  (vec (concat base-columns (when show-orders? order-columns) ["Status"])))
 
 (defn- cell
   [content & [extra]]
   [:td {:class (into ["px-3" "py-2" "text-right" "num"] extra)} content])
 
+(defn- row-status-text
+  [show-orders? eligible? exclusion-reason order-status]
+  (cond
+    (and show-orders? order-status) (shared/humanize-reason order-status)
+    eligible? "Eligible"
+    :else (shared/humanize-reason exclusion-reason)))
+
 (defn- table-row
-  [{:keys [coin ticker reference-mid signal-mid own-move-bps relative-move-bps target-usd size
-           executable-size eligible? exclusion-reason trade-href]}]
+  [show-orders?
+   {:keys [coin ticker reference-mid signal-mid own-move-bps relative-move-bps target-usd size
+           executable-size eligible? exclusion-reason trade-href
+           order-filled order-avg-px order-cost-bps order-status]}]
   [:tr {:class (into ["border-t" "border-ho-surface"] (when-not eligible? ["opacity-60"]))
         :replicant/key (str coin)
         :data-role "strategies-signal-row"}
@@ -88,34 +109,39 @@
    (cell (shared/format-signed-usd target-usd))
    (cell (shared/format-size size))
    (cell (shared/format-size executable-size))
+   (when show-orders? (cell (shared/format-size order-filled)))
+   (when show-orders? (cell (shared/format-mid order-avg-px)))
+   (when show-orders? (cell (shared/format-bps order-cost-bps)))
    [:td {:class (into ["px-3" "py-2" "text-left" "text-xs"]
                       (if eligible? ["text-ho-text"] ["text-ho-text-secondary"]))}
-    (if eligible? "Eligible" (shared/humanize-reason exclusion-reason))]])
+    (row-status-text show-orders? eligible? exclusion-reason order-status)]])
 
 (defn- empty-row
-  [reason]
+  [reason column-count]
   [:tr {:replicant/key "empty"}
    [:td {:class ["px-3" "py-8" "text-center" "text-sm" "text-ho-text-secondary"]
-         :colspan (count columns)
+         :colspan column-count
          :data-role "strategies-empty-reason"}
     reason]])
 
 (defn- signal-table
-  [rows empty-reason]
+  [rows empty-reason show-orders?]
+  (let [columns (columns-for show-orders?)
+        status-index (dec (count columns))]
   [:div {:class ["overflow-x-auto" "rounded-lg" "border" "border-ho-surface" "bg-ho-bg"]}
    [:table {:class ["w-full" "min-w-[820px]" "text-sm"] :data-role "strategies-signal-table"}
     [:thead
      (into [:tr {:class ["text-xs" "uppercase" "tracking-[0.08em]" "text-ho-text-secondary"]}]
            (map-indexed (fn [i label]
-                          [:th {:class ["px-3" "py-2" (if (or (zero? i) (= 8 i)) "text-left" "text-right")]
+                          [:th {:class ["px-3" "py-2" (if (or (zero? i) (= status-index i)) "text-left" "text-right")]
                                 :scope "col"
                                 :replicant/key label}
                            label]))
            columns)]
     (into [:tbody {:class ["text-ho-text"]}]
           (if (seq rows)
-            (map table-row rows)
-            [(empty-row empty-reason)]))]])
+            (map #(table-row show-orders? %) rows)
+            [(empty-row empty-reason (count columns))]))]]))
 
 (defn- step-log-row
   [i {:keys [step-label outcome note zone-clock local-clock]}]
@@ -191,20 +217,56 @@
                      :action [[:actions/strategies-set-dev-clock nil] [:actions/strategies-tick]]})]
     [:div {:class ["hidden"]}]))
 
+(defn- approval-panel
+  [sleeve-id {:keys [state orders-count long-usd short-usd projected-margin-usd window-end-clock answered total]}]
+  [:div {:class ["space-y-2" "rounded-lg" "border" "border-ho-warn" "bg-ho-bg" "p-3"]
+         :data-role "strategies-entry-approval"}
+   [:div {:class ["flex" "flex-wrap" "items-center" "gap-x-4" "gap-y-1" "text-sm" "text-ho-text" "num"]}
+    [:span {:data-role "strategies-approval-orders"} (str orders-count " orders")]
+    [:span (str "Long " (shared/format-usd long-usd))]
+    [:span (str "Short " (shared/format-usd short-usd))]
+    [:span (str "Projected margin " (shared/format-usd projected-margin-usd))]
+    [:span {:data-role "strategies-approval-window"} (str "Window ends " (or window-end-clock "-"))]]
+   (if (= :pending state)
+     (shared/button {:label "Approve entry"
+                     :primary? true
+                     :data-role "strategies-approve-entry"
+                     :action [[:actions/strategies-approve-entry sleeve-id]]})
+     [:div {:class ["space-y-1" "text-sm" "text-ho-text"]}
+      [:div {:data-role "strategies-approval-state"} "Approved"]
+      [:div {:class ["text-xs" "text-ho-text-secondary" "num"] :data-role "strategies-approval-progress"}
+       (str answered " of " total " orders answered")]])])
+
+(defn- residual-alert
+  [residual-count]
+  (if residual-count
+    (shared/banner {:tone :bad
+                    :data-role "strategies-residual-alert"
+                    :text (str residual-count (if (= 1 residual-count) " position" " positions")
+                               " still open after the exit window")})
+    [:div {:class ["hidden"]}]))
+
+(defn- run-detail-link
+  [run-detail-path]
+  (if run-detail-path
+    (shared/button {:label "Open run detail"
+                    :data-role "strategies-open-run-detail"
+                    :action [[:actions/navigate run-detail-path]]})
+    [:div {:class ["hidden"]}]))
+
 (defn current-run-view
-  [{:keys [header table empty-reason strategy-name sleeve-id result replay dev-clock step-log] :as model}
-   {:keys [run-note?]}]
+  [{:keys [header table empty-reason strategy-name sleeve-id result replay dev-clock step-log
+           approval show-orders? residual-count run-detail-path] :as model}
+   _opts]
   [:div {:class ["min-w-0" "flex-1" "space-y-4"] :data-role "strategies-current-run"}
    [:h1 {:class ["text-xl" "text-ho-text"]} (or strategy-name "This weekend")]
    (header-strip header model)
-   (if run-note?
-     (shared/banner {:tone :info
-                     :data-role "strategies-run-detail-note"
-                     :text "Run detail arrives with execution."})
-     [:div {:class ["hidden"]}])
-   (signal-table table empty-reason)
+   (residual-alert residual-count)
+   (if approval (approval-panel sleeve-id approval) [:div {:class ["hidden"]}])
+   (signal-table table empty-reason show-orders?)
    (step-log-list step-log)
    (if result (result-line result) [:div {:class ["hidden"]}])
+   (run-detail-link run-detail-path)
    (replay-section sleeve-id replay)
    (dev-clock-panel dev-clock)])
 

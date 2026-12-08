@@ -12,7 +12,7 @@
            (str " in " (vm/countdown-label countdown-ms))))))
 
 (defn- sleeve-row
-  [strategy-id {:keys [id mode armed? allocated-usd account-label next-step run-state]}]
+  [strategy-id {:keys [id mode armed? allocated-usd account-label next-step run-state last-run-summary]}]
   [:div {:class ["flex" "flex-wrap" "items-center" "gap-3" "rounded-lg" "border" "border-ho-surface" "px-3" "py-2"]
          :replicant/key id
          :data-role "strategies-sleeve-row"}
@@ -25,7 +25,12 @@
    [:span {:class ["text-xs" "text-ho-text-secondary"]} account-label]
    [:span {:class ["text-xs" "text-ho-text-secondary"] :data-role "strategies-sleeve-next-step"}
     (or (next-step-text next-step) "")]
-   [:div {:class ["ml-auto"]}
+   [:div {:class ["ml-auto" "flex" "gap-2"]}
+    (if (:href last-run-summary)
+      (shared/button {:label "Last run"
+                      :data-role "strategies-open-last-run"
+                      :action [[:actions/navigate (:href last-run-summary)]]})
+      [:span {:class ["hidden"]}])
     (shared/button {:label "Open"
                     :data-role "strategies-open-sleeve"
                     :action [[:actions/strategies-select-sleeve id]

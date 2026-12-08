@@ -111,7 +111,95 @@
     (is (= :backtest (:basis (first params))))
     (is (= "1" (:text (some #(when (= :leverage (:key %)) %) params))))
     (is (false? (:can-arm? model)))
-    (is (= {:placement-built? false :placement-armed? false} (:gate model)))))
+    (is (= {:placement-built? false :placement-armed? false} (:gate model)))
+    (is (= :off-in-build (:gate-status model)))
+    (is (false? (:can-flatten? model)))))
+
+(deftest settings-model-gate-and-flatten-test
+  (let [state (assoc-in (with-sleeve) [:strategies :runs "r1"]
+                        {:id "r1" :sleeve-id sleeve-id :state :holding :provenance :live :cycle-start-ms 1})
+        model (vm/settings-model state sleeve-id :on)]
+    (is (= :on (:gate-status model)))
+    (is (= {:placement-built? true :placement-armed? true} (:gate model)))
+    (is (true? (:can-flatten? model)))
+    (is (= {:placement-built? true :placement-armed? false}
+           (:gate (vm/settings-model state sleeve-id :not-armed))))))
+
+(def live-orders
+  {"c1" {:cloid "c1" :coin "xyz:NVDA" :side :buy :size 10 :limit-px 101 :kind :entry :status :filled
+         :filled-size 10 :avg-px 100.5 :mid-at-send 100 :sent-at-ms 5}
+   "c2" {:cloid "c2" :coin "xyz:TSLA" :side :sell :size 4 :limit-px 99 :kind :entry :status :resting
+         :filled-size 2 :avg-px 99.5 :mid-at-send 100 :sent-at-ms 6}})
+
+(defn- live-state
+  [run]
+  (-> (with-sleeve)
+      (assoc-in [:strategies :sleeves sleeve-id :mode] :live)
+      (assoc-in [:strategies :runs "r1"]
+                (merge {:id "r1" :sleeve-id sleeve-id :strategy-id :weekend-reversal :provenance :live
+                        :cycle-start-ms 1 :cycle-id "2027-W02"
+                        :signal-table [{:coin "xyz:NVDA" :target-usd 1000 :eligible? true}
+                                       {:coin "xyz:TSLA" :target-usd -1000 :eligible? true}
+                                       {:coin "xyz:MU" :eligible? false :exclusion-reason :thin}]
+                        :intents {:entry [{:coin "xyz:NVDA"} {:coin "xyz:TSLA"}]}
+                        :entry-window-end-ms (:saturday-12-00 fx/january)}
+                       run))))
+
+(deftest cost-bps-vs-mid-test
+  (is (= 50 (vm/cost-bps-vs-mid :buy 100.5 100)))
+  (is (= 50 (vm/cost-bps-vs-mid :sell 99.5 100)))
+  (is (= -50 (vm/cost-bps-vs-mid :buy 99.5 100)))
+  (is (nil? (vm/cost-bps-vs-mid :buy nil 100)))
+  (is (nil? (vm/cost-bps-vs-mid :buy 100 0))))
+
+(deftest current-run-model-approval-test
+  (let [model (vm/current-run-model (live-state {:state :entry-pending}) sleeve-id saturday-11 false :on)
+        approval (:approval model)]
+    (is (= :pending (:state approval)))
+    (is (= [2 1000 1000] ((juxt :orders-count :long-usd :short-usd) approval)))
+    (is (= "Sat 12:00 ET" (:window-end-clock approval)))
+    (is (false? (:show-orders? model)))
+    (is (= :on (get-in model [:header :gate-status]))))
+  (let [approval (:approval (vm/current-run-model (live-state {:state :entering :orders live-orders})
+                                                  sleeve-id saturday-11 false :on))]
+    (is (= :approved (:state approval)))
+    (is (= [2 2] ((juxt :answered :total) approval))))
+  (is (= 1 (:answered (:approval (vm/current-run-model
+                                  (live-state {:state :entering :orders (dissoc live-orders "c2")})
+                                  sleeve-id saturday-11 false :on)))))
+  (testing "paper runs and other states carry no approval"
+    (is (nil? (:approval (vm/current-run-model (live-state {:state :holding}) sleeve-id saturday-11 false :on))))
+    (is (nil? (:approval (vm/current-run-model (live-state {:state :entry-pending :provenance :paper})
+                                               sleeve-id saturday-11 false :on))))))
+
+(deftest current-run-model-order-columns-test
+  (let [model (vm/current-run-model (live-state {:state :entering :orders live-orders}) sleeve-id saturday-11 false :on)
+        [nvda tsla mu] (:table model)]
+    (is (true? (:show-orders? model)))
+    (is (= [10 100.5 50 :filled] ((juxt :order-filled :order-avg-px :order-cost-bps :order-status) nvda)))
+    (is (= [-2 99.5 50 :resting] ((juxt :order-filled :order-avg-px :order-cost-bps :order-status) tsla)))
+    (is (= [nil nil nil nil] ((juxt :order-filled :order-avg-px :order-cost-bps :order-status) mu)))))
+
+(deftest current-run-model-gate-residual-and-detail-path-test
+  (is (nil? (get-in (vm/current-run-model (with-sleeve) sleeve-id saturday-11 false :on) [:header :gate-status])))
+  (is (= :not-armed (get-in (vm/current-run-model (live-state {:state :holding}) sleeve-id saturday-11 false :not-armed)
+                            [:header :gate-status])))
+  (is (= :off-in-build (get-in (vm/current-run-model (live-state {:state :holding}) sleeve-id saturday-11)
+                               [:header :gate-status])))
+  (testing "residual positions after an exit pass"
+    (is (= 2 (:residual-count (vm/current-run-model
+                               (live-state {:state :exit-submitted :unpriced ["xyz:NVDA" "xyz:MU"]})
+                               sleeve-id saturday-11 false :on))))
+    (is (= 1 (:residual-count (vm/current-run-model
+                               (live-state {:state :exit-submitted :venue-positions {"xyz:NVDA" 3 "xyz:MU" 0}})
+                               sleeve-id saturday-11 false :on))))
+    (is (nil? (:residual-count (vm/current-run-model (live-state {:state :exit-submitted}) sleeve-id saturday-11 false :on))))
+    (is (nil? (:residual-count (vm/current-run-model
+                                (live-state {:state :holding :unpriced ["xyz:NVDA"]}) sleeve-id saturday-11 false :on)))))
+  (testing "run detail path only for a finished run"
+    (is (nil? (:run-detail-path (vm/current-run-model (live-state {:state :holding}) sleeve-id saturday-11 false :on))))
+    (is (= (actions/run-path :weekend-reversal "r1")
+           (:run-detail-path (vm/current-run-model (live-state {:state :reconciled}) sleeve-id saturday-11 false :on))))))
 
 (deftest countdown-label-test
   (is (= "04:05:06" (vm/countdown-label (* 1000 (+ (* 4 3600) (* 5 60) 6)))))

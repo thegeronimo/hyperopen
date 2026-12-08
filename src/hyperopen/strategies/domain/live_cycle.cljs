@@ -1,0 +1,279 @@
+(ns hyperopen.strategies.domain.live-cycle
+  "Live-mode transitions of a run (HO-SPEC-015 sections 6 and 8, Milestone
+  4). Everything here is pure: the executor reads the venue and sends, then
+  hands the outcomes back to these functions.
+
+  A live run leaves the paper path at the entry step:
+
+    signal-taken -> entry-pending (basket built, waits for the user's
+    approval) -> entry-approved -> entering (children sent as they fall due,
+    an imbalance trim after the window) -> holding -> exit-submitted
+    (reduce-only closes from the venue's positions, cap widened each pass)
+    -> flat (a fresh read shows no position and no working order) ->
+    reconciled (venue fills priced the result).
+
+  `:orders` holds one record per intent cloid with the send outcome; `:fills`
+  holds filled sizes at their average price."
+  (:require [hyperopen.strategies.contracts :as contracts]
+            [hyperopen.strategies.domain.cycle :as cycle]
+            [hyperopen.strategies.domain.orders :as orders]))
+
+(def oracle-handover-offset-ms
+  "External pricing is reported to resume about five minutes after the Sunday
+  exit instant (spec section 11); fills before and after are told apart."
+  300000)
+
+(def entry-states #{:entry-pending :entry-approved :entering})
+(def exit-states #{:exit-submitted})
+
+(defn live-run? [run] (= :live (:provenance run)))
+
+(defn- finite? [x] (and (number? x) (js/isFinite x)))
+
+(defn- executable-rows [run]
+  (into []
+        (comp (filter :eligible?)
+              (filter #(not (zero? (or (:executable-size %) 0))))
+              (map #(assoc % :size (:executable-size %))))
+        (:signal-table run)))
+
+(defn begin-entry
+  "At the entry step a live run builds its basket from the signal table and
+  waits for approval. The paper basket (fills at the signal mid) is kept for
+  the run report's comparison."
+  [document _sleeve run step now-ms]
+  (if (not= :signal-taken (:state run))
+    (cycle/skip-run run step now-ms "Entry reached without a signal table.")
+    (let [policy (cycle/resolved-policy document (:parameters run))
+          books (cycle/signal-books document run)
+          intents (orders/entry-intents (executable-rows run) books policy {:now-ms now-ms :run-id (:id run)})
+          paper-fills (mapv #(cycle/fill-at-mid % (get-in books [(:coin %) :mid])) intents)]
+      (-> run
+          (assoc-in [:intents :entry] intents)
+          (assoc :paper-basket {:fills paper-fills :entry-px (into {} (map (juxt :coin :px)) paper-fills)}
+                 :approval {:state :pending :requested-at-ms now-ms}
+                 :entry-window-end-ms (:window-end-ms step)
+                 :orders (or (:orders run) {})
+                 :positions (or (:positions run) {})
+                 :state :entry-pending)
+          (cycle/log-step (:id step) :awaiting-approval now-ms
+                          (str (count intents) " orders wait for approval"))))))
+
+(defn approve-entry
+  [run now-ms]
+  (if (= :entry-pending (:state run))
+    (-> run
+        (assoc :approval {:state :approved :approved-at-ms now-ms} :state :entry-approved)
+        (cycle/log-step :entry :approved now-ms nil))
+    run))
+
+(defn- attempted? [run intent]
+  (contains? (:orders run) (:cloid intent)))
+
+(defn due-intents
+  "Entry (or trim) children whose scheduled instant has passed and that have
+  no send outcome yet. Nothing is due until the entry is approved."
+  [run kind now-ms]
+  (if-not (contains? #{:entry-approved :entering} (:state run))
+    []
+    (filterv #(and (not (attempted? run %))
+                   (<= (or (:scheduled-at-ms %) 0) now-ms))
+             (get-in run [:intents kind]))))
+
+(defn- order-record [intent outcome now-ms]
+  (merge (select-keys intent [:cloid :coin :side :size :limit-px :kind :attempt-index :child-index :reduce-only?])
+         {:status :unknown :filled-size 0 :sent-at-ms now-ms}
+         (select-keys outcome [:status :filled-size :avg-px :oid :error :mid-at-send :sent-at-ms
+                               :nonce :http-status :delivery])))
+
+(defn- fill-of [record]
+  (when (pos? (or (:filled-size record) 0))
+    {:coin (:coin record) :side (:side record) :size (:filled-size record)
+     :px (:avg-px record) :usd (* (:filled-size record) (or (:avg-px record) 0))
+     :cloid (:cloid record) :kind (:kind record) :at-ms (:sent-at-ms record)}))
+
+(defn apply-placement
+  "Record the executor's `outcomes` (`{:cloid :status :filled-size :avg-px
+  :oid :error :mid-at-send}`) for intents of `kind`. Fills move the
+  positions; the state becomes `:entering` for entry and trim sends and
+  stays `:exit-submitted` for closes."
+  [run kind outcomes now-ms]
+  (let [by-cloid (into {} (map (juxt :cloid identity)) (get-in run [:intents kind]))
+        records (keep (fn [o] (when-let [intent (get by-cloid (:cloid o))]
+                                (order-record intent o now-ms)))
+                      outcomes)
+        fills (keep fill-of records)]
+    (cond-> (reduce (fn [r rec] (assoc-in r [:orders (:cloid rec)] rec)) run records)
+      (seq fills) (-> (update-in [:fills kind] (fnil into []) fills)
+                      (update :positions cycle/positions-after fills))
+      (contains? #{:entry :trim} kind) (assoc :state :entering))))
+
+(defn entry-complete?
+  "Every entry child has an outcome, or the entry window has closed."
+  [run now-ms]
+  (or (every? #(attempted? run %) (get-in run [:intents :entry]))
+      (> now-ms (or (:entry-window-end-ms run) 0))))
+
+(defn- filled-rows [run]
+  (->> (vals (:orders run))
+       (filter #(= :entry (:kind %)))
+       (map (fn [{:keys [coin side filled-size avg-px]}]
+              {:coin coin :side side :filled-usd (* (or filled-size 0) (or avg-px 0))
+               :market (get-in run [:markets coin])}))))
+
+(defn finish-entry
+  "After the entry window: trim the larger side when the imbalance exceeds the
+  tolerance (reduce-only intents under `:trim`, sent at once), else hold.
+  Called again once the trim has an outcome."
+  [document run step books now-ms]
+  (let [policy (cycle/resolved-policy document (:parameters run))
+        trims (get-in run [:intents :trim])]
+    (cond
+      (and (seq trims) (not (every? #(attempted? run %) trims)))
+      run
+
+      (and (nil? trims) (empty? (filled-rows run)))
+      (-> run
+          (assoc :state :holding)
+          (cycle/done step)
+          (cycle/log-step (:id step) :nothing-filled now-ms "No entry order filled; nothing to hold."))
+
+      (nil? trims)
+      (let [intents (orders/imbalance-trim (filled-rows run) policy (:gross-usd run) books
+                                           {:now-ms now-ms :run-id (:id run)})
+            intents (filterv #(pos? (or (:size %) 0)) intents)]
+        (if (seq intents)
+          (-> run
+              (assoc-in [:intents :trim] intents)
+              (assoc :imbalance (orders/imbalance (filled-rows run)))
+              (cycle/log-step (:id step) :trimming now-ms
+                              (str (count intents) " reduce-only trims for the long-short gap")))
+          (-> run
+              (assoc-in [:intents :trim] [])
+              (assoc :imbalance (orders/imbalance (filled-rows run)) :state :holding)
+              (cycle/done step)
+              (cycle/log-step (:id step) :filled now-ms
+                              (str (count (filter #(pos? (:filled-size %)) (vals (:orders run)))) " of "
+                                   (count (get-in run [:intents :entry])) " entry orders filled")))))
+
+      :else
+      (-> run
+          (assoc :state :holding)
+          (cycle/done step)
+          (cycle/log-step (:id step) :filled now-ms "Entry trimmed and held")))))
+
+(defn expire-unapproved
+  "An entry still waiting for approval when its window closes skips the run."
+  [run step now-ms]
+  (if (and (= :entry-pending (:state run)) (> now-ms (or (:entry-window-end-ms run) 0)))
+    (cycle/skip-run run step now-ms "The entry window closed without approval.")
+    run))
+
+(defn begin-exit
+  [run step now-ms]
+  (-> run
+      (assoc :state :exit-submitted :exit-attempt 0 :exit-started-at-ms now-ms)
+      (cycle/log-step (:id step) :closing now-ms "Reduce-only closes from the venue's positions")))
+
+(defn universe-positions
+  "`[{:coin :size :market}]` of the venue's non-zero positions in the run's
+  markets."
+  [run venue-positions]
+  (into []
+        (keep (fn [[coin size]]
+                (when (and (contains? (:markets run) coin) (finite? size) (not (zero? size)))
+                  {:coin coin :size size :market (get-in run [:markets coin])})))
+        venue-positions))
+
+(defn exit-intents
+  "Closes for this pass, sized from `venue-positions` at the widened cap."
+  [document run venue-positions books now-ms]
+  (let [policy (cycle/resolved-policy document (:parameters run))]
+    (orders/exit-intents (universe-positions run venue-positions) books policy
+                         (or (:exit-attempt run) 0) {:now-ms now-ms :run-id (:id run)})))
+
+(defn apply-exit-read
+  "A fresh account read after a closing pass: flat only when nothing is held
+  in the universe and nothing is working for the account on the dex. Books
+  from the pass become the paper exit prices for the report."
+  [run step {:keys [positions open-orders books]} now-ms]
+  (let [held (universe-positions run positions)
+        run* (cond-> (assoc run :venue-positions positions :open-orders (vec open-orders))
+               (seq books) (assoc :paper-exit-px (into {} (keep (fn [[coin b]] (when (finite? (:mid b)) [coin (:mid b)]))) books)))]
+    (if (and (empty? held) (empty? open-orders))
+      (-> run*
+          (assoc :state :flat :positions {} :unpriced [])
+          (cycle/done step)
+          (cycle/log-step (:id step) :flat now-ms "Venue shows no position and no working order"))
+      (-> run*
+          (update :exit-attempt (fnil inc 0))
+          (assoc :unpriced (into [] (comp (map :coin) (remove #(finite? (get-in books [% :mid])))) held))
+          (cycle/log-step (:id step) :residual now-ms
+                          (str (count held) " positions still open"
+                               (when (seq open-orders) (str ", " (count open-orders) " working orders"))))))))
+
+(defn oracle-session
+  "Which oracle session a fill at `at-ms` fell in relative to the exit step."
+  [exit-at-ms at-ms]
+  (cond
+    (not (and (finite? exit-at-ms) (finite? at-ms))) nil
+    (< at-ms (+ exit-at-ms oracle-handover-offset-ms)) :before-handover
+    :else :after-handover))
+
+(defn- sum [f xs] (reduce + 0 (keep f xs)))
+
+(defn live-result
+  "Result from the venue's fills for the run's cloids: realised profit is the
+  venue's closed P&L on the closes, fees are summed over every fill. The paper
+  basket is priced from the signal mid to the exit pass's mid for comparison."
+  [run venue-fills exit-at-ms]
+  (let [cloids (set (keys (:orders run)))
+        own (filterv #(contains? cloids (:cloid %)) venue-fills)
+        own (mapv #(assoc % :oracle-session (oracle-session exit-at-ms (:time-ms %))) own)
+        allocated (:allocated-usd run)
+        pnl (sum :closed-pnl own)
+        fees (sum :fee own)
+        entry-notional (sum (fn [f] (when (= :entry (:kind (get (:orders run) (:cloid f)))) (:usd f))) own)
+        paper-fills (get-in run [:paper-basket :fills])
+        paper-pnl (sum (fn [{:keys [coin side size px]}]
+                         (when-let [exit-px (get (:paper-exit-px run) coin)]
+                           (* (if (= :buy side) size (- size)) (- exit-px px))))
+                       paper-fills)
+        paper-notional (sum :usd paper-fills)
+        to-bps (fn [usd] (if (and (finite? allocated) (pos? allocated)) (* 10000 (/ usd allocated)) 0))
+        net (- pnl fees)]
+    {:pnl-usd pnl
+     :fees-usd fees
+     :gross-notional-usd entry-notional
+     :gross-return-bps (to-bps pnl)
+     :cost-bps (to-bps fees)
+     :realised-cost-bps (if (pos? entry-notional) (* 10000 (/ fees entry-notional)) 0)
+     :funding-bps 0
+     :net-return-bps (to-bps net)
+     :risk-intervention-bps (to-bps (sum (fn [f] (when (= :trim (:kind (get (:orders run) (:cloid f)))) (:closed-pnl f))) own))
+     :result-usd net
+     :allocated-usd allocated
+     :paper {:pnl-usd paper-pnl :gross-notional-usd paper-notional
+             :missed-notional-usd (- paper-notional entry-notional)}
+     :venue-fills own}))
+
+(defn apply-reconcile
+  [run step venue-fills exit-at-ms now-ms]
+  (if (not= :flat (:state run))
+    (cycle/skip-run run step now-ms "Reconcile reached before the run was flat.")
+    (let [result (live-result run venue-fills exit-at-ms)]
+      (-> run
+          (assoc :result result :result-usd (:result-usd result) :state :reconciled)
+          (cycle/done step)
+          (cycle/log-step (:id step) :reconciled now-ms
+                          (str "net " (.toFixed (:net-return-bps result) 1) " bps after $"
+                               (.toFixed (:fees-usd result) 2) " fees"))))))
+
+(defn abort
+  "The kill switch: the run ends `:aborted` whatever its state."
+  [run now-ms note]
+  (if (contracts/terminal-run-state? (:state run))
+    run
+    (-> run
+        (assoc :state :aborted :abort-reason note)
+        (cycle/log-step :flatten :aborted now-ms note))))

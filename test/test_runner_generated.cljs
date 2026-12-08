@@ -613,6 +613,7 @@
             [hyperopen.state.trading.validation-and-scale-test]
             [hyperopen.strategies.actions-test]
             [hyperopen.strategies.application.replay-test]
+            [hyperopen.strategies.application.run-detail-model-test]
             [hyperopen.strategies.application.sleeves-test]
             [hyperopen.strategies.application.snapshots-test]
             [hyperopen.strategies.application.view-model-test]
@@ -620,13 +621,17 @@
             [hyperopen.strategies.domain.cycle-test]
             [hyperopen.strategies.domain.evaluation-test]
             [hyperopen.strategies.domain.expressions-test]
+            [hyperopen.strategies.domain.live-cycle-test]
             [hyperopen.strategies.domain.orders-test]
             [hyperopen.strategies.domain.risk-test]
             [hyperopen.strategies.domain.schedule-test]
             [hyperopen.strategies.domain.sizing-test]
             [hyperopen.strategies.domain.validate-test]
+            [hyperopen.strategies.infrastructure.executor-test]
             [hyperopen.strategies.infrastructure.journal-test]
             [hyperopen.strategies.infrastructure.watcher-test]
+            [hyperopen.strategies.infrastructure.wire-test]
+            [hyperopen.strategies.live-run-actions-test]
             [hyperopen.strategies.run-actions-test]
             [hyperopen.subaccounts.actions-test]
             [hyperopen.subaccounts.effects-spectate-test]
@@ -1806,6 +1811,7 @@
              'hyperopen.state.trading.validation-and-scale-test
              'hyperopen.strategies.actions-test
              'hyperopen.strategies.application.replay-test
+             'hyperopen.strategies.application.run-detail-model-test
              'hyperopen.strategies.application.sleeves-test
              'hyperopen.strategies.application.snapshots-test
              'hyperopen.strategies.application.view-model-test
@@ -1813,13 +1819,17 @@
              'hyperopen.strategies.domain.cycle-test
              'hyperopen.strategies.domain.evaluation-test
              'hyperopen.strategies.domain.expressions-test
+             'hyperopen.strategies.domain.live-cycle-test
              'hyperopen.strategies.domain.orders-test
              'hyperopen.strategies.domain.risk-test
              'hyperopen.strategies.domain.schedule-test
              'hyperopen.strategies.domain.sizing-test
              'hyperopen.strategies.domain.validate-test
+             'hyperopen.strategies.infrastructure.executor-test
              'hyperopen.strategies.infrastructure.journal-test
              'hyperopen.strategies.infrastructure.watcher-test
+             'hyperopen.strategies.infrastructure.wire-test
+             'hyperopen.strategies.live-run-actions-test
              'hyperopen.strategies.run-actions-test
              'hyperopen.subaccounts.actions-test
              'hyperopen.subaccounts.effects-spectate-test

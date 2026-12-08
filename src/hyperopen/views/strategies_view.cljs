@@ -3,10 +3,13 @@
   settings beside it, and a run's page."
   (:require [hyperopen.platform :as platform]
             [hyperopen.strategies.actions :as actions]
+            [hyperopen.strategies.application.run-detail-model :as run-detail-model]
             [hyperopen.strategies.application.sleeves :as sleeves]
+            [hyperopen.strategies.infrastructure.execution-gate :as execution-gate]
             [hyperopen.strategies.application.view-model :as vm]
             [hyperopen.views.strategies.current-run :as current-run]
             [hyperopen.views.strategies.home :as home]
+            [hyperopen.views.strategies.run-detail :as run-detail]
             [hyperopen.views.strategies.sleeve-settings :as sleeve-settings]))
 
 (defn- shell
@@ -25,14 +28,15 @@
 
 (defn- sleeve-screen
   [state sleeve-id now-ms opts strategy-id]
-  (let [model (when sleeve-id (vm/current-run-model state sleeve-id now-ms))
+  (let [gate-status (execution-gate/status)
+        model (when sleeve-id (vm/current-run-model state sleeve-id now-ms ^boolean goog.DEBUG gate-status))
         settings? (get-in state [:strategies :ui :settings-open?])]
     [:div {:class ["mx-auto" "flex" "w-full" "max-w-[1400px]" "flex-col" "gap-4" "p-4" "lg:flex-row"]}
      (if model
        (current-run/current-run-view model opts)
        (current-run/no-sleeve-view strategy-id))
      (if (and settings? model)
-       (sleeve-settings/settings-panel (vm/settings-model state sleeve-id))
+       (sleeve-settings/settings-panel (vm/settings-model state sleeve-id gate-status))
        [:div {:class ["hidden"]}])]))
 
 (defn strategies-view
@@ -41,7 +45,7 @@
         {:keys [kind strategy-id run-id]} (actions/parse-strategies-route (get-in state [:router :path]))]
     (case kind
       :strategy (shell (sleeve-screen state (strategy-sleeve-id state strategy-id) now-ms {} strategy-id))
-      :run (shell (sleeve-screen state (strategy-sleeve-id state strategy-id) now-ms {:run-note? true :run-id run-id} strategy-id))
+      :run (shell (run-detail/run-detail-view (run-detail-model/run-detail-model state run-id)))
       (shell (home/home-view (vm/home-model state now-ms))))))
 
 (defn ^:export route-view

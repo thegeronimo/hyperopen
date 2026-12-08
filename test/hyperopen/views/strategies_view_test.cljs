@@ -4,6 +4,7 @@
             [clojure.walk :as walk]
             [hyperopen.views.strategies.current-run :as current-run]
             [hyperopen.views.strategies.home :as home]
+            [hyperopen.views.strategies.run-detail :as run-detail]
             [hyperopen.views.strategies.shared :as shared]
             [hyperopen.views.strategies.sleeve-settings :as sleeve-settings]))
 
@@ -154,7 +155,7 @@
     (is (= "x" (:value (second (first (nodes-with-role view "strategies-parameter-threshold"))))))
     (is (:disabled (second (first (nodes-with-role view "strategies-arm-toggle")))))
     (is (:disabled (second (first (nodes-with-role view "strategies-flatten")))))
-    (is (str/includes? (text-of view) "Live placement is not built in this release"))
+    (is (= 1 (count (nodes-with-role view "strategies-gate-status"))))
     (is (str/includes? (text-of view) "Not a number"))))
 
 (deftest settings-selects-the-sleeve-account
@@ -168,3 +169,137 @@
   (is (= "-4.0" (shared/format-bps -4)))
   (is (= "1.5" (shared/format-mid 1.5)))
   (is (= "-" (shared/format-usd nil))))
+
+(deftest settings-gate-status-and-flatten
+  (let [view (sleeve-settings/settings-panel (assoc settings-model :gate-status :not-armed :can-flatten? true))
+        flatten (first (nodes-with-role view "strategies-flatten"))]
+    (is (str/includes? (text-of (nodes-with-role view "strategies-gate-status")) "Placement not armed in this browser"))
+    (is (false? (:disabled (second flatten))))
+    (is (= [[:actions/strategies-flatten "s1"]] (get-in flatten [1 :on :click])))
+    (is (str/includes? (text-of view) "Never waits for the execution gate."))
+    (is (str/includes? (text-of (nodes-with-role (sleeve-settings/settings-panel (assoc settings-model :gate-status :on))
+                                                 "strategies-gate-status"))
+                       "Placement on"))
+    (is (str/includes? (text-of (nodes-with-role (sleeve-settings/settings-panel settings-model) "strategies-gate-status"))
+                       "Placement off in this build"))))
+
+(def live-run-model
+  (-> run-model
+      (assoc-in [:header :mode] :live)
+      (assoc-in [:header :gate-status] :not-armed)
+      (assoc :sleeve-id "s1" :run-state :entry-pending
+             :approval {:state :pending :orders-count 4 :long-usd 5000 :short-usd 4000
+                        :projected-margin-usd 1800 :window-end-clock "Sat 12:30 ET" :answered 0 :total 4})))
+
+(deftest live-run-shows-approval-and-gate-chip
+  (let [view (current-run/current-run-view live-run-model {})
+        approve (first (nodes-with-role view "strategies-approve-entry"))
+        text (text-of (nodes-with-role view "strategies-entry-approval"))]
+    (is (= 1 (count (nodes-with-role view "strategies-entry-approval"))))
+    (is (= [[:actions/strategies-approve-entry "s1"]] (get-in approve [1 :on :click])))
+    (is (str/includes? text "4 orders"))
+    (is (str/includes? text "$5,000"))
+    (is (str/includes? text "$4,000"))
+    (is (str/includes? text "$1,800"))
+    (is (str/includes? text "Sat 12:30 ET"))
+    (is (str/includes? (text-of (nodes-with-role view "strategies-gate-chip")) "Placement not armed in this browser"))
+    (is (str/includes? (text-of (nodes-with-role view "strategies-run-state")) "Awaiting approval"))))
+
+(deftest approved-run-shows-progress-without-button
+  (let [model (assoc live-run-model :run-state :entering
+                     :approval {:state :approved :orders-count 4 :answered 3 :total 4})
+        view (current-run/current-run-view model {})]
+    (is (empty? (nodes-with-role view "strategies-approve-entry")))
+    (is (= "Approved" (peek (first (nodes-with-role view "strategies-approval-state")))))
+    (is (= "3 of 4 orders answered" (peek (first (nodes-with-role view "strategies-approval-progress")))))))
+
+(deftest paper-run-has-no-approval-or-gate-chip
+  (let [view (current-run/current-run-view run-model {})]
+    (is (empty? (nodes-with-role view "strategies-entry-approval")))
+    (is (empty? (nodes-with-role view "strategies-gate-chip")))
+    (is (empty? (nodes-with-role view "strategies-residual-alert")))
+    (is (empty? (nodes-with-role view "strategies-open-run-detail")))))
+
+(deftest gate-chip-texts
+  (doseq [[status expected] [[:off-in-build "Placement off in this build"] [:on "Placement on"]]]
+    (is (str/includes? (text-of (nodes-with-role (current-run/current-run-view
+                                                  (assoc-in live-run-model [:header :gate-status] status) {})
+                                                 "strategies-gate-chip"))
+                       expected))))
+
+(deftest order-columns-appear-after-entry
+  (let [model (-> live-run-model
+                  (assoc :show-orders? true :approval nil :run-state :entering)
+                  (assoc-in [:table 0] {:coin "xyz:AAPL" :ticker "AAPL" :eligible? true :trade-href "/t"
+                                        :order-filled -2 :order-avg-px 99.5 :order-cost-bps 50 :order-status :resting})
+                  (assoc-in [:table 1 :trade-href] "/t2"))
+        view (current-run/current-run-view model {})
+        rows (nodes-with-role view "strategies-signal-row")
+        text (text-of view)]
+    (is (= 2 (count rows)))
+    (is (str/includes? text "Filled"))
+    (is (str/includes? text "Avg px"))
+    (is (str/includes? text "Slippage (bps)"))
+    (is (str/includes? (text-of (first rows)) "resting"))
+    (is (str/includes? (text-of (first rows)) "+50.0"))
+    (is (str/includes? (text-of (second rows)) "Thin book"))
+    (is (not (str/includes? (text-of (current-run/current-run-view run-model {})) "Slippage")))))
+
+(deftest residual-alert-and-run-detail-link
+  (let [view (current-run/current-run-view (assoc live-run-model :residual-count 2 :approval nil
+                                                  :run-detail-path "/strategies/x/runs/r1")
+                                           {})]
+    (is (str/includes? (text-of (nodes-with-role view "strategies-residual-alert"))
+                       "2 positions still open after the exit window"))
+    (is (= [[:actions/navigate "/strategies/x/runs/r1"]]
+           (get-in (first (nodes-with-role view "strategies-open-run-detail")) [1 :on :click])))))
+
+(deftest run-state-labels
+  (doseq [[state label] [[:entry-pending "Awaiting approval"] [:entry-approved "Approved"] [:entering "Entering"]
+                         [:exit-submitted "Closing"] [:flat "Flat"] [:aborted "Flattened"]
+                         [:holding "Holding"] [nil "No run yet"]]]
+    (is (= label (peek (shared/run-state-chip state "x"))) (str state)))
+  (is (str/includes? (str (shared/run-state-chip :entry-pending "x")) "text-ho-warn")))
+
+(deftest home-last-run-link
+  (let [with-last (assoc-in home-model [:strategies 0 :sleeves 0 :last-run-summary] {:run-id "r1" :href "/strategies/x/runs/r1"})
+        view (home/home-view with-last)]
+    (is (= [[:actions/navigate "/strategies/x/runs/r1"]]
+           (get-in (first (nodes-with-role view "strategies-open-last-run")) [1 :on :click])))
+    (is (empty? (nodes-with-role (home/home-view home-model) "strategies-open-last-run")))))
+
+(def run-detail-model
+  {:run-id "r1" :strategy-name "Weekend relative reversal" :cycle-id "2027-W02" :provenance-label "live"
+   :state :reconciled :back-href "/strategies/x"
+   :result {:net-bps 7.7 :gross-bps 8 :cost-bps 0.3 :result-usd 77}
+   :decomposition [{:key :paper-pnl :label "Paper basket P&L" :usd 120}
+                   {:key :funding :label "Funding (not yet read)" :usd 0}
+                   {:key :net :label "Net" :usd 77}]
+   :orders [{:cloid "c1" :ticker "NVDA" :kind "entry" :side :buy :size 10 :limit-px 101 :filled 10 :avg-px 100.5
+             :cost-bps 50 :fee 1.75 :fill-clock "Sat 12:00 local" :oracle-session "after hand-over" :unfilled 0
+             :status "filled"}
+            {:cloid "c2" :ticker "TSLA" :kind "entry" :side :sell :size 4 :unfilled 4 :status "rejected"
+             :error "Insufficient margin" :oracle-session "-"}]
+   :snapshots [{:step-id :reference :label "Reference snapshot" :provenance "live" :zone-clock "Fri 16:00 ET" :local-clock "x"}
+               {:step-id :signal :label "Signal snapshot" :provenance "reconstructed" :zone-clock "Sat 11:00 ET" :local-clock "y"}]})
+
+(deftest run-detail-renders-sections
+  (let [view (run-detail/run-detail-view run-detail-model)]
+    (doseq [role ["strategies-run-detail" "strategies-run-decomposition" "strategies-run-orders" "strategies-run-snapshots"]]
+      (is (= 1 (count (nodes-with-role view role))) role))
+    (is (= 3 (count (nodes-with-role view "strategies-run-decomposition-row"))))
+    (is (= 2 (count (nodes-with-role view "strategies-run-order-row"))))
+    (let [text (text-of view)]
+      (is (str/includes? text "2027-W02"))
+      (is (str/includes? text "Funding (not yet read)"))
+      (is (str/includes? text "after hand-over"))
+      (is (str/includes? text "Insufficient margin"))
+      (is (str/includes? text "$1.75"))
+      (is (str/includes? text "reconstructed"))
+      (is (str/includes? text "Fri 16:00 ET"))
+      (is (str/includes? text "+$77")))))
+
+(deftest run-detail-missing-run
+  (let [view (run-detail/run-detail-view nil)]
+    (is (= 1 (count (nodes-with-role view "strategies-run-detail-missing"))))
+    (is (empty? (nodes-with-role view "strategies-run-detail")))))

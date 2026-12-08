@@ -97,6 +97,13 @@
       (str (cond (pos? rounded) "+" (neg? rounded) "-" :else "") "$" (with-grouping (rounded-abs n 0))))
     "-"))
 
+(defn format-usd-cents
+  "\"$1,234.50\" with two decimals; \"-\" for nil."
+  [n]
+  (if (number? n)
+    (str (when (neg? n) "-") "$" (with-grouping (rounded-abs n 2)))
+    "-"))
+
 (defn humanize-reason
   "An exclusion keyword as words: `:below-minimum` reads \"below minimum\"."
   [reason]
@@ -129,11 +136,34 @@
   (if (number? n) (format-mid n) "-"))
 
 (def ^:private run-state-tones
-  {:reconciled :good :skipped :warn :failed :bad :error :bad})
+  {:reconciled :good :skipped :warn :failed :bad :error :bad :entry-pending :warn})
+
+(def ^:private run-state-labels
+  {:entry-pending "Awaiting approval"
+   :entry-approved "Approved"
+   :entering "Entering"
+   :exit-submitted "Closing"
+   :flat "Flat"
+   :aborted "Flattened"})
+
+(defn run-state-label
+  [state]
+  (cond
+    (nil? state) "No run yet"
+    (contains? run-state-labels state) (get run-state-labels state)
+    :else (str/capitalize (str/replace (name state) "-" " "))))
 
 (defn run-state-chip
   "A chip for a run's state keyword; \"No run yet\" when nil."
   [state data-role]
-  (chip {:label (if state (str/capitalize (str/replace (name state) "-" " ")) "No run yet")
+  (chip {:label (run-state-label state)
          :tone (get run-state-tones state :neutral)
          :data-role data-role}))
+
+(defn gate-label
+  "The execution gate's status in words."
+  [gate-status]
+  (case gate-status
+    :on "Placement on"
+    :not-armed "Placement not armed in this browser"
+    "Placement off in this build"))

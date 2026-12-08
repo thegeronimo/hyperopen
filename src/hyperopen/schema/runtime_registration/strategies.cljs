@@ -32,6 +32,13 @@
    [:actions/strategies-start-replay :strategies-start-replay]
    [:actions/strategies-apply-replay :strategies-apply-replay]
    [:actions/strategies-runs-committed :strategies-runs-committed]
-   [:actions/strategies-replay-failed :strategies-replay-failed]])
+   [:actions/strategies-replay-failed :strategies-replay-failed]
+   [:actions/strategies-approve-entry :strategies-approve-entry]
+   [:actions/strategies-placement-applied :strategies-placement-applied]
+   [:actions/strategies-exit-pass-applied :strategies-exit-pass-applied]
+   [:actions/strategies-fills-read :strategies-fills-read]
+   [:actions/strategies-execution-failed :strategies-execution-failed]
+   [:actions/strategies-flatten :strategies-flatten]
+   [:actions/strategies-flattened :strategies-flattened]])
 
 (def effect-order-policy-required-action-ids #{})

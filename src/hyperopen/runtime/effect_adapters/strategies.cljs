@@ -1,11 +1,18 @@
 (ns hyperopen.runtime.effect-adapters.strategies
   "Runtime adapter for the Strategies section (HO-SPEC-015 v0.3):
   `[:effects/strategies-io op params]`. Milestone 2 ops read and write
-  sleeves and imported documents through the shared IndexedDB boundary.
-  Nothing here builds, signs or sends an exchange action."
+  sleeves and imported documents through the shared IndexedDB boundary;
+  Milestone 3 ops read the venue and journal runs; Milestone 4 ops hand
+  orders to the executor, which signs and sends only through the shared
+  delivery path and only past its refusal seam."
   (:require [nexus.registry :as nxr]
+            [hyperopen.account.context :as account-context]
+            [hyperopen.api.default.state :as api-state]
+            [hyperopen.api.trading.delivery :as delivery]
             [hyperopen.platform :as platform]
             [hyperopen.platform.locks :as locks]
+            [hyperopen.strategies.infrastructure.execution-gate :as gate]
+            [hyperopen.strategies.infrastructure.executor :as executor]
             [hyperopen.strategies.infrastructure.journal :as journal]
             [hyperopen.strategies.infrastructure.persistence :as persistence]
             [hyperopen.strategies.infrastructure.reads :as reads]
@@ -72,11 +79,66 @@
                   (nxr/dispatch store nil
                                 [[:actions/strategies-replay-failed sleeve-id (error-text e)]]))))))
 
+(defn live-inputs
+  "What the executor's refusal seam reads, before any read and again before HTTP."
+  [state]
+  {:execution-enabled? (gate/enabled?)
+   :read-only? (boolean (account-context/mutations-blocked-message state))
+   :agent-ready? (= :ready (get-in state [:wallet :agent :status]))
+   :owner-address (account-context/owner-address state)
+   :subaccounts (keep :sub-account-user (get-in state [:account-context :subaccounts :rows]))})
+
+(defn executor-deps [store]
+  {:post-info! api-state/post-info!
+   :send! (fn [action opts]
+            (delivery/sign-and-post-with-delivery! store (account-context/owner-address @store) action opts))
+   :live! (fn [] (live-inputs @store))
+   :commit-attempt! journal/commit-attempt!
+   :now-ms! platform/now-ms})
+
+(defn- with-sleeve-lock [sleeve-id f]
+  (locks/with-exclusive-lock! (str "strategies:" sleeve-id) f))
+
+(defn- execute-entry! [store {:keys [sleeve-id kind] :as params}]
+  (with-sleeve-lock sleeve-id
+    (fn []
+      (-> (executor/execute-entry! (executor-deps store) params)
+          (.then (fn [result]
+                   (nxr/dispatch store nil [[:actions/strategies-placement-applied sleeve-id kind result]])))
+          (.catch (fn [e]
+                    (nxr/dispatch store nil [[:actions/strategies-execution-failed sleeve-id (error-text e)]])))))))
+
+(defn- execute-exit! [store {:keys [sleeve-id] :as params}]
+  (with-sleeve-lock sleeve-id
+    (fn []
+      (-> (executor/execute-exit! (executor-deps store) params)
+          (.then (fn [result]
+                   (nxr/dispatch store nil [[:actions/strategies-exit-pass-applied sleeve-id result]])))
+          (.catch (fn [e]
+                    (nxr/dispatch store nil [[:actions/strategies-execution-failed sleeve-id (error-text e)]])))))))
+
+(defn- read-fills! [store {:keys [sleeve-id] :as params}]
+  (-> (executor/read-fills! (executor-deps store) params)
+      (.then (fn [fills]
+               (nxr/dispatch store nil [[:actions/strategies-fills-read sleeve-id fills]])))
+      (.catch (fn [e]
+                (nxr/dispatch store nil [[:actions/strategies-execution-failed sleeve-id (error-text e)]])))))
+
+(defn- flatten! [store {:keys [sleeve-id] :as params}]
+  (with-sleeve-lock sleeve-id
+    (fn []
+      (-> (executor/flatten! (executor-deps store) params)
+          (.then (fn [result]
+                   (nxr/dispatch store nil [[:actions/strategies-flattened sleeve-id result]])))
+          (.catch (fn [e]
+                    (nxr/dispatch store nil [[:actions/strategies-execution-failed sleeve-id (error-text e)]])))))))
+
 (defn strategies-io
   "Effect `[:effects/strategies-io op params]`. Ops: :load-persisted {},
   :persist-sleeves {:sleeves {id sleeve}}, :persist-documents
   {:documents {[id version] document}}, :read-step, :commit-run, :commit-runs,
-  :replay (run journal and read/replay ops)."
+  :replay (run journal and read/replay ops), :execute-entry, :execute-exit,
+  :read-fills, :flatten (executor ops)."
   [_ctx store op params]
   (case op
     :load-persisted (load-persisted! store)
@@ -86,4 +148,8 @@
     :commit-run (commit-run! store params)
     :commit-runs (commit-runs! store params)
     :replay (replay! store params)
+    :execute-entry (execute-entry! store params)
+    :execute-exit (execute-exit! store params)
+    :read-fills (read-fills! store params)
+    :flatten (flatten! store params)
     (js/Promise.resolve nil)))

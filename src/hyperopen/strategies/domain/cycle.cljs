@@ -113,12 +113,12 @@
   [step]
   (contains? #{:snapshot :exit} (:kind step)))
 
-(defn- log-step
+(defn log-step
   [run step-id outcome now-ms note]
   (update run :step-log conj (cond-> {:step-id step-id :at-ms now-ms :outcome outcome}
                                note (assoc :note note))))
 
-(defn- done
+(defn done
   [run step]
   (update run :steps-done (fnil conj #{}) (:id step)))
 
@@ -293,12 +293,12 @@
         run* (assoc run* :state (snapshot-state run*))]
     (maybe-signal document sleeve run* step now-ms)))
 
-(defn- signal-books
+(defn signal-books
   [document run]
   (let [signal-id (last (snapshot-steps-before-entry document))]
     (get-in run [:snapshots signal-id])))
 
-(defn- fill-at-mid
+(defn fill-at-mid
   [intent mid]
   {:coin (:coin intent)
    :side (:side intent)
@@ -308,7 +308,7 @@
    :cloid (:cloid intent)
    :kind (:kind intent)})
 
-(defn- positions-after
+(defn positions-after
   [positions fills]
   (reduce (fn [acc {:keys [coin side size]}]
             (update acc coin (fnil + 0) (if (= side :buy) size (- size))))

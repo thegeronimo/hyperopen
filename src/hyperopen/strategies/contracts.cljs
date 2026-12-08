@@ -47,7 +47,7 @@
 
 (def market-fields
   "Per-market venue facts read from `metaAndAssetCtxs` for the document's dex."
-  #{:coin :dex :sz-decimals :max-leverage :only-isolated? :delisted?
+  #{:coin :dex :idx :sz-decimals :max-leverage :only-isolated? :delisted?
     :growth-mode? :day-volume :open-interest :mark})
 
 (def run-states

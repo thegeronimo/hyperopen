@@ -40,10 +40,7 @@
           (shared/button {:label "Paper" :active? (= :paper mode) :data-role "strategies-mode-paper"
                           :action [[:actions/strategies-set-sleeve-mode sleeve-id :paper]]})
           (shared/button {:label "Live" :active? (= :live mode) :data-role "strategies-mode-live"
-                          :action [[:actions/strategies-set-sleeve-mode sleeve-id :live]]})]
-         (if (= :live mode)
-           [:p {:class ["text-xs" "text-ho-text-secondary"]} "Live placement is not built in this release"]
-           [:div {:class ["hidden"]}])))
+                          :action [[:actions/strategies-set-sleeve-mode sleeve-id :live]]})]))
 
 (defn- allocated-field
   [sleeve-id allocated-usd allocated-error]
@@ -64,11 +61,23 @@
                    :disabled? (and (not armed?) (not can-arm?))
                    :title (when (and (not armed?) (not can-arm?)) "Set an account and allocated capital to arm")
                    :data-role "strategies-arm-toggle"
-                   :action [[:actions/strategies-set-sleeve-armed sleeve-id (not armed?)]]})
+                   :action [[:actions/strategies-set-sleeve-armed sleeve-id (not armed?)]]})])
+
+(defn- flatten-field
+  [sleeve-id can-flatten?]
+  [:div {:class ["space-y-1"]}
    (shared/button {:label "Flatten"
-                   :disabled? true
-                   :title "Available with live placement"
-                   :data-role "strategies-flatten"})])
+                   :disabled? (not can-flatten?)
+                   :title (when-not can-flatten? "No open run to flatten")
+                   :data-role "strategies-flatten"
+                   :action [[:actions/strategies-flatten sleeve-id]]})
+   [:p {:class ["text-xs" "text-ho-text-secondary"]}
+    "Cancels every working order on the dex and closes every position reduce-only. Never waits for the execution gate."]])
+
+(defn- gate-field
+  [gate-status]
+  [:p {:class ["text-xs" "text-ho-text-secondary"] :data-role "strategies-gate-status"}
+   (shared/gate-label gate-status)])
 
 (defn- basis-chip
   [basis]
@@ -133,7 +142,8 @@
      (error-line error)]))
 
 (defn settings-panel
-  [{:keys [sleeve account-options parameters allocated-usd allocated-error mode armed? can-arm?]}]
+  [{:keys [sleeve account-options parameters allocated-usd allocated-error mode armed? can-arm?
+           gate-status can-flatten?]}]
   (let [sleeve-id (:id sleeve)]
     [:aside {:class ["w-full" "shrink-0" "space-y-4" "rounded-lg" "border" "border-ho-surface" "bg-ho-bg" "p-4" "lg:w-[360px]"]
              :data-role "strategies-sleeve-settings"}
@@ -146,7 +156,9 @@
      (account-field sleeve-id (get-in sleeve [:account :address]) account-options)
      (mode-field sleeve-id mode)
      (allocated-field sleeve-id allocated-usd allocated-error)
+     (gate-field gate-status)
      (arm-field sleeve-id armed? can-arm?)
+     (flatten-field sleeve-id can-flatten?)
      (into [:div {:class ["space-y-3"]}
             (shared/section-header "Parameters")]
            (map #(parameter-row sleeve-id %))

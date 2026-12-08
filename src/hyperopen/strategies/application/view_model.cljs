@@ -132,12 +132,89 @@
   [:coin :reference-mid :signal-mid :own-move-bps :relative-move-bps :target-usd :size
    :executable-size :eligible? :exclusion-reason :filled-size :entry-px :unrealised-usd :margin-usd])
 
+(defn cost-bps-vs-mid
+  "Execution cost against the mid at send, in bps: positive when the fill was
+  worse than the mid (a buy above it, a sell below it), negative when better.
+  Nil unless both prices are positive numbers."
+  [side avg-px mid]
+  (when (and (number? avg-px) (number? mid) (pos? avg-px) (pos? mid))
+    (let [signed (* 10000 (/ (- avg-px mid) mid))]
+      (if (= :sell side) (- signed) signed))))
+
+(defn- signed-filled-size
+  [{:keys [side filled-size]}]
+  (let [size (or filled-size 0)]
+    (if (= :sell side) (- size) size)))
+
+(defn- weighted-average
+  [orders k]
+  (let [weighted (filter #(and (number? (get % k)) (pos? (or (:filled-size %) 0))) orders)
+        total (reduce + 0 (map :filled-size weighted))]
+    (when (pos? total)
+      (/ (reduce + 0 (map #(* (:filled-size %) (get % k)) weighted)) total))))
+
+(defn- worst-status
+  [orders]
+  (let [statuses (set (map :status orders))]
+    (cond
+      (empty? orders) nil
+      (contains? statuses :rejected) :rejected
+      (contains? statuses :unknown) :unknown
+      (contains? statuses :resting) :resting
+      :else :filled)))
+
+(defn- entry-orders-by-coin
+  [run]
+  (->> (vals (:orders run))
+       (filter #(= :entry (:kind %)))
+       (group-by :coin)))
+
+(defn- order-columns
+  [orders]
+  (let [avg-px (weighted-average orders :avg-px)
+        mid (weighted-average orders :mid-at-send)
+        side (:side (first orders))]
+    {:order-filled (when (seq orders) (reduce + 0 (map signed-filled-size orders)))
+     :order-avg-px avg-px
+     :order-cost-bps (cost-bps-vs-mid side avg-px mid)
+     :order-status (worst-status orders)}))
+
 (defn- table-row
-  [row]
+  [orders-by-coin row]
   (-> (into {} (map (fn [k] [k (get row k)])) row-keys)
       (assoc :ticker (ticker (:coin row))
              :eligible? (boolean (:eligible? row))
-             :trade-href (router/trade-route-path (:coin row)))))
+             :trade-href (router/trade-route-path (:coin row)))
+      (merge (order-columns (get orders-by-coin (:coin row))))))
+
+(def ^:private approval-states #{:entry-pending :entry-approved :entering})
+
+(def ^:private answered-statuses #{:filled :resting :rejected})
+
+(defn- approval-model
+  [document run header]
+  (when (and (= :live (:provenance run)) (contains? approval-states (:state run)))
+    {:state (if (= :entry-pending (:state run)) :pending :approved)
+     :orders-count (count (get-in run [:intents :entry]))
+     :long-usd (:long-usd header)
+     :short-usd (:short-usd header)
+     :projected-margin-usd (:projected-margin-usd header)
+     :window-end-clock (when (and (:schedule document) (:entry-window-end-ms run))
+                         (format-zone-clock (:schedule document) (:entry-window-end-ms run)))
+     :answered (count (filter #(contains? answered-statuses (:status %)) (vals (:orders run))))
+     :total (count (get-in run [:intents :entry]))}))
+
+(defn- residual-count
+  [run]
+  (when (= :exit-submitted (:state run))
+    (let [markets (:markets run)
+          held (count (filter (fn [[coin size]]
+                                (and (number? size) (not (zero? size))
+                                     (or (nil? markets) (contains? markets coin))))
+                              (:venue-positions run)))
+          unpriced (count (:unpriced run))
+          total (max held unpriced)]
+      (when (pos? total) total))))
 
 (defn- sum-by [f rows]
   (reduce + 0 (keep f rows)))
@@ -204,7 +281,8 @@
      :busy? (contains? #{:running :committing} (:status m))
      :rows (replay-rows state sleeve-id)}))
 
-(defn- result-model
+(defn result-model
+  "The reconciled result of `run` as bps and USD, or nil."
   [run]
   (when (and (= :reconciled (:state run)) (:result run))
     (let [result (:result run)]
@@ -221,16 +299,17 @@
   `:empty-reason`. `debug?` (default `goog.DEBUG`) enables the development
   clock panel."
   ([state sleeve-id now-ms] (current-run-model state sleeve-id now-ms ^boolean goog.DEBUG))
-  ([state sleeve-id now-ms debug?]
-   (current-run-model* state sleeve-id (actions/now-ms state now-ms) debug?)))
+  ([state sleeve-id now-ms debug?] (current-run-model state sleeve-id now-ms debug? :off-in-build))
+  ([state sleeve-id now-ms debug? gate-status]
+   (current-run-model* state sleeve-id (actions/now-ms state now-ms) debug? gate-status)))
 
 (defn- current-run-model*
-  [state sleeve-id now-ms debug?]
+  [state sleeve-id now-ms debug? gate-status]
   (when-let [sleeve (sleeves/sleeve state sleeve-id)]
     (let [document (sleeves/document-for-sleeve state sleeve)
           run (shown-run state sleeve-id)
           clock-ms (get-in state contracts/dev-clock-path)
-          rows (mapv table-row (or (:signal-table run) []))
+          rows (mapv #(table-row (entry-orders-by-coin run) %) (or (:signal-table run) []))
           targets (keep :target-usd rows)
           margins (keep :margin-usd rows)
           step (next-step document now-ms)]
@@ -244,6 +323,14 @@
        :runner-note (:runner-note run)
        :step-log (step-log-rows document run)
        :result (result-model run)
+       :show-orders? (boolean (seq (:orders run)))
+       :approval (approval-model document run {:long-usd (sum-by #(when (pos? %) %) targets)
+                                               :short-usd (sum-by #(when (neg? %) (- %)) targets)
+                                               :projected-margin-usd (or (:projected-margin-usd run)
+                                                                         (when (seq margins) (reduce + 0 margins)))})
+       :residual-count (residual-count run)
+       :run-detail-path (when (and run (contracts/terminal-run-state? (:state run)))
+                          (actions/run-path (:strategy-id sleeve) (:id run)))
        :replay (replay-model state sleeve-id)
        :dev-clock {:enabled? (boolean debug?)
                    :clock-ms clock-ms
@@ -262,6 +349,7 @@
                                     (sleeves/gross-usd sleeve))
                        :runner-health (or (:runner-health run) :not-started)
                        :paper-only-warning? true
+                       :gate-status (when (= :live (:mode sleeve)) gate-status)
                        :next-step step}
                       (clocks document step))
        :table rows
@@ -279,8 +367,10 @@
        (mapv first)))
 
 (defn settings-model
-  "Sleeve settings rendered from the sleeve's document."
-  [state sleeve-id]
+  "Sleeve settings rendered from the sleeve's document. `gate-status` is
+  `:off-in-build`, `:not-armed` or `:on`."
+  ([state sleeve-id] (settings-model state sleeve-id :off-in-build))
+  ([state sleeve-id gate-status]
   (when-let [sleeve (sleeves/sleeve state sleeve-id)]
     (let [document (sleeves/document-for-sleeve state sleeve)
           drafts (get-in state (conj contracts/ui-path :parameter-drafts sleeve-id))
@@ -309,4 +399,7 @@
        :mode (:mode sleeve)
        :armed? (:armed? sleeve)
        :can-arm? (sleeves/can-arm? sleeve)
-       :gate {:placement-built? false :placement-armed? false}})))
+       :gate {:placement-built? (not= :off-in-build gate-status)
+              :placement-armed? (= :on gate-status)}
+       :gate-status gate-status
+       :can-flatten? (boolean (sleeves/current-run state sleeve-id))}))))

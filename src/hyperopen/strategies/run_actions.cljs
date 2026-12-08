@@ -16,6 +16,7 @@
   (:require [hyperopen.strategies.application.sleeves :as sleeves]
             [hyperopen.strategies.contracts :as contracts]
             [hyperopen.strategies.domain.cycle :as cycle]
+            [hyperopen.strategies.domain.live-cycle :as live-cycle]
             [hyperopen.strategies.domain.schedule :as schedule]
             [hyperopen.strategies.actions :as actions]))
 
@@ -26,19 +27,19 @@
 
 (def default-replay-weeks 8)
 
-(defn- busy
+(defn busy
   [state]
   (or (get-in state busy-path) #{}))
 
-(defn- busy-write
+(defn busy-write
   [state f sleeve-id]
   [busy-path (f (busy state) sleeve-id)])
 
-(defn- runs
+(defn runs
   [state]
   (or (get-in state contracts/runs-path) {}))
 
-(defn- runs-write
+(defn runs-write
   [state run]
   [contracts/runs-path (assoc (runs state) (:id run) run)])
 
@@ -47,8 +48,7 @@
   (if (= :live (:mode sleeve)) :live :paper))
 
 (defn- active?
-  "Only armed sleeves with capital run cycles. A live sleeve runs only its
-  paper shadow until Milestone 4's gate exists."
+  "Only armed sleeves with capital run cycles."
   [sleeve]
   (and (:armed? sleeve) (pos? (or (:allocated-usd sleeve) 0))))
 
@@ -91,24 +91,90 @@
     :depth-window-bps (or (:depth-window-bps (cycle/resolved-policy document (:parameters run))) 10)
     :now-ms now-ms}])
 
-(defn- commit-effect
+(defn commit-effect
   [run step-id]
   [:effects/strategies-io :commit-run {:run run :step-id step-id}])
+
+(defn execution-params
+  "What every execute effect carries about the sleeve's venue account."
+  [document sleeve run]
+  (let [policy (cycle/resolved-policy document (:parameters run))]
+    {:sleeve-id (:id sleeve)
+     :run-id (:id run)
+     :account (select-keys (:account sleeve) [:address :kind :vault-address])
+     :dex (get-in document [:universe :dex])
+     :cap-bps (or (:slippage-cap-bps policy) 10)
+     :depth-window-bps (or (:depth-window-bps policy) 10)}))
+
+(defn- paper-work
+  [document sleeve run {:keys [status step]} now-ms]
+  (let [resolution (if (= :missed status) (cycle/missed-resolution step) :live)]
+    (case resolution
+      :skip (commit-effect (cycle/skip-run run step now-ms
+                                          (str "The " (name (:id step)) " window was missed."))
+                           (:id step))
+      :reconstruct (read-effect document run step :reconstruct now-ms)
+      (if (cycle/needs-read? step)
+        (read-effect document run step :live now-ms)
+        (commit-effect (cycle/apply-step document sleeve run step nil now-ms) (:id step))))))
+
+(defn- live-work
+  "A live run's entry, exit and reconcile go through the executor; its
+  snapshots and hold step share the paper path. Nil while a step waits
+  (approval, a child's scheduled instant)."
+  [document sleeve run {:keys [status step] :as due} now-ms]
+  (let [run-state (:state run)
+        params (execution-params document sleeve run)]
+    (case (:kind step)
+      :enter
+      (cond
+        (= :signal-taken run-state)
+        (if (= :missed status)
+          (paper-work document sleeve run due now-ms)
+          (commit-effect (live-cycle/begin-entry document sleeve run step now-ms) :entry))
+
+        (= :entry-pending run-state)
+        (let [expired (live-cycle/expire-unapproved run step now-ms)]
+          (when (not= expired run) (commit-effect expired :entry)))
+
+        (contains? #{:entry-approved :entering} run-state)
+        (let [trims (live-cycle/due-intents run :trim now-ms)
+              children (live-cycle/due-intents run :entry now-ms)]
+          (cond
+            (seq trims) [:effects/strategies-io :execute-entry
+                         (assoc params :intents trims :kind :trim :reduce-only? true)]
+            (seq children) [:effects/strategies-io :execute-entry
+                            (assoc params :intents children :kind :entry :reduce-only? false)]
+            (live-cycle/entry-complete? run now-ms)
+            (commit-effect (live-cycle/finish-entry document run step (:entry-books run) now-ms) :entry)
+            :else nil))
+
+        :else nil)
+
+      :exit
+      (cond
+        (= :holding run-state) (commit-effect (live-cycle/begin-exit run step now-ms) :exit)
+        (= :exit-submitted run-state) [:effects/strategies-io :execute-exit
+                                       (assoc params :document document :run run :now-ms now-ms)]
+        :else (paper-work document sleeve run due now-ms))
+
+      :reconcile
+      (if (= :flat run-state)
+        [:effects/strategies-io :read-fills
+         (assoc params :address (get-in sleeve [:account :address])
+                :start-ms (:cycle-start-ms run) :end-ms now-ms)]
+        (paper-work document sleeve run due now-ms))
+
+      (paper-work document sleeve run due now-ms))))
 
 (defn- sleeve-work
   "Effects for one sleeve at `now-ms`, or nil when nothing is due."
   [state document sleeve now-ms]
   (when-let [run (open-or-new-run state document sleeve now-ms)]
-    (when-let [{:keys [status step]} (cycle/due-step document run now-ms)]
-      (let [resolution (if (= :missed status) (cycle/missed-resolution step) :live)]
-        (case resolution
-          :skip (commit-effect (cycle/skip-run run step now-ms
-                                              (str "The " (name (:id step)) " window was missed."))
-                               (:id step))
-          :reconstruct (read-effect document run step :reconstruct now-ms)
-          (if (cycle/needs-read? step)
-            (read-effect document run step :live now-ms)
-            (commit-effect (cycle/apply-step document sleeve run step nil now-ms) (:id step))))))))
+    (when-let [due (cycle/due-step document run now-ms)]
+      (if (live-cycle/live-run? run)
+        (live-work document sleeve run due now-ms)
+        (paper-work document sleeve run due now-ms)))))
 
 (defn tick
   "Advance every armed, idle sleeve whose next step is due at the Strategies

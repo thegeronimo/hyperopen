@@ -1,0 +1,176 @@
+(ns hyperopen.strategies.live-run-actions-test
+  (:require [cljs.test :refer-macros [deftest is testing]]
+            [hyperopen.schema.contracts.assertions :as assertions]
+            [hyperopen.strategies.contracts :as contracts]
+            [hyperopen.strategies.domain.cycle :as cycle]
+            [hyperopen.strategies.domain.live-cycle :as live-cycle]
+            [hyperopen.strategies.fixtures :as fx]
+            [hyperopen.strategies.live-run-actions :as live-run-actions]
+            [hyperopen.strategies.registry :as registry]
+            [hyperopen.strategies.run-actions :as run-actions]))
+
+(def sleeve-id "sleeve-weekend-reversal-live")
+
+(def sleeve
+  {:id sleeve-id :strategy-id :weekend-reversal :strategy-version 1
+   :account {:address "0xowner" :kind :main :vault-address nil}
+   :mode :live :armed? true :allocated-usd 5000 :parameters {} :created-at-ms 1})
+
+(def anchor (- (:friday-16-00 fx/january) (* 4 86400000) (* 16 3600000)))
+
+(defn- base-state
+  [{:keys [runs busy] :or {runs {} busy #{}}}]
+  {:wallet {:address "0xowner"}
+   :strategies {:registry {:documents (registry/registry-index (registry/shipped-documents))}
+                :sleeves {sleeve-id sleeve}
+                :runs runs :busy busy :replay {} :watcher {:last-tick-ms nil}
+                :ui {:selected-strategy-id nil :selected-sleeve-id nil :settings-open? false
+                     :parameter-drafts {} :parameter-errors {} :persisted? true :load-error nil}
+                :dev {:clock-ms nil}}})
+
+(defn- apply-effects [state effects]
+  (reduce (fn [acc [effect-id & args]]
+            (case effect-id
+              :effects/save (assoc-in acc (first args) (second args))
+              :effects/save-many (reduce (fn [a [path value]] (assoc-in a path value)) acc (first args))
+              acc))
+          state effects))
+
+(defn- run-action [state f & args]
+  (let [effects (apply f state args)]
+    (assertions/assert-emitted-effects! effects {:phase :test :action f})
+    {:effects effects :state (apply-effects state effects)}))
+
+(defn- io [effects] (filterv #(= :effects/strategies-io (first %)) effects))
+
+(defn- committed-run
+  "Apply a commit-run effect as the adapter and run-committed would."
+  [state effects]
+  (let [[_ op {:keys [run]}] (first (io effects))]
+    (is (= :commit-run op))
+    (:state (run-action state run-actions/run-committed run))))
+
+(def coins (vec (take 10 (:universe-coins fx/default-parameters))))
+(def markets (into {} (map-indexed (fn [i coin] [coin {:coin coin :dex "xyz" :idx i :sz-decimals 3 :max-leverage 10
+                                                       :only-isolated? false :delisted? false}])) coins))
+(defn- snapshot [f]
+  (into {} (map-indexed (fn [i coin] [coin {:mid (f i) :last-trade-age-ms 1 :ask-depth-within-bps 1e9 :bid-depth-within-bps 1e9}])) coins))
+(def signal-books (snapshot (fn [i] (* (+ 100 i) (if (even? i) 1.01 0.99)))))
+
+(defn- signal-taken-run []
+  (let [timed (into {} (map (juxt :id identity)) (cycle/timed-steps (:schedule fx/document) anchor))]
+    (-> (cycle/new-run fx/document sleeve anchor :live)
+        (as-> r (cycle/apply-step fx/document sleeve r (:reference timed)
+                                  {:markets markets :snapshots (snapshot (fn [i] (+ 100 i)))} (:friday-16-00 fx/january)))
+        (as-> r (cycle/apply-step fx/document sleeve r (:signal timed)
+                                  {:markets markets :snapshots signal-books} (:saturday-11-00 fx/january))))))
+
+(defn- filled [intents px-of]
+  (mapv (fn [{:keys [cloid size coin]}] {:cloid cloid :status :filled :filled-size size :avg-px (px-of coin) :oid 1}) intents))
+
+(deftest live-weekend-through-the-actions-test
+  (let [{:keys [saturday-12-00 sunday-20-00 sunday-20-30]} fx/january
+        run (signal-taken-run)
+        state (base-state {:runs {(:id run) run}})
+        {:keys [effects]} (run-action state run-actions/tick saturday-12-00)
+        state (committed-run state effects)
+        pending (get-in state (conj contracts/runs-path (:id run)))]
+    (is (= :live (:provenance pending)))
+    (is (= :entry-pending (:state pending)) "a live run never paper-fills: it waits for approval")
+    (testing "nothing moves while approval is pending"
+      (is (empty? (io (:effects (run-action state run-actions/tick (+ saturday-12-00 1000)))))))
+    (let [{:keys [effects]} (run-action state live-run-actions/approve-entry sleeve-id)
+          state (committed-run state effects)
+          {:keys [effects] ticked :state} (run-action state run-actions/tick (+ saturday-12-00 2000))
+          [[_ op params]] (io effects)]
+      (is (= :execute-entry op))
+      (is (= [:entry false "xyz" 10 10] [(:kind params) (:reduce-only? params) (:dex params) (:cap-bps params) (:depth-window-bps params)]))
+      (is (= {:address "0xowner" :kind :main :vault-address nil} (:account params)))
+      (is (= 10 (count (:intents params))))
+      (is (contains? (get-in ticked run-actions/busy-path) sleeve-id))
+      (testing "a refused send releases the sleeve and says why"
+        (let [{:keys [state]} (run-action ticked live-run-actions/placement-applied sleeve-id :entry
+                                          {:refused :gate/off :outcomes []})]
+          (is (empty? (get-in state run-actions/busy-path)))
+          (is (= :send-refused (get-in state (conj contracts/runs-path (:id run) :runner-health))))
+          (is (= "entry: refused (off)" (get-in state (conj contracts/runs-path (:id run) :runner-note))))))
+      (let [outcomes (filled (:intents params) #(get-in signal-books [% :mid]))
+            {:keys [effects]} (run-action state live-run-actions/placement-applied sleeve-id :entry
+                                          {:outcomes outcomes :books signal-books :delivery :response})
+            state (committed-run state effects)
+            entering (get-in state (conj contracts/runs-path (:id run)))]
+        (is (= :entering (:state entering)))
+        (is (= 10 (count (:orders entering))))
+        (let [{:keys [effects]} (run-action state run-actions/tick (+ saturday-12-00 3000))
+              state (committed-run state effects)
+              held (get-in state (conj contracts/runs-path (:id run)))]
+          (is (= :holding (:state held)) "all children answered, so the entry finishes before the window ends")
+          (let [{:keys [effects]} (run-action state run-actions/tick (+ saturday-12-00 600000))
+                state (committed-run state effects)]
+            (is (contains? (get-in state (conj contracts/runs-path (:id run) :steps-done)) :hold))
+            (let [{:keys [effects]} (run-action state run-actions/tick sunday-20-00)
+                  state (committed-run state effects)
+                  {:keys [effects]} (run-action state run-actions/tick (+ sunday-20-00 1000))
+                  [[_ op params]] (io effects)]
+              (is (= :exit-submitted (get-in state (conj contracts/runs-path (:id run) :state))))
+              (is (= :execute-exit op))
+              (is (= (:id run) (get-in params [:run :id])))
+              (is (= :weekend-reversal (get-in params [:document :id])))
+              (let [state (apply-effects state effects)
+                    run* (get-in state (conj contracts/runs-path (:id run)))
+                    intents (live-cycle/exit-intents fx/document run* (:positions run*) signal-books (+ sunday-20-00 1000))
+                    {:keys [effects]} (run-action state live-run-actions/exit-pass-applied sleeve-id
+                                                  {:intents intents :outcomes (filled intents #(get-in signal-books [% :mid]))
+                                                   :read {:positions {} :open-orders [] :books signal-books}})
+                    state (committed-run state effects)]
+                (is (= :flat (get-in state (conj contracts/runs-path (:id run) :state))))
+                (let [{:keys [effects]} (run-action state run-actions/tick sunday-20-30)
+                      [[_ op params]] (io effects)]
+                  (is (= :read-fills op))
+                  (is (= ["0xowner" anchor sunday-20-30] [(:address params) (:start-ms params) (:end-ms params)]))
+                  (let [state (apply-effects state effects)
+                        orders (vals (get-in state (conj contracts/runs-path (:id run) :orders)))
+                        fills (mapv (fn [{:keys [cloid coin filled-size avg-px kind]}]
+                                      {:cloid cloid :coin coin :size filled-size :px avg-px :usd (* filled-size avg-px)
+                                       :closed-pnl (if (= :exit kind) 1.0 0) :fee 0.1 :time-ms sunday-20-00})
+                                    orders)
+                        {:keys [effects]} (run-action state live-run-actions/fills-read sleeve-id fills)
+                        state (committed-run state effects)
+                        final (get-in state (conj contracts/runs-path (:id run)))]
+                    (is (= :reconciled (:state final)))
+                    (is (= 10.0 (get-in final [:result :pnl-usd])))
+                    (is (= 20 (count (get-in final [:result :venue-fills]))))
+                    (is (empty? (get-in state run-actions/busy-path)))))))))))))
+
+(deftest unapproved-entry-skips-at-window-end-test
+  (let [{:keys [saturday-12-00]} fx/january
+        run (signal-taken-run)
+        state (base-state {:runs {(:id run) run}})
+        state (committed-run state (:effects (run-action state run-actions/tick saturday-12-00)))
+        {:keys [effects]} (run-action state run-actions/tick (+ saturday-12-00 (* 11 60000)))
+        state (committed-run state effects)]
+    (is (= :skipped (get-in state (conj contracts/runs-path (:id run) :state))))))
+
+(deftest flatten-test
+  (let [{:keys [saturday-12-00]} fx/january
+        run (signal-taken-run)
+        state (base-state {:runs {(:id run) run}})
+        {:keys [effects]} (run-action state live-run-actions/flatten-sleeve sleeve-id)
+        [[_ op params]] (io effects)]
+    (is (= :flatten op))
+    (is (= 50 (:cap-bps params)))
+    (is (= (:id run) (get-in params [:run :id])))
+    (let [state (apply-effects state effects)
+          {:keys [effects]} (run-action state live-run-actions/flattened sleeve-id
+                                        {:intents [] :outcomes [] :read {:positions {} :open-orders []}})
+          state (committed-run state effects)]
+      (is (= :aborted (get-in state (conj contracts/runs-path (:id run) :state))))
+      (is (empty? (get-in state run-actions/busy-path))))
+    (testing "a paper run is aborted without the executor"
+      (let [paper (assoc run :provenance :paper)
+            state (base-state {:runs {(:id paper) paper}})
+            {:keys [effects]} (run-action state live-run-actions/flatten-sleeve sleeve-id)]
+        (is (= :commit-run (second (first (io effects)))))
+        (is (= :aborted (get-in (first (io effects)) [2 :run :state])))))
+    (is (= [] (live-run-actions/flatten-sleeve (base-state {}) sleeve-id)) "nothing to flatten without a run")
+    (is (= saturday-12-00 saturday-12-00))))

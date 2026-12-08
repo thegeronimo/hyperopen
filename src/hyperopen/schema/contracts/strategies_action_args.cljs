@@ -29,6 +29,10 @@
 (s/def ::start-replay-args (s/or :sleeve (s/tuple ::sleeve-id) :sleeve-weeks (s/tuple ::sleeve-id number?)))
 (s/def ::apply-replay-args (s/tuple ::sleeve-id map?))
 (s/def ::runs-committed-args (s/tuple ::sleeve-id sequential?))
+(s/def ::placement-kind #{:entry :trim :exit :flatten "entry" "trim" "exit" "flatten"})
+(s/def ::placement-applied-args (s/tuple ::sleeve-id ::placement-kind map?))
+(s/def ::sleeve-map-args (s/tuple ::sleeve-id map?))
+(s/def ::fills-read-args (s/tuple ::sleeve-id sequential?))
 
 (def strategies-action-args-spec-by-id
   {:actions/load-strategies-route ::common/path-args
@@ -55,4 +59,11 @@
    :actions/strategies-start-replay ::start-replay-args
    :actions/strategies-apply-replay ::apply-replay-args
    :actions/strategies-runs-committed ::runs-committed-args
-   :actions/strategies-replay-failed ::sleeve-message-args})
+   :actions/strategies-replay-failed ::sleeve-message-args
+   :actions/strategies-approve-entry ::sleeve-id-args
+   :actions/strategies-placement-applied ::placement-applied-args
+   :actions/strategies-exit-pass-applied ::sleeve-map-args
+   :actions/strategies-fills-read ::fills-read-args
+   :actions/strategies-execution-failed ::sleeve-message-args
+   :actions/strategies-flatten ::sleeve-id-args
+   :actions/strategies-flattened ::sleeve-map-args})

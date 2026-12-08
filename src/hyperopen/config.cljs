@@ -8,6 +8,8 @@
 
 (goog-define VOL_RANGE_REPORTING true)
 
+(goog-define STRATEGIES_EXECUTION false)
+
 (def config
   {:ws-url "wss://api.hyperliquid.xyz/ws"
    :icon-service-worker-path "/sw.js"
@@ -41,6 +43,7 @@
    :vol-range {:preview-enabled? VOL_RANGE_PREVIEW
                :execution-built? VOL_RANGE_EXECUTION
                :reporting-enabled? VOL_RANGE_REPORTING}
+   :strategies {:execution-built? STRATEGIES_EXECUTION}
    :messages {:agent-storage-mode-reset "Trading persistence updated. Enable Trading again."
               :agent-protection-mode-reset "Trading session protection updated. Enable Trading again."}})
 
@@ -53,6 +56,13 @@
   "True when the Vol Range A0 preview capability is on for this build."
   []
   (boolean (get-in config [:vol-range :preview-enabled?])))
+
+(defn strategies-execution-built?
+  "True when this build includes Strategies order placement (HO-SPEC-015
+  section 6). Off in every build until Milestone 5 turns it on; a browser
+  must still opt in."
+  []
+  (boolean (get-in config [:strategies :execution-built?])))
 
 (defn vol-range-reporting-enabled?
   "True when this build includes Vol Range reporting (spec 15.2)."

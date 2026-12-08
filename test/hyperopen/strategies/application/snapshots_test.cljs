@@ -19,12 +19,12 @@
       (is (= contracts/market-fields (set (keys nvda))))
       (is (= contracts/market-fields (set (keys tsla)))))
     (testing "an isolated-only growth-mode market"
-      (is (= {:coin "xyz:NVDA" :dex "xyz" :sz-decimals 3 :max-leverage 10
+      (is (= {:coin "xyz:NVDA" :dex "xyz" :idx 0 :sz-decimals 3 :max-leverage 10
               :only-isolated? true :delisted? false :growth-mode? true
               :day-volume 1234567.5 :open-interest 4200.25 :mark 181.42}
              nvda)))
     (testing "a cross market without growthMode reads as false flags"
-      (is (= {:coin "xyz:TSLA" :dex "xyz" :sz-decimals 2 :max-leverage 20
+      (is (= {:coin "xyz:TSLA" :dex "xyz" :idx 1 :sz-decimals 2 :max-leverage 20
               :only-isolated? false :delisted? true :growth-mode? false
               :day-volume 0 :open-interest 10 :mark 350.1}
              tsla))))

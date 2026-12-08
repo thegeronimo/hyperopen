@@ -43,11 +43,12 @@
     (str dex ":" name)))
 
 (defn- market-row
-  [dex info ctx]
+  [dex idx info ctx]
   (let [name (field info :name)]
     (when (and (string? name) (seq name))
       {:coin (full-coin name dex)
        :dex dex
+       :idx idx
        :sz-decimals (finite-number (field info :szDecimals))
        :max-leverage (finite-number (field info :maxLeverage))
        :only-isolated? (not (submit-policy/cross-margin-allowed?
@@ -74,7 +75,7 @@
       {}
       (into {}
             (keep-indexed (fn [idx info]
-                            (when-let [market (market-row dex* info (get ctxs idx))]
+                            (when-let [market (market-row dex* idx info (get ctxs idx))]
                               [(:coin market) market])))
             universe))))
 

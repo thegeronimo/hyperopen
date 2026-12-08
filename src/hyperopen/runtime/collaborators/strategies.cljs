@@ -1,5 +1,6 @@
 (ns hyperopen.runtime.collaborators.strategies
   (:require [hyperopen.strategies.actions :as strategies-actions]
+            [hyperopen.strategies.live-run-actions :as live-run-actions]
             [hyperopen.strategies.run-actions :as run-actions]))
 
 (defn- add-sleeve
@@ -31,4 +32,11 @@
    :strategies-start-replay run-actions/start-replay
    :strategies-apply-replay run-actions/apply-replay
    :strategies-runs-committed run-actions/runs-committed
-   :strategies-replay-failed run-actions/replay-failed})
+   :strategies-replay-failed run-actions/replay-failed
+   :strategies-approve-entry live-run-actions/approve-entry
+   :strategies-placement-applied live-run-actions/placement-applied
+   :strategies-exit-pass-applied live-run-actions/exit-pass-applied
+   :strategies-fills-read live-run-actions/fills-read
+   :strategies-execution-failed live-run-actions/execution-failed
+   :strategies-flatten live-run-actions/flatten-sleeve
+   :strategies-flattened live-run-actions/flattened})

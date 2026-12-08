@@ -1,0 +1,168 @@
+(ns hyperopen.strategies.domain.live-cycle-test
+  (:require [cljs.spec.alpha :as s]
+            [cljs.test :refer-macros [deftest is testing]]
+            [hyperopen.strategies.contracts :as contracts]
+            [hyperopen.strategies.domain.cycle :as cycle]
+            [hyperopen.strategies.domain.live-cycle :as live-cycle]
+            [hyperopen.strategies.fixtures :as fx]))
+
+(def coins ["xyz:A" "xyz:B" "xyz:C" "xyz:D"])
+
+(def sleeve
+  {:id "sleeve-1" :strategy-id :weekend-reversal :strategy-version 1
+   :account {:address "0xowner" :kind :main :vault-address nil}
+   :mode :live :armed? true :allocated-usd 100000
+   :parameters (assoc fx/worked-example-parameters :margin-ceiling-fraction 1 :assumed-cost-bps 4)
+   :created-at-ms 1})
+
+(def markets
+  (into {} (map-indexed (fn [i coin] [coin {:coin coin :dex "xyz" :idx i :sz-decimals 3 :max-leverage 10
+                                            :only-isolated? false :delisted? false}])) coins))
+
+(defn- snapshots [mids]
+  (into {} (map (fn [[coin mid]] [coin {:mid mid :bid (- mid 0.01) :ask (+ mid 0.01)
+                                        :ask-depth-within-bps 1000000 :bid-depth-within-bps 1000000
+                                        :last-trade-age-ms 1000}])) mids))
+
+(def reference-mids (zipmap coins [100.0 100.0 100.0 100.0]))
+(def signal-mids (zipmap coins [102.0 100.5 99.5 98.0]))
+(def exit-mids (zipmap coins [101.0 100.5 100.0 99.0]))
+
+(def anchor (- (:friday-16-00 fx/january) (* 4 86400000) (* 16 3600000)))
+(def steps (into {} (map (juxt :id identity)) (cycle/timed-steps (:schedule fx/document) anchor)))
+
+(defn- signal-taken-run []
+  (let [{:keys [friday-16-00 saturday-11-00]} fx/january]
+    (-> (cycle/new-run fx/document sleeve anchor :live)
+        (as-> run (cycle/apply-step fx/document sleeve run (:reference steps)
+                                    {:markets markets :snapshots (snapshots reference-mids) :provenance :live}
+                                    friday-16-00))
+        (as-> run (cycle/apply-step fx/document sleeve run (:signal steps)
+                                    {:markets markets :snapshots (snapshots signal-mids) :provenance :live}
+                                    saturday-11-00)))))
+
+(defn- filled-outcomes [intents at-ms]
+  (mapv (fn [{:keys [cloid size coin]}]
+          {:cloid cloid :status :filled :filled-size size :avg-px (get signal-mids coin)
+           :oid (str "1" cloid) :mid-at-send (get signal-mids coin) :sent-at-ms at-ms})
+        intents))
+
+(deftest live-entry-waits-for-approval-then-fills-test
+  (let [{:keys [saturday-12-00]} fx/january
+        run (signal-taken-run)
+        pending (live-cycle/begin-entry fx/document sleeve run (:entry steps) saturday-12-00)]
+    (is (= :entry-pending (:state pending)))
+    (is (= 4 (count (get-in pending [:intents :entry]))))
+    (is (= 4 (count (get-in pending [:paper-basket :fills]))) "the paper basket is kept for the report")
+    (is (not (contains? (:steps-done pending) :entry)) "the entry step stays open until held")
+    (testing "nothing is due before approval"
+      (is (empty? (live-cycle/due-intents pending :entry saturday-12-00))))
+    (testing "the window closing without approval skips the run"
+      (is (= :skipped (:state (live-cycle/expire-unapproved pending (:entry steps) (+ saturday-12-00 (* 11 60000)))))))
+    (let [approved (live-cycle/approve-entry pending (+ saturday-12-00 1000))
+          due (live-cycle/due-intents approved :entry (+ saturday-12-00 1000))]
+      (is (= :entry-approved (:state approved)))
+      (is (= 4 (count due)) "single-child intents are all due at once")
+      (let [entering (live-cycle/apply-placement approved :entry (filled-outcomes due (+ saturday-12-00 2000)) (+ saturday-12-00 2000))]
+        (is (= :entering (:state entering)))
+        (is (= 4 (count (:orders entering))))
+        (is (every? #(= :filled (:status %)) (vals (:orders entering))))
+        (is (< (get-in entering [:positions "xyz:A"]) 0) "A is sold short")
+        (is (live-cycle/entry-complete? entering (+ saturday-12-00 2000)))
+        (let [held (live-cycle/finish-entry fx/document entering (:entry steps) (snapshots signal-mids) (+ saturday-12-00 3000))]
+          (is (= :holding (:state held)))
+          (is (contains? (:steps-done held) :entry))
+          (is (= [] (get-in held [:intents :trim])) "a balanced basket needs no trim")
+          (is (s/valid? ::contracts/run held) (s/explain-str ::contracts/run held)))))))
+
+(deftest live-entry-trims-an-imbalanced-fill-test
+  (let [{:keys [saturday-12-00]} fx/january
+        run (signal-taken-run)
+        approved (-> (live-cycle/begin-entry fx/document sleeve run (:entry steps) saturday-12-00)
+                     (live-cycle/approve-entry saturday-12-00))
+        intents (get-in approved [:intents :entry])
+        outcomes (mapv (fn [{:keys [cloid size coin side]}]
+                         (if (= :buy side)
+                           {:cloid cloid :status :filled :filled-size size :avg-px (get signal-mids coin)}
+                           {:cloid cloid :status :rejected :filled-size 0 :error "Post only"}))
+                       intents)
+        entering (live-cycle/apply-placement approved :entry outcomes saturday-12-00)
+        trimming (live-cycle/finish-entry fx/document entering (:entry steps) (snapshots signal-mids) (+ saturday-12-00 600000))]
+    (is (= :entering (:state trimming)))
+    (is (seq (get-in trimming [:intents :trim])) "only longs filled, so the longs are trimmed")
+    (is (every? :reduce-only? (get-in trimming [:intents :trim])))
+    (is (every? #(= :sell (:side %)) (get-in trimming [:intents :trim])))
+    (let [trim-outcomes (mapv (fn [{:keys [cloid size coin]}] {:cloid cloid :status :filled :filled-size size :avg-px (get signal-mids coin)})
+                              (get-in trimming [:intents :trim]))
+          held (as-> trimming r
+                 (live-cycle/apply-placement r :trim trim-outcomes (+ saturday-12-00 601000))
+                 (live-cycle/finish-entry fx/document r (:entry steps) (snapshots signal-mids) (+ saturday-12-00 602000)))]
+      (is (= :holding (:state held))))))
+
+(defn- holding-run []
+  (let [{:keys [saturday-12-00]} fx/january
+        run (signal-taken-run)
+        approved (-> (live-cycle/begin-entry fx/document sleeve run (:entry steps) saturday-12-00)
+                     (live-cycle/approve-entry saturday-12-00))
+        due (live-cycle/due-intents approved :entry saturday-12-00)]
+    (as-> approved r
+      (live-cycle/apply-placement r :entry (filled-outcomes due saturday-12-00) saturday-12-00)
+      (live-cycle/finish-entry fx/document r (:entry steps) (snapshots signal-mids) (+ saturday-12-00 1000))
+      (cycle/apply-step fx/document sleeve r (:hold steps) nil (+ saturday-12-00 600000)))))
+
+(deftest live-exit-closes-from-venue-positions-until-flat-test
+  (let [{:keys [sunday-20-00]} fx/january
+        run (holding-run)
+        submitted (live-cycle/begin-exit run (:exit steps) sunday-20-00)
+        venue-positions (:positions run)
+        intents (live-cycle/exit-intents fx/document submitted venue-positions (snapshots exit-mids) sunday-20-00)]
+    (is (= :exit-submitted (:state submitted)))
+    (is (= 4 (count intents)))
+    (is (every? :reduce-only? intents))
+    (is (every? (fn [{:keys [coin side]}] (= side (if (pos? (get venue-positions coin)) :sell :buy))) intents))
+    (testing "a residual keeps the run submitted and widens the next cap"
+      (let [partial (-> submitted
+                        (assoc-in [:intents :exit] intents)
+                        (live-cycle/apply-placement :exit (filled-outcomes (take 3 intents) sunday-20-00) sunday-20-00)
+                        (live-cycle/apply-exit-read (:exit steps) {:positions {"xyz:D" 400.0} :open-orders [] :books (snapshots exit-mids)} (+ sunday-20-00 20000)))]
+        (is (= :exit-submitted (:state partial)))
+        (is (= 1 (:exit-attempt partial)))
+        (is (> (count (live-cycle/exit-intents fx/document partial {"xyz:D" 400.0} (snapshots exit-mids) sunday-20-00)) 0))))
+    (testing "a fresh read with nothing held and nothing working is flat"
+      (let [flat (-> submitted
+                     (assoc-in [:intents :exit] intents)
+                     (live-cycle/apply-placement :exit (filled-outcomes intents sunday-20-00) sunday-20-00)
+                     (live-cycle/apply-exit-read (:exit steps) {:positions {} :open-orders [] :books (snapshots exit-mids)} (+ sunday-20-00 20000)))]
+        (is (= :flat (:state flat)))
+        (is (contains? (:steps-done flat) :exit))
+        (is (= (get exit-mids "xyz:A") (get-in flat [:paper-exit-px "xyz:A"])))
+        (testing "working orders alone keep it open"
+          (is (= :exit-submitted (:state (live-cycle/apply-exit-read (assoc flat :state :exit-submitted) (:exit steps)
+                                                                     {:positions {} :open-orders [{:coin "xyz:A" :oid 7}]} sunday-20-00)))))
+        (testing "reconcile prices the result from the venue's fills"
+          (let [orders (vals (:orders flat))
+                fills (mapv (fn [{:keys [cloid coin filled-size avg-px kind]}]
+                              {:cloid cloid :coin coin :size filled-size :px avg-px :usd (* filled-size avg-px)
+                               :closed-pnl (if (= :exit kind) 10.0 0) :fee 0.5 :time-ms (if (= :exit kind) sunday-20-00 0)})
+                            orders)
+                done (live-cycle/apply-reconcile flat (:reconcile steps) fills (:at-ms (:exit steps)) (+ sunday-20-00 1800000))
+                result (:result done)]
+            (is (= :reconciled (:state done)))
+            (is (= 40.0 (:pnl-usd result)))
+            (is (= 4.0 (:fees-usd result)))
+            (is (= 36.0 (:result-usd result)))
+            (is (= 8 (count (:venue-fills result))))
+            (is (= :before-handover (:oracle-session (first (filter #(pos? (:closed-pnl %)) (:venue-fills result))))))
+            (is (number? (get-in result [:paper :pnl-usd])))
+            (is (s/valid? ::contracts/run done) (s/explain-str ::contracts/run done))))))))
+
+(deftest abort-ends-any-open-run-test
+  (let [run (holding-run)
+        aborted (live-cycle/abort run 1 "Flattened by the user")]
+    (is (= :aborted (:state aborted)))
+    (is (= aborted (live-cycle/abort aborted 2 "again")) "a terminal run is left alone")))
+
+(deftest oracle-session-test
+  (is (= :before-handover (live-cycle/oracle-session 1000000 1200000)))
+  (is (= :after-handover (live-cycle/oracle-session 1000000 1300001)))
+  (is (nil? (live-cycle/oracle-session nil 5))))

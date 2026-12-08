@@ -42,6 +42,26 @@
                                  :at-ms now-ms
                                  :log (last (:step-log run))})}]))
 
+(defn attempt-row
+  "`[record-id row]` of a send attempt committed before the HTTP call
+  (HO-SPEC-015 section 6: every send has a committed intent record)."
+  [{:keys [run-id nonce at-ms] :as attempt}]
+  (let [record-id (str run-id "/attempt/" nonce)]
+    [record-id {:record-id record-id
+                :schema-version contracts/journal-schema-version
+                :saved-at-ms at-ms
+                :kind :attempt
+                :run-id run-id
+                :edn (print-edn attempt)}]))
+
+(defn commit-attempt!
+  "Write one attempt row in its own committed transaction. Resolves to the
+  attempt; rejects when the journal refuses, so nothing is sent."
+  ([attempt] (commit-attempt! attempt {}))
+  ([attempt opts]
+   (-> (idb/put-many-committed! idb/strategies-journal-store [(attempt-row attempt)] opts)
+       (.then (fn [_] attempt)))))
+
 (defn- run-kind? [row]
   (= "run" (some-> (:kind row) name)))
 
