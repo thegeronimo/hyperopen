@@ -1,5 +1,6 @@
 (ns hyperopen.views.funding-modal.shared
   (:require [clojure.string :as str]
+            [hyperopen.funding.domain.amounts :as amounts]
             [hyperopen.views.asset-icon :as asset-icon]))
 
 (defn base-button-classes
@@ -75,7 +76,7 @@
   (asset-icon/market-icon-url {:coin (:symbol asset)
                                :symbol (:symbol asset)}))
 
-(defn format-grouped-amount-input
+(defn format-grouped-amount-display
   [value]
   (let [raw (-> (or value "")
                 str
@@ -102,6 +103,10 @@
 
           :else
           grouped-whole)))))
+
+(defn format-grouped-amount-input
+  [value]
+  (amounts/amount-input-display-text value nil))
 
 (defn- lifecycle-tx-hash-content
   [{:keys [hash explorer-url]}]

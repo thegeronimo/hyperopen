@@ -472,7 +472,7 @@
   (testing "effective limit price string formatting is deterministic"
     (let [state (assoc-in base-state [:orderbooks "BTC" :asks 0 :px] "101.25")
           form (assoc (trading/default-order-form) :type :limit :price "")]
-      (is (= "100.125" (trading/effective-limit-price-string state form)))
+      (is (= "100.12" (trading/effective-limit-price-string state form)))
       (is (= (trading/effective-limit-price-string state form)
              (trading/effective-limit-price-string state form))))))
 

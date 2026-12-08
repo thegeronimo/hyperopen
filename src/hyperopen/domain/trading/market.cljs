@@ -215,9 +215,10 @@
 
 (defn- floor-scaled
   "Floor a scaled price or size, forgiving binary float error: 0.29 * 1e5 is
-   28999.999999999996 and must floor to 29000, not 28999."
+   28999.999999999996 and must floor to 29000, not 28999. The allowance is
+   capped so a large exact value such as 10000 * 1e8 is not pushed up a unit."
   [scaled]
-  (js/Math.floor (+ scaled (* (js/Math.abs scaled) 1e-12))))
+  (js/Math.floor (+ scaled (min (* (js/Math.abs scaled) 1e-12) 1e-3))))
 
 (defn- truncate-to-decimals [value decimals]
   (let [safe-decimals (-> decimals
@@ -429,7 +430,7 @@
   "String representation for deterministic limit fallback price."
   [context form]
   (when-let [price (effective-limit-price context form)]
-    (core/number->clean-string price 6)))
+    (canonical-order-price-string context price)))
 
 (defn mid-price-string
   "String representation for the true midpoint (best bid/ask average).
@@ -439,7 +440,7 @@
     (when (and (= source :mid)
                (number? mid-price)
                (pos? mid-price))
-      (core/number->clean-string mid-price 6))))
+      (canonical-order-price-string context mid-price))))
 
 (defn- max-order-base-size
   "Maximum order size in BASE units for the current side.

@@ -6,10 +6,12 @@
             [hyperopen.utils.parse :as parse-utils]))
 
 (def ^:private updatable-paths
-  #{[:tp-price]
-    [:tp-limit]
-    [:sl-price]
+  #{[:tp-limit]
     [:sl-limit]})
+
+(def ^:private price-source-keys
+  {[:tp-price] :tp-price-from-pnl?
+   [:sl-price] :sl-price-from-pnl?})
 
 (defn- parse-num [value]
   (trading-domain/parse-num value))
@@ -75,28 +77,25 @@
         loss-mode (position-tpsl-state/sl-loss-mode modal)]
     (if-not (position-tpsl-policy/positive-number? active-size)
       {}
-      {:tp (when (position-tpsl-policy/positive-number? tp-price)
+      {:tp (when (and (:tp-price-from-pnl? modal)
+                      (position-tpsl-policy/positive-number? tp-price))
              {:mode gain-mode
               :value (if (position-tpsl-state/percent-pnl-input-mode? gain-mode)
                        (position-tpsl-policy/estimated-gain-percent-for-mode modal gain-mode)
                        (position-tpsl-policy/estimated-gain-usd modal))})
-       :sl (when (position-tpsl-policy/positive-number? sl-price)
+       :sl (when (and (:sl-price-from-pnl? modal)
+                      (position-tpsl-policy/positive-number? sl-price))
              {:mode loss-mode
               :value (if (position-tpsl-state/percent-pnl-input-mode? loss-mode)
                        (position-tpsl-policy/estimated-loss-percent-for-mode modal loss-mode)
                        (position-tpsl-policy/estimated-loss-usd modal))})})))
 
-(defn- target-value->input-text
-  [value]
-  (when (number? value)
-    (trading-domain/number->clean-string value 8)))
-
 (defn- target->price-text
   [modal side {:keys [mode value]}]
-  (when-let [input-text (target-value->input-text value)]
+  (when (number? value)
     (if (position-tpsl-state/percent-pnl-input-mode? mode)
-      (position-tpsl-policy/pnl-percent-input->price-text modal input-text side mode)
-      (position-tpsl-policy/pnl-input->price-text modal input-text side))))
+      (position-tpsl-policy/pnl-percent-value->price-text modal value side mode)
+      (position-tpsl-policy/pnl-value->price-text modal value side))))
 
 (defn- reprice-configured-size-targets
   [modal targets]
@@ -129,6 +128,12 @@
         (-> (apply-size-percent-input modal value*)
             (reprice-configured-size-targets targets)))
 
+      (contains? price-source-keys path*)
+      (-> modal
+          (assoc-in path* value*)
+          (assoc (get price-source-keys path*) false
+                 :error nil))
+
       (contains? updatable-paths path*)
       (-> modal
           (assoc-in path* value*)
@@ -150,6 +155,7 @@
 
       (= path* [:tp-gain])
       (-> modal
+          (assoc :tp-price-from-pnl? true)
           (assoc :tp-price (let [gain-mode (position-tpsl-state/tp-gain-mode modal)]
                              (if (position-tpsl-state/percent-pnl-input-mode? gain-mode)
                                (position-tpsl-policy/pnl-percent-input->price-text
@@ -162,6 +168,7 @@
 
       (= path* [:sl-loss])
       (-> modal
+          (assoc :sl-price-from-pnl? true)
           (assoc :sl-price (let [loss-mode (position-tpsl-state/sl-loss-mode modal)]
                              (if (position-tpsl-state/percent-pnl-input-mode? loss-mode)
                                (position-tpsl-policy/pnl-percent-input->price-text

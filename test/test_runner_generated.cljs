@@ -166,11 +166,14 @@
             [hyperopen.domain.trading.indicators.structure-test]
             [hyperopen.domain.trading.indicators.trend-family-coverage-test]
             [hyperopen.domain.trading.indicators.volatility-family-coverage-test]
+            [hyperopen.domain.trading.market-test]
             [hyperopen.domain.trading.order-values-test]
             [hyperopen.domain.trading.precision-test]
+            [hyperopen.domain.trading.validation-test]
             [hyperopen.funding-comparison.actions-test]
             [hyperopen.funding-comparison.effects-test]
             [hyperopen.funding.actions-test]
+            [hyperopen.funding.amount-input-locale-test]
             [hyperopen.funding.application.deposit-submit-test]
             [hyperopen.funding.application.hyperevm-review-fixes-test]
             [hyperopen.funding.application.hyperevm-submit-failures-test]
@@ -1341,11 +1344,14 @@
              'hyperopen.domain.trading.indicators.structure-test
              'hyperopen.domain.trading.indicators.trend-family-coverage-test
              'hyperopen.domain.trading.indicators.volatility-family-coverage-test
+             'hyperopen.domain.trading.market-test
              'hyperopen.domain.trading.order-values-test
              'hyperopen.domain.trading.precision-test
+             'hyperopen.domain.trading.validation-test
              'hyperopen.funding-comparison.actions-test
              'hyperopen.funding-comparison.effects-test
              'hyperopen.funding.actions-test
+             'hyperopen.funding.amount-input-locale-test
              'hyperopen.funding.application.deposit-submit-test
              'hyperopen.funding.application.hyperevm-review-fixes-test
              'hyperopen.funding.application.hyperevm-submit-failures-test

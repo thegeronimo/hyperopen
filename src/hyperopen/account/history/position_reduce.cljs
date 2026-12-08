@@ -17,7 +17,10 @@
 (defn- parse-popover-num
   [popover value]
   (or (parse-utils/parse-localized-decimal value (:locale popover))
-      (parse-num value)))
+      (if (string? value)
+        (when (re-matches #"^\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*$" value)
+          (parse-num value))
+        (parse-num value))))
 
 (defn- parse-int-value
   [value]
@@ -132,13 +135,19 @@
   [popover]
   (= :limit (close-type popover)))
 
+(defn- parse-percent-input
+  [popover text]
+  (or (parse-utils/parse-localized-decimal text (:locale popover))
+      (when (re-matches #"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$" text)
+        (parse-utils/parse-localized-decimal text "en-US"))))
+
 (defn configured-size-percent
   [popover]
   (let [raw (str/trim (str (or (:size-percent-input popover) "")))
-        parsed (parse-popover-num popover raw)]
+        parsed (parse-percent-input popover raw)]
     (if (number? parsed)
       (clamp parsed 0 100)
-      100)))
+      0)))
 
 (defn position-side-label
   [popover]
@@ -155,7 +164,7 @@
     (cond
       (= path* [:size-percent-input])
       (let [text (str/trim value*)
-            parsed (parse-popover-num popover text)]
+            parsed (parse-percent-input popover text)]
         (if (str/blank? text)
           (assoc popover :size-percent-input "" :error nil)
           (if (number? parsed)

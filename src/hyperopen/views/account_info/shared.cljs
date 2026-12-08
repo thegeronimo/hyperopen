@@ -171,16 +171,29 @@
   [value]
   (or (outcome-names/shares-text (parse-optional-num value)) "--"))
 
+(defn- safe-amount-decimals
+  [decimals]
+  (-> (or decimals fallback-decimals)
+      (max 0)
+      (min max-decimals)))
+
 (defn format-amount [value decimals]
-  (let [safe-decimals (-> (or decimals fallback-decimals)
-                          (max 0)
-                          (min max-decimals))]
-    (fmt/format-fixed-number value safe-decimals)))
+  (fmt/format-fixed-number value (safe-amount-decimals decimals)))
 
 (defn format-balance-amount [value decimals]
   (if decimals
     (format-amount value decimals)
     (format-currency value)))
+
+(defn format-balance-amount-input
+  "The amount `format-balance-amount` shows, as canonical dot-decimal text
+   without grouping, so it parses to the same value in every locale."
+  [value decimals]
+  (str/replace (fmt/format-fixed-number value
+                                        (safe-amount-decimals decimals)
+                                        "en-US")
+               ","
+               ""))
 
 (defn format-open-orders-time [ms]
   (fmt/format-local-date-time ms))

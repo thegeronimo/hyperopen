@@ -82,7 +82,9 @@
   over-allocate."
   [state market-by-key row]
   (when-let [oid (carryover/norm-oid (execution/resting-oid row))]
-    (let [book (carryover/open-oids state)]
+    (let [book (carryover/dex-open-oids
+                state
+                (carryover/coin-dex (execution/coin-for-row row)))]
       (when (and (set? book) (contains? book oid))
         (when-let [live-row (live-order-by-oid state oid)]
           (let [market (execution/row-market (or market-by-key {}) row)]
@@ -124,7 +126,7 @@
         spot? (= :spot (:instrument-type row))]
     (-> row
         (dissoc :request :response :realized :error :reconciled
-                :pre-action-responses :reason)
+                :pre-action-responses :reason :cloid :submit-outcome)
         (assoc :status :ready
                :order-type order-type
                :quantity quantity
@@ -137,7 +139,7 @@
                         :order-type order-type
                         :limit-bps (when (contains? #{:limit :passive} order-type)
                                      limit-bps)
-                        :reduce-only? false}))))
+                        :reduce-only? (boolean (get-in row [:intent :reduce-only?]))}))))
 
 (defn build-amend-plan
   "Derived plan that replaces ONE working order: {:plan <amend plan>} or {:error <kw>}.

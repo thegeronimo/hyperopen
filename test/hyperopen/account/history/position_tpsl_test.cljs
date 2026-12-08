@@ -1,6 +1,7 @@
 (ns hyperopen.account.history.position-tpsl-test
   (:require [cljs.test :refer-macros [deftest is testing]]
             [hyperopen.account.history.position-tpsl :as position-tpsl]
+            [hyperopen.account.history.position-tpsl-policy :as position-tpsl-policy]
             [hyperopen.account.history.position-tpsl-state :as position-tpsl-state]
             [hyperopen.views.account-info.test-support.fixtures :as fixtures]))
 
@@ -307,3 +308,69 @@
     (is (< (js/Math.abs (- 40.5 (position-tpsl/configured-size-percent sized))) 0.000001))
     (is (= {:is-ok true :display-message "Place TP Order"}
            validated))))
+
+(defn- btc-modal
+  [{:keys [szi entry mark locale]}]
+  (assoc (position-tpsl/from-position-row {:position {:coin "BTC"
+                                                      :szi szi
+                                                      :entryPx entry
+                                                      :markPx mark
+                                                      :leverage {:type "isolated" :value 10}}})
+         :locale locale))
+
+(defn- trigger-prices
+  [modal]
+  (select-keys (position-tpsl-policy/parsed-inputs modal) [:tp-trigger :sl-trigger]))
+
+(deftest estimates-and-size-changes-read-prices-with-the-modal-locale-test
+  (let [modal (-> (btc-modal {:szi "1" :entry "100" :mark "100" :locale "de-DE"})
+                  (assoc :configure-amount? true :size-input "1" :tp-price "105,5"))
+        resized (position-tpsl/set-modal-field modal [:size-input] "1")]
+    (is (= 105.5 (:tp-trigger (trigger-prices modal))))
+    (is (< (js/Math.abs (- 5.5 (position-tpsl/estimated-gain-usd modal))) 0.000001))
+    (is (= 105.5 (:tp-trigger (trigger-prices resized)))))
+  (let [modal (assoc (btc-modal {:szi "1" :entry "1000" :mark "1000" :locale "en-US"})
+                     :tp-price "1,234.5")
+        resized (position-tpsl/set-modal-field modal [:size-input] (:size-input modal))]
+    (is (< (js/Math.abs (- 234.5 (position-tpsl/estimated-gain-usd modal))) 0.000001))
+    (is (= 1234.5 (:tp-trigger (trigger-prices resized))))))
+
+(deftest size-changes-keep-typed-trigger-prices-on-either-side-of-entry-test
+  (let [modal (assoc (btc-modal {:szi "1" :entry "100" :mark "120" :locale "en-US"})
+                     :sl-price "110")
+        same-size (position-tpsl/set-modal-field modal [:size-input] (:size-input modal))
+        configured (position-tpsl/set-configure-amount modal true)
+        halved (position-tpsl/set-modal-field configured [:size-percent-input] "50")]
+    (is (:is-ok (position-tpsl/validate-modal modal)))
+    (is (= "110" (:sl-price same-size)))
+    (is (= "110" (:sl-price configured)))
+    (is (= "110" (:sl-price halved))))
+  (let [modal (assoc (btc-modal {:szi "1" :entry "100" :mark "90" :locale "en-US"})
+                     :tp-price "95")
+        same-size (position-tpsl/set-modal-field modal [:size-input] (:size-input modal))]
+    (is (= "95" (:tp-price same-size))))
+  (let [modal (assoc (btc-modal {:szi "-1" :entry "100" :mark "80" :locale "en-US"})
+                     :sl-price "90")
+        configured (position-tpsl/set-configure-amount modal true)]
+    (is (= "90" (:sl-price configured)))))
+
+(deftest typing-a-price-after-a-pnl-target-stops-repricing-that-leg-test
+  (let [modal (-> (btc-modal {:szi "1" :entry "100" :mark "100" :locale "en-US"})
+                  (assoc :configure-amount? true)
+                  (position-tpsl/set-modal-field [:tp-gain] "1")
+                  (position-tpsl/set-modal-field [:tp-price] "103"))
+        resized (position-tpsl/set-modal-field modal [:size-percent-input] "50")]
+    (is (= "103" (:tp-price resized)))))
+
+(deftest pnl-derived-prices-use-the-modal-decimal-symbol-test
+  (let [modal (-> (btc-modal {:szi "1" :entry "100" :mark "100" :locale "de-DE"})
+                  (assoc :configure-amount? true)
+                  (position-tpsl/set-modal-field [:tp-gain] "0,125")
+                  (position-tpsl/set-modal-field [:sl-loss] "1,5"))
+        resized (position-tpsl/set-modal-field modal [:size-input] "0,5")]
+    (is (= "100,125" (:tp-price modal)))
+    (is (= "98,5" (:sl-price modal)))
+    (is (= {:tp-trigger 100.125 :sl-trigger 98.5} (trigger-prices modal)))
+    (is (= "100,25" (:tp-price resized)))
+    (is (= "97" (:sl-price resized)))
+    (is (= {:tp-trigger 100.25 :sl-trigger 97} (trigger-prices resized)))))

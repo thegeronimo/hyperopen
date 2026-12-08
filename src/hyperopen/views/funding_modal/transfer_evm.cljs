@@ -37,7 +37,7 @@
 (defn- amount-text
   "`250 HYPE` from the run's result, thousands grouped, or \"\"."
   [{:keys [amount symbol]}]
-  (str/trim (str (shared/format-grouped-amount-input (or amount "")) " " (or symbol ""))))
+  (str/trim (str (shared/format-grouped-amount-display (or amount "")) " " (or symbol ""))))
 
 (defn- heading
   "A run view's heading. Its tabindex key is the DOM attribute's own

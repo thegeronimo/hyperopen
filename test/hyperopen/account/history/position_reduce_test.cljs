@@ -115,3 +115,64 @@
     (is (= "526" (:s submitted-order)))
     (is (= "Ioc" (get-in submitted-order [:t :limit :tif])))
     (is (= "0.049067" (:p submitted-order)))))
+
+(defn- btc-reduce-popover
+  [locale]
+  (assoc (position-reduce/from-position-row
+          {:coin "BTC"
+           :position {:coin "BTC" :szi "5" :entryPx "100" :markPx "100"}})
+         :locale locale))
+
+(def ^:private btc-reduce-state
+  {:trading-settings {:confirm-close-position? false}
+   :asset-selector {:market-by-key {"perp:BTC" {:coin "BTC"
+                                                :market-type :perp
+                                                :asset-id 0
+                                                :szDecimals 3
+                                                :mark "100"
+                                                :markRaw "100"}}}})
+
+(defn- submitted-size
+  [popover]
+  (get-in (position-reduce/prepare-submit btc-reduce-state popover)
+          [:request :action :orders 0 :s]))
+
+(deftest position-reduce-blank-or-unparseable-percent-refuses-to-submit-test
+  (doseq [text ["" " " "\t" "abc" "50abc" "1.2.3"]]
+    (let [popover (position-reduce/set-popover-field (btc-reduce-popover "en-US")
+                                                     [:size-percent-input]
+                                                     text)
+          submit (position-reduce/prepare-submit btc-reduce-state popover)]
+      (is (= 0 (position-reduce/configured-size-percent popover)) (pr-str text))
+      (is (= {:is-ok false :display-message "Size must be greater than 0."}
+             (position-reduce/validate-popover popover))
+          (pr-str text))
+      (is (false? (:ok? submit)) (pr-str text))
+      (is (nil? (:request submit)) (pr-str text)))))
+
+(deftest position-reduce-submit-action-shows-error-for-blank-percent-test
+  (let [popover (position-reduce/set-popover-field (btc-reduce-popover "en-US")
+                                                   [:size-percent-input]
+                                                   "")
+        effects (history-actions/submit-position-reduce-close
+                 (-> btc-reduce-state
+                     (assoc-in [:ui :locale] "en-US")
+                     (assoc-in [:positions-ui :reduce-popover] popover)))]
+    (is (= [[:effects/save [:positions-ui :reduce-popover]
+             (assoc popover :error "Size must be greater than 0.")]]
+           effects))))
+
+(deftest position-reduce-full-close-needs-an-explicit-100-percent-test
+  (let [popover (btc-reduce-popover "en-US")]
+    (is (= "5" (submitted-size popover)))
+    (is (= "5" (submitted-size (position-reduce/set-size-percent popover 100))))
+    (is (= "5" (submitted-size (position-reduce/set-popover-field popover [:size-percent-input] "100"))))
+    (is (= "2" (submitted-size (position-reduce/set-popover-field popover [:size-percent-input] "40"))))))
+
+(deftest position-reduce-percent-reads-the-popover-locale-test
+  (let [popover (position-reduce/set-popover-field (btc-reduce-popover "de-DE")
+                                                   [:size-percent-input]
+                                                   "50,5")]
+    (is (= "50.5" (:size-percent-input popover)))
+    (is (= 50.5 (position-reduce/configured-size-percent popover)))
+    (is (= "2.525" (submitted-size popover)))))

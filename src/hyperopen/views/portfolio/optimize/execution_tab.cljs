@@ -332,7 +332,7 @@
                :disabled (zero? filled)
                :title (if (zero? filled)
                         "No filled orders to revert."
-                        "Sends new reduce-only market orders to unwind the fills — pays spread, impact, and fees again.")
+                        "Sends new market orders to unwind the fills — pays spread, impact, and fees again.")
                :on (when (pos? filled)
                      {:click [[:actions/revert-portfolio-optimizer-execution-filled]]})}
       "Revert filled (market orders)"]
@@ -585,12 +585,12 @@
                                    :halted ["Halted — your move"
                                             ["Resume retries only the failed rows — already-filled orders are never re-sent."
                                              "Re-stage smaller re-stages the unfilled rows at half size for a fresh arm."
-                                             "Revert filled sends NEW reduce-only market orders to unwind the fills — it pays spread, impact, and fees a second time."]
+                                             "Revert filled sends NEW market orders to unwind the fills — it pays spread, impact, and fees a second time."]
                                             "text-trading-red"]
                                    :partial ["Partial — resting orders still working"
                                              ["A rejection stopped new orders from being released — nothing else is sent automatically."
                                               "Your resting orders stay live on the book and keep filling as the market reaches your price."
-                                              "Resume retries only the failed rows; Revert filled unwinds fills with new reduce-only market orders (paying costs again)."]
+                                              "Resume retries only the failed rows; Revert filled unwinds fills with new market orders (paying costs again)."]
                                              "text-warning"]
                                    :done ["Execution complete"
                                           ["All ready orders were acknowledged by Hyperliquid."

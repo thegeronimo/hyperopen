@@ -110,6 +110,7 @@
          " — no trade needed")
     :already-filled "already filled on a previous attempt"
     :already-resting "already resting on the book"
+    :outcome-unknown "may already be placed — check positions, then re-run"
     :excluded-from-optimization "excluded from the optimization — held, not sold"
     (some-> reason opt-format/keyword-label)))
 

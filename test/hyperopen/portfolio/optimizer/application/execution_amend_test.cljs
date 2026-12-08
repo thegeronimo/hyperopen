@@ -194,3 +194,13 @@
                                               :ledger (ledger-with-target)
                                               :row-id "perp:ZETA"
                                               :target target})))))))
+
+(deftest build-amend-plan-keeps-a-reduce-only-leg-reduce-only-test
+  (let [row (assoc (resting-row) :side :sell :intent {:reduce-only? true})
+        {:keys [plan]} (amend/build-amend-plan
+                        {:plan base-plan
+                         :ledger {:attempt-id "exec_1" :rows [row]}
+                         :row-id "perp:ZETA"
+                         :target (amend/amend-target (live-state) market-by-key row)})]
+    (is (true? (get-in plan [:rows 0 :intent :reduce-only?]))
+        "replacing a closing order must not let it open the opposite side")))

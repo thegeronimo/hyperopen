@@ -2,6 +2,7 @@
   (:require [cljs.test :refer-macros [deftest is]]
             [clojure.string :as str]
             [hyperopen.domain.trading.core :as trading-core]
+            [hyperopen.portfolio.optimizer.application.execution :as execution]
             [hyperopen.portfolio.optimizer.application.engine :as engine]
             [hyperopen.portfolio.optimizer.application.rebalance-preview
              :as rebalance-preview]
@@ -177,3 +178,25 @@
     (doseq [row traded-rows]
       (is (= contracts-constants/maker-fee-bps (get-in row [:cost :maker-fee-bps])))
       (is (pos? (get-in row [:cost :maker-fee-usd]))))))
+
+(deftest auto-exit-of-held-perp-sizes-from-held-size-and-is-reduce-only-test
+  (let [request {:current-portfolio
+                 {:capital {:nav-usdc 5000}
+                  :exposures [{:instrument-id "perp:BTC" :market-type :perp :coin "BTC"
+                               :signed-size 10 :mark-price 95
+                               :signed-notional-usdc 1000 :weight 0.2}]}
+                 :requested-universe []
+                 :universe []}
+        result (rebalance-preview/result-with-refreshed-rebalance-preview
+                request
+                {:status :solved :instrument-ids [] :target-weights []}
+                {:exit-instrument-ids #{"perp:BTC"}})
+        preview-row (first (get-in result [:rebalance-preview :rows]))
+        plan-row (first (:rows (execution/build-execution-plan
+                                {:scenario-id "s"
+                                 :rebalance-preview (:rebalance-preview result)})))]
+    (is (= 10 (:current-signed-size preview-row)))
+    (is (= :ready (:status plan-row)))
+    (is (= {:side :sell :quantity 10 :reduce-only? true}
+           (select-keys (:intent plan-row) [:side :quantity :reduce-only?]))
+        "staging price 95 below the snapshot mark 100 must not sell 10.52 and open a short")))

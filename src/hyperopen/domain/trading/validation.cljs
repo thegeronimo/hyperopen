@@ -49,6 +49,21 @@
   (or (nil? value)
       (<= value 0)))
 
+(def ^:private complete-decimal-pattern
+  #"^\+?(\d+(\.\d*)?|\.\d+)$")
+
+(defn- parse-price-num
+  "Parse a price or trigger field only when it is a complete finite decimal.
+   Text that parseFloat would read only a prefix of, such as \"1,50\" or
+   \"95abc\", and non-finite numbers yield nil so validation rejects them."
+  [value]
+  (cond
+    (number? value) (when (js/isFinite value) value)
+    (string? value) (let [s (str/trim value)]
+                      (when (re-matches complete-decimal-pattern s)
+                        (core/parse-num s)))
+    :else nil))
+
 (defn- require-size-error [{:keys [size]}]
   (cond-> []
     (invalid-positive? size)
@@ -144,7 +159,7 @@
   [value]
   (and (some? value)
        (seq (str/trim (str value)))
-       (invalid-positive? (core/parse-num value))))
+       (invalid-positive? (parse-price-num value))))
 
 (defn- validate-twap
   "TWAP validation checks the runtime window and the order's TOTAL notional.
@@ -185,10 +200,10 @@
   ([context form]
    (let [order-type (core/normalize-order-type (:type form))
          size (core/parse-num (:size form))
-         price (core/parse-num (:price form))
-         trigger (core/parse-num (:trigger-px form))
-         scale-start (core/parse-num (get-in form [:scale :start]))
-         scale-end (core/parse-num (get-in form [:scale :end]))
+         price (parse-price-num (:price form))
+         trigger (parse-price-num (:trigger-px form))
+         scale-start (parse-price-num (get-in form [:scale :start]))
+         scale-end (parse-price-num (get-in form [:scale :end]))
          scale-count (core/parse-num (get-in form [:scale :count]))
          scale-skew (get-in form [:scale :skew])
          scale-sz-decimals (or (get-in context [:market :szDecimals])
@@ -218,8 +233,10 @@
          twap-stop-px (get-in form [:twap :stop-px])
          tp-enabled? (get-in form [:tp :enabled?])
          sl-enabled? (get-in form [:sl :enabled?])
-         tp-trigger (core/parse-num (get-in form [:tp :trigger]))
-         sl-trigger (core/parse-num (get-in form [:sl :trigger]))
+         tp-trigger (parse-price-num (get-in form [:tp :trigger]))
+         tp-limit-invalid? (advanced-price-invalid? (get-in form [:tp :limit]))
+         sl-trigger (parse-price-num (get-in form [:sl :trigger]))
+         sl-limit-invalid? (advanced-price-invalid? (get-in form [:sl :limit]))
          parsed {:order-type order-type
                  :size size
                  :price price
@@ -238,10 +255,10 @@
          validator-fn (get type-validator-dispatch validator-id validate-limit)
          type-errors (validator-fn parsed)
          tpsl-errors (cond-> []
-                       (and tp-enabled? (invalid-positive? tp-trigger))
+                       (and tp-enabled? (or (invalid-positive? tp-trigger) tp-limit-invalid?))
                        (conj (validation-error :tpsl/tp-trigger-required))
 
-                       (and sl-enabled? (invalid-positive? sl-trigger))
+                       (and sl-enabled? (or (invalid-positive? sl-trigger) sl-limit-invalid?))
                        (conj (validation-error :tpsl/sl-trigger-required)))
          spot-errors (spot-affordability-errors context form size)]
      (into [] (concat type-errors tpsl-errors spot-errors)))))

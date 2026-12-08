@@ -432,7 +432,7 @@
       (is (nil? (:deposit-generated-asset-key next-modal))))))
 
 (deftest set-funding-modal-field-amount-input-normalizes-grouping-separators-test
-  (let [state (assoc-in (base-state)
+  (let [state (assoc-in (assoc-in (base-state) [:ui :locale] "en-US")
                         [:funding-ui :modal]
                         {:open? true
                          :mode :deposit
@@ -637,13 +637,17 @@
            (get-in next-modal [:hyperunit-lifecycle :error])))))
 
 (deftest submit-funding-deposit-accepts-comma-grouped-amount-input-test
-  (let [state (assoc-in (base-state)
-                        [:funding-ui :modal]
-                        {:open? true
-                         :mode :deposit
-                         :deposit-step :amount-entry
-                         :deposit-selected-asset-key :usdc
-                         :amount-input "100,000"})]
+  (let [typed-state (-> (base-state)
+                        (assoc-in [:ui :locale] "en-US")
+                        (assoc-in [:funding-ui :modal]
+                                  {:open? true
+                                   :mode :deposit
+                                   :deposit-step :amount-entry
+                                   :deposit-selected-asset-key :usdc
+                                   :amount-input ""}))
+        [_ _ typed-modal] (first (funding-actions/set-funding-modal-field
+                                  typed-state [:amount-input] "100,000"))
+        state (assoc-in typed-state [:funding-ui :modal] typed-modal)]
     (is (= [[:effects/save-many [[[:funding-ui :modal :submitting?] true]
                                  [[:funding-ui :modal :error] nil]]]
             [:effects/api-submit-funding-deposit

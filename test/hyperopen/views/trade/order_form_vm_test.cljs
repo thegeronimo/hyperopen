@@ -112,7 +112,17 @@
     (let [state (base-state {:type :scale}
                             {:tpsl-panel-open? true})
           view-model (vm/order-form-vm state)]
-      (is (false? (:tpsl-panel-open? view-model))))))
+      (is (false? (:tpsl-panel-open? view-model)))))
+
+  (testing "twap hides the tpsl toggle and panel because twapOrder carries no legs"
+    (let [state (base-state {:type :twap
+                             :tp {:enabled? true :trigger "120" :is-market true :limit ""}
+                             :sl {:enabled? true :trigger "60" :is-market true :limit ""}}
+                            {:tpsl-panel-open? true})
+          view-model (vm/order-form-vm state)]
+      (is (false? (:tpsl-panel-open? view-model)))
+      (is (false? (get-in view-model [:controls :show-tpsl-toggle?])))
+      (is (false? (get-in view-model [:controls :show-tpsl-panel?]))))))
 
 (deftest order-form-vm-read-only-identity-test
   (let [state (assoc (base-state {:type :limit} {})

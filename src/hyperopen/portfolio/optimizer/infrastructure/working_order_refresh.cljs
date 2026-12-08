@@ -17,6 +17,7 @@
   tick, which self-stops the first time no row is still working."
   (:require [clojure.string :as str]
             [hyperopen.platform :as platform]
+            [hyperopen.portfolio.optimizer.application.execution :as execution]
             [hyperopen.portfolio.optimizer.application.view-model.execution-reconcile
              :as reconcile]
             [hyperopen.portfolio.optimizer.coercion :as coercion]
@@ -50,11 +51,14 @@
         (some #(= :resting (:status %)) (latest-ledger-rows state)))))
 
 (defn working-rows?
-  "True while any row of the latest ledger attempt still reconciles to :resting
-  against the live order/fill feeds — i.e. there is a live working order left."
+  "True while any row of the latest ledger attempt still reconciles to a :resting
+  order with an oid against the live order/fill feeds — i.e. there is a live resting
+  order left. A running TWAP has no oid and its state streams over twapStates, so the
+  open-orders poll cannot follow it and does not keep the poller alive."
   [state]
   (boolean
-   (some #(= :resting (:status %))
+   (some #(and (= :resting (:status %))
+               (some? (execution/resting-oid %)))
          (reconcile/reconcile-rows state (latest-ledger-rows state)))))
 
 (defn install-working-order-refresh!

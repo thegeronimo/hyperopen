@@ -1,5 +1,6 @@
 (ns hyperopen.funding.domain.policy-test
   (:require [cljs.test :refer-macros [deftest is]]
+            [hyperopen.funding.domain.amounts :as amounts]
             [hyperopen.funding.domain.assets :as assets-domain]
             [hyperopen.funding.domain.policy :as policy]))
 
@@ -168,3 +169,37 @@
          (policy/format-usdc-input -3.5)))
   (is (= "12.5"
          (policy/format-usdc-input "12.5"))))
+
+(deftest parse-input-amount-reads-only-complete-canonical-decimals-test
+  (is (= 0.5 (amounts/parse-input-amount "0.5")))
+  (is (= 1234.5 (amounts/parse-input-amount "1234.50000000")))
+  (is (= 0.5 (amounts/parse-input-amount ".5")))
+  (is (= 0 (amounts/parse-input-amount "0.")))
+  (is (nil? (amounts/parse-input-amount "0,5")))
+  (is (nil? (amounts/parse-input-amount "12abc")))
+  (is (nil? (amounts/parse-input-amount "1.2.3")))
+  (is (nil? (amounts/parse-input-amount "1.234,50000000")))
+  (is (nil? (amounts/parse-input-amount "")))
+  (is (nil? (amounts/parse-input-amount ".")))
+  (is (nil? (amounts/parse-input-amount "1e5"))))
+
+(deftest normalize-amount-input-converts-locale-text-to-canonical-text-test
+  (is (= "0.5" (policy/normalize-amount-input "0,5" "de-DE")))
+  (is (= "1234.5" (policy/normalize-amount-input "1234,5" "de-DE")))
+  (is (= "1234.5" (policy/normalize-amount-input "1 234,5" "fr-FR")))
+  (is (= "1234.5" (policy/normalize-amount-input "1,234.5" "en-US")))
+  (is (= "0." (policy/normalize-amount-input "0," "de-DE")))
+  (is (= "0,5" (policy/normalize-amount-input "0,5" "en-US")))
+  (is (= "12abc" (policy/normalize-amount-input "12abc" "en-US")))
+  (is (= "0.0005" (policy/normalize-amount-input 0.0005 "de-DE"))))
+
+(deftest amount-input-display-text-round-trips-through-the-locale-test
+  (doseq [locale ["en-US" "de-DE" "fr-FR"]
+          canonical ["0.5" "1234.5" "1.234" "0." "12" "0.00012345"]]
+    (is (= canonical
+           (policy/normalize-amount-input
+            (amounts/amount-input-display-text canonical locale)
+            locale))
+        (str locale " " canonical)))
+  (is (= "1,234" (amounts/amount-input-display-text "1.234" "de-DE")))
+  (is (= "12abc" (amounts/amount-input-display-text "12abc" "de-DE"))))

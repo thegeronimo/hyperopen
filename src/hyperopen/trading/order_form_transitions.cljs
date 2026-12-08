@@ -591,7 +591,7 @@
   (let [form (trading/order-form-draft state)
         ui-state (trading/order-form-ui-state state)
         normalized-form (trading/normalize-order-form state form)]
-    (when (not= :scale (:type normalized-form))
+    (when (trading/order-type-supports-tpsl? (:type normalized-form))
       (let [next-open? (not (boolean (:tpsl-panel-open? ui-state)))
             next-form (cond-> form
                         next-open? (assoc :reduce-only false)
@@ -682,10 +682,10 @@
       value disable-tpsl-legs)
 
     (= path [:tp :trigger])
-    (apply-tpsl-trigger form :tp value)
+    (trading/disable-unsupported-tpsl-legs state (apply-tpsl-trigger form :tp value))
 
     (= path [:sl :trigger])
-    (apply-tpsl-trigger form :sl value)
+    (trading/disable-unsupported-tpsl-legs state (apply-tpsl-trigger form :sl value))
 
     :else
     form))

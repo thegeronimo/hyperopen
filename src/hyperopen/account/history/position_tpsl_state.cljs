@@ -25,6 +25,8 @@
    :sl-limit ""
    :tp-gain-mode :usd
    :sl-loss-mode :usd
+   :tp-price-from-pnl? false
+   :sl-price-from-pnl? false
    :locale nil
    :submitting? false
    :error nil})
