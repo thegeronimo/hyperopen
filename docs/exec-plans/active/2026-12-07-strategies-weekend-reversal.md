@@ -116,6 +116,21 @@ Local scratch refs (non-authoritative):
   Rationale: the optimizer's boundary doc asks that its route family stay independent, and a worker that can only send reduce-only closes is a far smaller signing surface than one that can open baskets while an approved API wallet signs for every subaccount of the owner. If the key can be scoped to one account the runner becomes the better design and this decision is reversed.
   Date/Author: 2026-12-07.
 
+## Owner hand-off (2026-12-08)
+
+Everything below needs the owner's keys, funds or judgement; the code is in place and tested up to the point where each step starts. Do them in order.
+
+1. **Paper weekends first.** Keep the shipped sleeve armed in paper mode on `/strategies/weekend-reversal` for at least four weekends with the browser open at Friday 16:00, Saturday 11:00 and 12:00, Sunday 20:00 and 20:30 ET (missed snapshots reconstruct from candles; a missed entry skips the run). After each weekend compare the signal table with the research notebook's figures for that weekend and note any discrepancy under Surprises & Discoveries. The Portfolio Strategies tab shows the running record against the 22.6 bps expectation.
+2. **Strategy account.** Create a subaccount for the strategy on the venue, fund it with only the capital the sleeve will use, confirm it can hold an xyz-dex balance, and in Sleeve settings point the sleeve at that subaccount.
+3. **Agent key in the app.** Connect the wallet and approve the app's agent (API wallet) as the app already does for trading; live placement signs with that agent through the shared delivery path and refuses when the agent is not ready or the key is read-only.
+4. **Backstop worker.** In `tools/strategies-backstop-worker/`: create a second API wallet on the venue for the worker only, with a short `valid_until`; `npm ci`; create the KV namespace and replace `REPLACE_ME` in `wrangler.toml`; `npx wrangler secret put AGENT_PRIVATE_KEY` and `STRATEGY_ACCOUNT`; set `VAULT_ADDRESS` to the subaccount; deploy. Confirm `/health`, then on a Sunday at 20:05 ET with no positions confirm `/status` records a pass that sent nothing. The README lists the variables; `wrangler dev` may need the workerd install script approved first.
+5. **Turn the gate on, in order.** Build with `hyperopen.config/STRATEGIES_EXECUTION` true (the same mechanism as Vol Range's `VOL_RANGE_EXECUTION` define), deploy that build, and in the browser that will run the sleeve set `localStorage.setItem('hyperopen.strategies.execution', 'on')`. The gate chip on This weekend reads On only when both hold. The dev preview and the tests never set this key.
+6. **Mainnet acceptance at minimum size (Milestone 4).** With the gate on and the sleeve set to live with a small allocation, use the development clock in a debug build to force an entry: the approval panel must appear, Approve entry places the orders, This weekend shows target against filled with slippage, and a forced exit reaches flat with Run detail showing fees, slippage and oracle session per order. Check the venue's own order history agrees. Then run Flatten once with a position open and confirm it cancels and closes without the gate.
+7. **Backstop acceptance (Milestone 5).** One Sunday, close the browser before 20:00 ET with a minimum-size position open; the account must be flat by 20:10 and `/status` must show the pass. The in-app read of the worker's status is not built; use `/status` directly.
+8. **Review rule.** On the Portfolio Strategies tab set the pause rule you want per sleeve (default eight runs and 339 bps of shortfall). It is shown, not enforced: pause the sleeve yourself in Sleeve settings when it triggers.
+
+Known limits to carry into live use: funding is not read into the live result (shown as 0); the in-hold risk controls (loss limit, margin ceiling, net-exposure tolerance) do not yet act on clearinghouse updates during a live hold, so the Sunday exit and Flatten are the only automatic closes; reads carry no /info weight-budget accounting; the editor edits documents as EDN text, not as a form.
+
 ## Outcomes & Retrospective
 
 Not started. To be written at each milestone.
