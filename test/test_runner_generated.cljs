@@ -427,6 +427,7 @@
             [hyperopen.portfolio.optimizer.contracts-test]
             [hyperopen.portfolio.optimizer.current-portfolio-constraint-actions-test]
             [hyperopen.portfolio.optimizer.defaults-test]
+            [hyperopen.portfolio.optimizer.domain.assumption-correlation-test]
             [hyperopen.portfolio.optimizer.domain.black-litterman-test]
             [hyperopen.portfolio.optimizer.domain.cash-collapse-test]
             [hyperopen.portfolio.optimizer.domain.closed-form-support-bounds-test]
@@ -1618,6 +1619,7 @@
              'hyperopen.portfolio.optimizer.contracts-test
              'hyperopen.portfolio.optimizer.current-portfolio-constraint-actions-test
              'hyperopen.portfolio.optimizer.defaults-test
+             'hyperopen.portfolio.optimizer.domain.assumption-correlation-test
              'hyperopen.portfolio.optimizer.domain.black-litterman-test
              'hyperopen.portfolio.optimizer.domain.cash-collapse-test
              'hyperopen.portfolio.optimizer.domain.closed-form-support-bounds-test

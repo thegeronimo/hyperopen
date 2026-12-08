@@ -212,7 +212,7 @@
                  base {"perp:NEW" {:volatility nil :correlation-floor 0.75}}))
         "An assumption without a usable volatility is ignored.")))
 
-(deftest augment-risk-result-keeps-the-psd-repair-warning-test
+(deftest augment-risk-result-warns-when-the-floor-is-lowered-test
   (let [base {:model :diagonal-shrink
               :instrument-ids ["perp:BTC" "perp:ETH"]
               :covariance [[0.04 -0.036]
@@ -224,6 +224,6 @@
         conditioning (risk/covariance-conditioning (:covariance augmented))]
     (is (= 3 (count (:instrument-ids augmented))))
     (is (not= :not-positive-semidefinite (:status conditioning))
-        "The matrix is repaired, so the published one is usable...")
-    (is (some #(= :psd-repair-applied (:code %)) (:warnings augmented))
-        "...and the run says the repair happened.")))
+        "The floor is lowered, so the published matrix is usable...")
+    (is (some #(= :assumption-correlation-lowered (:code %)) (:warnings augmented))
+        "...and the run says the floor was lowered.")))
