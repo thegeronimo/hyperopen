@@ -116,8 +116,8 @@
     (with-redefs [feedback-runtime/show-order-feedback-toast! (fn [_store _kind payload _schedule!]
                                                                 (swap! shown conj payload)
                                                                 payload)
-                  fx/confetti! (fn [& _] nil)
-                  fx/rekt-overlay! (fn [& _] nil)
+                  fx/confetti! (fn ([] nil) ([_] nil))
+                  fx/rekt-overlay! (fn ([] nil) ([_] nil))
                   sfx/fill! (fn [& _] nil)
                   sfx/rekt! (fn [& _] nil)]
       (fill-runtime/show-user-fill-toast! store rows))

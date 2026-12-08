@@ -147,8 +147,11 @@
                                                     (swap! calls update :orderbook conj coin))
                   ws-adapters/subscribe-trades (fn [coin]
                                                  (swap! calls update :trades conj coin))
-                  active-ctx/subscribe-active-asset-ctx! (fn [coin & _]
-                                                           (swap! calls update :active-ctx conj coin))
+                  active-ctx/subscribe-active-asset-ctx! (fn
+                                                           ([coin]
+                                                            (swap! calls update :active-ctx conj coin))
+                                                           ([coin _]
+                                                            (swap! calls update :active-ctx conj coin)))
                   effect-adapters/sync-asset-selector-active-ctx-subscriptions (fn [& _] nil)
                   asset-adapters/correct-unresolved-active-asset! (fn [& _] nil)
                   outcome-bbo/restore-known-tops! (fn [& _] nil)]

@@ -162,7 +162,7 @@
   [{:keys [coin decoys] :as world}]
   (let [store (atom {:active-asset coin
                      :asset-selector {:markets []}})
-        restore (with-redefs [markets-cache/load-asset-selector-markets-cache (fn [] decoys)]
+        restore (with-redefs [markets-cache/load-asset-selector-markets-cache (fn ([] decoys) ([_] decoys))]
                   (markets-cache/restore-asset-selector-markets-cache! store))]
     (.then restore (fn [_] {:world world :state @store}))))
 

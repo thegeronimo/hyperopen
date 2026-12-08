@@ -7,8 +7,11 @@
             [hyperopen.order.effects :as order-effects]
             [hyperopen.platform :as platform]
             [hyperopen.portfolio.optimizer.contracts :as contracts]
+            [hyperopen.portfolio.optimizer.infrastructure.deferred-watchers
+             :as deferred-watchers]
             [hyperopen.portfolio.optimizer.infrastructure.working-order-refresh
              :as working-order-refresh]
+            [hyperopen.portfolio.route-runtime-module :as route-runtime-module]
             [hyperopen.runtime.bootstrap :as runtime-bootstrap]
             [hyperopen.runtime.effect-adapters.portfolio-optimizer
              :as portfolio-optimizer-adapters]
@@ -240,15 +243,21 @@
                                                            (swap! intervals conj [f ms])
                                                            [::interval (count @intervals)])
                                   platform/clear-interval! (fn [id] (swap! clears conj id))]
+                      (deferred-watchers/reset-for-tests!)
                       (when (fn? install!)
                         (install! refresh-deps))
+                      (deferred-watchers/register-module-installers!
+                       route-runtime-module/module-installers)
                       (doseq [[tick! _] @intervals] (tick!))
                       (let [polled @surface-refreshes]
                         (swap! store assoc-in [:router :path] "/trade")
                         (reset! surface-refreshes [])
                         ((:refresh-open-orders! refresh-deps) store)
+                        (deferred-watchers/reset-for-tests!)
+                        (deferred-watchers/register-module-installers!
+                         route-runtime-module/module-installers)
                         (and (identical? working-order-refresh/install-working-order-refresh!
-                                         install!)
+                                         (:working-order-refresh route-runtime-module/module-installers))
                              (identical? store (:store refresh-deps))
                              (= (if (:wallet account)
                                   [working-order-refresh/default-interval-ms]
