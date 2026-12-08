@@ -109,7 +109,24 @@
             label)
         (is (true? (get-in view-model [:positions-state :read-only?])) label)
         (is (true? (get-in view-model [:open-orders-state :read-only?])) label)
-        (is (true? (get-in view-model [:twap-state :read-only?])) label)))))
+        (is (true? (get-in view-model [:twap-state :read-only?])) label)
+        (is (false? (get-in view-model [:trade-history-state :pnl-share?])) label)))))
+
+(deftest account-info-vm-offers-closed-position-cards-on-the-own-account-test
+  (let [owner "0x3333333333333333333333333333333333333333"
+        history [{:tid 7 :coin "BTC"}]
+        state {:account-info {:selected-tab :trade-history}
+               :wallet {:address owner}
+               :chart-trades {:address owner :fills history}
+               :orders (base-orders)
+               :account {:mode :classic}}
+        trade-history-state (:trade-history-state (vm/account-info-vm state))]
+    (is (true? (:pnl-share? trade-history-state)))
+    (is (= history (:pnl-share-history-fills trade-history-state)))
+    (is (nil? (-> (assoc-in state [:chart-trades :address] "0xother")
+                  vm/account-info-vm
+                  (get-in [:trade-history-state :pnl-share-history-fills])))
+        "another account's chart history is never used")))
 
 (deftest account-info-vm-computes-heavy-derivations-only-for-selected-tab-test
   (let [base-state {:account-info {}

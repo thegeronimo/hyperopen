@@ -5,6 +5,7 @@
             [hyperopen.views.account-info.projections :as projections]
             [hyperopen.views.account-info.shared :as shared]
             [hyperopen.views.account-info.table :as table]
+            [hyperopen.views.account-info.tabs.trade-history.pnl-share :as pnl-share]
             [hyperopen.views.account-info.tabs.trade-history.shared :as trade-shared]
             [hyperopen.utils.formatting :as fmt]))
 
@@ -250,8 +251,11 @@
     (format-trade-history-value row)]
    [:div {:class ["text-left" "num" "whitespace-nowrap"]}
     (format-trade-history-fee row)]
-   [:div {:class ["text-left" "num" "whitespace-nowrap" (trade-shared/trade-history-closed-pnl-class row)]}
-    (format-trade-history-closed-pnl row)]])
+   (pnl-share/closed-pnl-cell (format-trade-history-closed-pnl row)
+                              (trade-shared/trade-history-closed-pnl-class row)
+                              (pnl-share/share-snapshot (:share-lookup direction-opts)
+                                                        row
+                                                        market-by-key))])
 
 (defn- mobile-trade-history-coin-node [row market-by-key]
   (let [{:keys [base-label prefix-label]}
@@ -297,7 +301,7 @@
                     :rel "noopener noreferrer"))]
           container-children)))
 
-(defn- mobile-trade-history-closed-pnl-node [row]
+(defn- mobile-trade-history-closed-pnl-link [row]
   (let [formatted-pnl (format-trade-history-closed-pnl row)
         pnl-class (trade-shared/trade-history-closed-pnl-class row)]
     (if-let [explorer-url (trade-history-explorer-tx-url row)]
@@ -319,6 +323,15 @@
        (shared/external-link-icon ["h-3" "w-3" "shrink-0" "text-trading-green"]
                                   {:stroke-width 2})]
       [:span {:class ["num" pnl-class]} formatted-pnl])))
+
+(defn- mobile-trade-history-closed-pnl-node [row market-by-key share-lookup]
+  (let [link (mobile-trade-history-closed-pnl-link row)]
+    (if-let [share-button (pnl-share/mobile-share-button
+                           (pnl-share/share-snapshot share-lookup row market-by-key))]
+      [:span {:class ["inline-flex" "flex-wrap" "items-center" "gap-1"]}
+       link
+       share-button]
+      link)))
 
 (defn- mobile-trade-history-card [expanded-row-id row market-by-key direction-opts]
   (let [row-id (some-> (trade-shared/trade-history-row-id row) str str/trim)
@@ -360,7 +373,9 @@
                                                   (format-trade-history-value row)
                                                   {:value-classes ["num" "font-medium" "whitespace-nowrap"]})
                         (mobile-cards/detail-item "Closed PNL"
-                                                  (mobile-trade-history-closed-pnl-node row)
+                                                  (mobile-trade-history-closed-pnl-node row
+                                                                                        market-by-key
+                                                                                        (:share-lookup direction-opts))
                                                   {:value-classes ["font-medium"]})
                         (mobile-cards/detail-item "Fee"
                                                   (format-trade-history-fee row)
@@ -384,9 +399,11 @@
                                                                 coin-search
                                                                 account-address)
         {:keys [rows] :as pagination} (history-pagination/paginate-history-rows sorted-rows trade-history-state)
+        share-lookup (pnl-share/share-lookup all-rows trade-history-state)
         direction-opts (fn [index]
                          {:account-address account-address
-                          :tooltip-below? (< index tooltip-below-row-count)})]
+                          :tooltip-below? (< index tooltip-below-row-count)
+                          :share-lookup share-lookup})]
     (if (seq sorted-rows)
       [:div {:class ["flex" "h-full" "min-h-0" "flex-col"]}
        (trade-history-table-header sort-state ["hidden" "lg:grid"])

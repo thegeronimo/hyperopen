@@ -149,6 +149,8 @@
                  (hyperevm-panel-slice/balances-panel-slice state))
     (= :outcomes (get-in state [:account-info :selected-tab]))
     (merge (outcome-books-slice state))
+    (= :trade-history (get-in state [:account-info :selected-tab]))
+    (assoc :chart-trades (:chart-trades state))
     (surface-freshness-cues-enabled? state)
     (assoc :websocket (:websocket state)
            :websocket-ui (:websocket-ui state))))
