@@ -231,9 +231,10 @@
                                                (number? spot-equity)
                                                (number? perps-value)
                                                (number? vault-equity)
-                                               (number? hyperevm-equity))
+                                               (number? hyperevm-equity)
+                                               (number? earn-equity))
                                       (+ spot-equity perps-value vault-equity hyperevm-equity
-                                         (or earn-equity 0)
+                                         earn-equity
                                          (or outcome-shares 0)))
         unified-isolated-notional (when unified?
                                     (unified/isolated-notional-usd-value records

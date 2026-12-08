@@ -124,6 +124,7 @@
             [hyperopen.borrow-lend.model-test]
             [hyperopen.borrow-lend.normalize-test]
             [hyperopen.borrow-lend.returns-test]
+            [hyperopen.borrow-lend.unknown-lending-value-test]
             [hyperopen.chart.outcome-answers-test]
             [hyperopen.chart.settings-test]
             [hyperopen.config-test]
@@ -1309,6 +1310,7 @@
              'hyperopen.borrow-lend.model-test
              'hyperopen.borrow-lend.normalize-test
              'hyperopen.borrow-lend.returns-test
+             'hyperopen.borrow-lend.unknown-lending-value-test
              'hyperopen.chart.outcome-answers-test
              'hyperopen.chart.settings-test
              'hyperopen.config-test

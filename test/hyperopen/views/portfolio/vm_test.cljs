@@ -69,6 +69,7 @@
                           :user-equities-for-address "0x1111111111111111111111111111111111111111"}
                  :wallet {:address "0x1111111111111111111111111111111111111111"}
                  :borrow-lend {:total-supplied-usd 7
+                               :total-borrowed-usd 0
                                :user-address "0x1111111111111111111111111111111111111111"}}
           view-model (vm/portfolio-vm state)]
       (is (= 0 (:volume-14d-usd view-model)))

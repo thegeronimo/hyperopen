@@ -281,7 +281,7 @@
 
 (deftest the-portfolio-page-renders-the-strip-above-the-summary-test
   (let [page-state (-> (merge portfolio-support/sample-state
-                              (select-keys state [:wallet :spot :webdata2 :asset-selector :hyperevm :router]))
+                              (select-keys state [:wallet :spot :webdata2 :asset-selector :hyperevm :router :borrow-lend]))
                        (portfolio-support/with-vault-equities []))
         page (portfolio-view/portfolio-view page-state)
         children (vec (hiccup/node-children page))

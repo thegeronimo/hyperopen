@@ -86,6 +86,8 @@
                                                   :base "HYPE" :quote "USDC" :mark "44.68"}
                                      "spot:PURR" {:market-type :spot :coin "PURR/USDC"
                                                   :base "PURR" :quote "USDC" :mark "0.2"}}}
+    :borrow-lend {:user-address owner :user-state {:positions []}
+                  :total-supplied-usd 0 :total-borrowed-usd 0}
     :hyperevm (assoc (hyperevm-balances/default-state)
                      :balances {:by-address {owner evm-entry}}
                      :bridge bridge

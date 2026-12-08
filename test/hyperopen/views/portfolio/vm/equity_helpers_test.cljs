@@ -10,9 +10,11 @@
                                        :borrow-lend {:user-address owner
                                                      :total-supplied-usd 15
                                                      :total-borrowed-usd 3}})))
-    (is (= 0 (vm-equity/earn-balance {:wallet {:address owner}
-                                      :borrow-lend {:user-address "0x2222222222222222222222222222222222222222"
-                                                    :total-supplied-usd 15}}))))
+    (is (nil? (vm-equity/earn-balance {:wallet {:address owner}
+                                       :borrow-lend {:user-address "0x2222222222222222222222222222222222222222"
+                                                     :total-supplied-usd 15}}))
+        "another account's lending is unknown for this one, not zero")
+    (is (= 0 (vm-equity/earn-balance {:wallet {:address nil}}))))
   (is (= 30 (vm-equity/vault-equity {:wallet {:address "0x1111111111111111111111111111111111111111"}
                                      :vaults {:user-equities [{:equity-raw "12.5"}
                                                               {:equity-raw "17.5"}]

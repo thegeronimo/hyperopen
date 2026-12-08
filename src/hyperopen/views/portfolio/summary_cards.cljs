@@ -176,7 +176,7 @@
       (when (:show-vault-equity? summary)
         (summary-row "Vault Equity" (known-currency (:vault-equity summary))))
       (when (:show-earn-balance? summary)
-        (summary-row "Earn Balance" (portfolio-format/format-currency (:earn-balance summary))))
+        (summary-row "Earn Balance" (known-currency (:earn-balance summary))))
       (when (:show-staking-account? summary)
         (summary-row "Staking Account"
                      (if-let [hype (:staking-account-hype summary)]

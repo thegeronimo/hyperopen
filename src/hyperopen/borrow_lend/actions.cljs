@@ -144,6 +144,9 @@
       (and (= :borrow kind) (bl-account/portfolio-margin? state))
       "Portfolio margin accounts borrow automatically. Manual borrow is off."
 
+      (bl-account/unknown-max-message state kind token)
+      (bl-account/unknown-max-message state kind token)
+
       max? nil
 
       (or (nil? parsed) (not (pos? parsed)))
