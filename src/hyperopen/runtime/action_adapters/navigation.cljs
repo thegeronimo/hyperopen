@@ -13,6 +13,7 @@
             [hyperopen.route-modules :as route-modules]
             [hyperopen.router :as router]
             [hyperopen.staking.actions :as staking-actions]
+            [hyperopen.strategies.actions :as strategies-actions]
             [hyperopen.subaccounts.actions :as subaccounts-actions]
             [hyperopen.surface-modules :as surface-modules]
             [hyperopen.trade-modules :as trade-modules]
@@ -100,6 +101,7 @@
                 (vault-actions/load-vault-route state normalized-path)
                 (funding-comparison-actions/load-funding-comparison-route state normalized-path)
                 (staking-actions/load-staking-route state normalized-path)
+                (strategies-actions/load-strategies-route state normalized-path)
                 (borrow-lend-actions/load-borrow-lend-route state normalized-path)
                 (referrals-actions/load-referrals-route state normalized-path)
                 (api-wallets-actions/load-api-wallet-route state normalized-path)

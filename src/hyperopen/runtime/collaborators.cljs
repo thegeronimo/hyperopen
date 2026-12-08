@@ -15,11 +15,13 @@
             [hyperopen.runtime.collaborators.order :as order-collaborators]
             [hyperopen.runtime.collaborators.spectate-mode :as spectate-mode-collaborators]
             [hyperopen.runtime.collaborators.staking :as staking-collaborators]
+            [hyperopen.runtime.collaborators.strategies :as strategies-collaborators]
             [hyperopen.runtime.collaborators.vol-range :as vol-range-collaborators]
             [hyperopen.runtime.collaborators.wallet :as wallet-collaborators]
             [hyperopen.runtime.effect-adapters.borrow-lend :as borrow-lend-effect-adapters]
             [hyperopen.runtime.effect-adapters.hyperevm :as hyperevm-effect-adapters]
             [hyperopen.runtime.effect-adapters.outcome-merge :as outcome-merge-effect-adapters]
+            [hyperopen.runtime.effect-adapters.strategies :as strategies-effect-adapters]
             [hyperopen.staking.effects :as staking-effects]))
 
 (defn- merge-nested
@@ -67,7 +69,8 @@
           :fetch-hyperevm-core-bridge-balance hyperevm-effect-adapters/fetch-hyperevm-core-bridge-balance-effect
           :fetch-hyperevm-core-account-status hyperevm-effect-adapters/fetch-hyperevm-core-account-status-effect
           :fetch-hyperevm-in-flight-receipt hyperevm-effect-adapters/fetch-hyperevm-in-flight-receipt-effect
-          :wallet-watch-asset hyperevm-effect-adapters/wallet-watch-asset-effect}}
+          :wallet-watch-asset hyperevm-effect-adapters/wallet-watch-asset-effect}
+    :strategies {:strategies-io strategies-effect-adapters/strategies-io}}
    effect-overrides))
 
 (defn runtime-action-deps
@@ -88,5 +91,6 @@
     :hyperevm (hyperevm-collaborators/action-deps)
     :vol-range (vol-range-collaborators/action-deps)
     :vol-range-execution (vol-range-collaborators/execution-action-deps)
-    :vol-range-report (vol-range-collaborators/report-action-deps)}
+    :vol-range-report (vol-range-collaborators/report-action-deps)
+    :strategies (strategies-collaborators/action-deps)}
    action-overrides))

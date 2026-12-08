@@ -611,6 +611,9 @@
             [hyperopen.state.trading.submit-policy-formal-conformance-test]
             [hyperopen.state.trading.twap-venue-model-test]
             [hyperopen.state.trading.validation-and-scale-test]
+            [hyperopen.strategies.actions-test]
+            [hyperopen.strategies.application.sleeves-test]
+            [hyperopen.strategies.application.view-model-test]
             [hyperopen.strategies.contracts-test]
             [hyperopen.strategies.domain.evaluation-test]
             [hyperopen.strategies.domain.expressions-test]
@@ -915,6 +918,7 @@
             [hyperopen.views.staking-offroute-surfaces-test]
             [hyperopen.views.staking-unstaking-block-test]
             [hyperopen.views.staking-view-test]
+            [hyperopen.views.strategies-view-test]
             [hyperopen.views.subaccounts-view-test]
             [hyperopen.views.trade-view.account-equity-slice-test]
             [hyperopen.views.trade-view.hyperevm-funds-cost-test]
@@ -1794,6 +1798,9 @@
              'hyperopen.state.trading.submit-policy-formal-conformance-test
              'hyperopen.state.trading.twap-venue-model-test
              'hyperopen.state.trading.validation-and-scale-test
+             'hyperopen.strategies.actions-test
+             'hyperopen.strategies.application.sleeves-test
+             'hyperopen.strategies.application.view-model-test
              'hyperopen.strategies.contracts-test
              'hyperopen.strategies.domain.evaluation-test
              'hyperopen.strategies.domain.expressions-test
@@ -2098,6 +2105,7 @@
              'hyperopen.views.staking-offroute-surfaces-test
              'hyperopen.views.staking-unstaking-block-test
              'hyperopen.views.staking-view-test
+             'hyperopen.views.strategies-view-test
              'hyperopen.views.subaccounts-view-test
              'hyperopen.views.trade-view.account-equity-slice-test
              'hyperopen.views.trade-view.hyperevm-funds-cost-test

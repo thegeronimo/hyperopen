@@ -1,0 +1,40 @@
+(ns hyperopen.schema.contracts.strategies-action-args
+  (:require [cljs.spec.alpha :as s]
+            [hyperopen.schema.contracts.common :as common]))
+
+(s/def ::strategy-id (s/or :keyword keyword? :string ::common/non-empty-string))
+(s/def ::sleeve-id ::common/non-empty-string)
+(s/def ::parameter-key (s/or :keyword keyword? :string ::common/non-empty-string))
+(s/def ::mode #{:paper :live "paper" "live"})
+(s/def ::text (s/or :string string? :number number?))
+
+(s/def ::strategy-id-args (s/tuple ::strategy-id))
+(s/def ::sleeve-id-args (s/tuple ::sleeve-id))
+(s/def ::add-sleeve-args (s/or :id (s/tuple ::strategy-id) :id-and-now (s/tuple ::strategy-id number?)))
+(s/def ::sleeve-account-args (s/tuple ::sleeve-id string?))
+(s/def ::sleeve-mode-args (s/tuple ::sleeve-id ::mode))
+(s/def ::sleeve-text-args (s/tuple ::sleeve-id ::text))
+(s/def ::sleeve-boolean-args (s/tuple ::sleeve-id boolean?))
+(s/def ::sleeve-parameter-draft-args (s/tuple ::sleeve-id ::parameter-key ::text))
+(s/def ::sleeve-parameter-args (s/tuple ::sleeve-id ::parameter-key))
+(s/def ::dev-clock-args (s/tuple (s/nilable number?)))
+(s/def ::persisted-args (s/tuple map?))
+(s/def ::persisted-error-args (s/tuple any?))
+
+(def strategies-action-args-spec-by-id
+  {:actions/load-strategies-route ::common/path-args
+   :actions/strategies-select-strategy ::strategy-id-args
+   :actions/strategies-select-sleeve (s/tuple (s/nilable ::sleeve-id))
+   :actions/strategies-set-settings-open ::common/boolean-args
+   :actions/strategies-add-sleeve ::add-sleeve-args
+   :actions/strategies-remove-sleeve ::sleeve-id-args
+   :actions/strategies-set-sleeve-account ::sleeve-account-args
+   :actions/strategies-set-sleeve-mode ::sleeve-mode-args
+   :actions/strategies-set-sleeve-allocated ::sleeve-text-args
+   :actions/strategies-set-sleeve-armed ::sleeve-boolean-args
+   :actions/strategies-set-sleeve-parameter-draft ::sleeve-parameter-draft-args
+   :actions/strategies-commit-sleeve-parameter ::sleeve-parameter-args
+   :actions/strategies-toggle-sleeve-parameter ::sleeve-parameter-args
+   :actions/strategies-set-dev-clock ::dev-clock-args
+   :actions/strategies-apply-persisted ::persisted-args
+   :actions/strategies-apply-persisted-error ::persisted-error-args})

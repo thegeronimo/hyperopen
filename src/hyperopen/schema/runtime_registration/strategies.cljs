@@ -1,0 +1,28 @@
+(ns hyperopen.schema.runtime-registration.strategies
+  "Registration rows for the Strategies section (HO-SPEC-015 v0.3): the
+  `[:effects/strategies-io op params]` effect and the route, sleeve and
+  settings actions. No action needs an effect-order policy: each emits at
+  most one io effect after its projection writes.")
+
+(def effect-binding-rows
+  [[:effects/strategies-io :strategies-io]])
+
+(def action-binding-rows
+  [[:actions/load-strategies-route :load-strategies-route]
+   [:actions/strategies-select-strategy :strategies-select-strategy]
+   [:actions/strategies-select-sleeve :strategies-select-sleeve]
+   [:actions/strategies-set-settings-open :strategies-set-settings-open]
+   [:actions/strategies-add-sleeve :strategies-add-sleeve]
+   [:actions/strategies-remove-sleeve :strategies-remove-sleeve]
+   [:actions/strategies-set-sleeve-account :strategies-set-sleeve-account]
+   [:actions/strategies-set-sleeve-mode :strategies-set-sleeve-mode]
+   [:actions/strategies-set-sleeve-allocated :strategies-set-sleeve-allocated]
+   [:actions/strategies-set-sleeve-armed :strategies-set-sleeve-armed]
+   [:actions/strategies-set-sleeve-parameter-draft :strategies-set-sleeve-parameter-draft]
+   [:actions/strategies-commit-sleeve-parameter :strategies-commit-sleeve-parameter]
+   [:actions/strategies-toggle-sleeve-parameter :strategies-toggle-sleeve-parameter]
+   [:actions/strategies-set-dev-clock :strategies-set-dev-clock]
+   [:actions/strategies-apply-persisted :strategies-apply-persisted]
+   [:actions/strategies-apply-persisted-error :strategies-apply-persisted-error]])
+
+(def effect-order-policy-required-action-ids #{})
