@@ -208,10 +208,11 @@
     (or (some-> (:dex scope) str str/trim not-empty) "")))
 
 (def ^:private dex-separated-account-modes
-  "Raw account modes in which each perp dex holds its own USDC. Under
-  dexAbstraction a named dex can draw on the first dex's collateral, so perp
-  USDC stays pooled there, as it does for an unknown mode."
-  #{"default" "disabled"})
+  "Raw account modes in which each perp dex holds its own USDC: disabled, the
+  standard mode with separate dex balances. Under dexAbstraction a named dex
+  can draw on the first dex's collateral, and the venue does not document
+  default, so perp USDC stays pooled for those and for an unknown mode."
+  #{"disabled"})
 
 (defn- dex-separated? [raw-account-mode]
   (contains? dex-separated-account-modes (some-> raw-account-mode str str/trim)))

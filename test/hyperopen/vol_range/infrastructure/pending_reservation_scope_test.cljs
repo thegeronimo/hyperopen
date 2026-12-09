@@ -54,8 +54,8 @@
 
 (deftest perp-usdc-competes-within-a-dex-only-where-dexes-hold-their-own-usdc-test
   (let [records [(intent "xyz" xyz-perp "500" "1") (intent "btc" btc-perp "700" "0.1")]]
-    (testing "standard modes: another dex's margin is another balance; the first dex is \"\" with or without a dex"
-      (doseq [mode ["default" "disabled" " disabled "]]
+    (testing "standard mode: another dex's margin is another balance; the first dex is \"\" with or without a dex"
+      (doseq [mode ["disabled" " disabled "]]
         (is (= {:usdc "700" :base "0" :operation-ids ["btc"]}
                (jr/competing-reservations records eth-perp {:raw-account-mode mode}))
             mode)
@@ -63,8 +63,8 @@
                (jr/competing-reservations records (assoc xyz-perp :coin "xyz:TSLA" :base-token-id "perp:xyz:TSLA")
                                           {:raw-account-mode mode}))
             mode)))
-    (testing "dexAbstraction or an unknown mode pools perp USDC across dexes"
-      (doseq [mode ["dexAbstraction" nil "somethingNew"]]
+    (testing "dexAbstraction, the undocumented default, or an unknown mode pools perp USDC across dexes"
+      (doseq [mode ["dexAbstraction" "default" nil "somethingNew"]]
         (is (= {:usdc "1200" :base "0" :operation-ids ["xyz" "btc"]}
                (jr/competing-reservations records eth-perp {:raw-account-mode mode}))
             (pr-str mode))))
