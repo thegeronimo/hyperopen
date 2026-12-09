@@ -8,6 +8,7 @@
   (:require [clojure.string :as str]
             [hyperopen.account.context :as account-context]
             [hyperopen.strategies.contracts :as contracts]
+            [hyperopen.strategies.domain.validate :as validate]
             [hyperopen.strategies.registry :as registry]
             [hyperopen.utils.parse :as parse]))
 
@@ -103,7 +104,8 @@
 (defn coerce-parameter
   "Coerce typed `text` to the value `parameter` declares by `:kind`:
   `{:value v}` or `{:error \"plain English\"}`. Bounds are not checked here;
-  the validator owns them."
+  the validator owns them. A coin list may be emptied only when its default
+  is empty (a list of markets to leave out, not the universe itself)."
   [parameter text]
   (case (:kind parameter)
     :number (if-let [n (parse-decimal text)]
@@ -115,7 +117,7 @@
                (= "false" (some-> text str str/trim str/lower-case)) {:value false}
                :else {:error (str (:label parameter) " must be true or false.")})
     :coin-list (let [coins (parse-coin-list text)]
-                 (if (seq coins)
+                 (if (or (seq coins) (and (sequential? (:default parameter)) (empty? (:default parameter))))
                    {:value coins}
                    {:error (str (:label parameter) " needs at least one market.")}))
     {:error (str (:label parameter) " cannot be edited here.")}))
@@ -192,6 +194,62 @@
   (boolean (and (pos? (or (:allocated-usd sleeve) 0))
                 (or (not= :live (:mode sleeve))
                     (not (str/blank? (get-in sleeve [:account :address])))))))
+
+(declare current-run)
+
+(defn- run-in-progress?
+  "True when the sleeve has a run that has done a step and not finished: its
+  document must not change under it."
+  [state sleeve]
+  (when-let [run (current-run state (:id sleeve))]
+    (boolean (seq (:steps-done run)))))
+
+(defn upgraded-sleeve
+  "`sleeve` moved onto the latest shipped version of its strategy, or nil
+  when nothing changes: it already runs that version, its document is not
+  shipped, or it has a run in progress (it moves at a later load, once that
+  run has finished). The sleeve stores every parameter, so a stored value
+  equal to the old version's default takes the new default, a value the
+  user changed is kept when the new version declares that parameter and
+  accepts the value, and parameters the new version no longer declares are
+  dropped once `registry/parameter-carryovers` has carried a changed value
+  into the parameter that replaced it."
+  [state sleeve]
+  (let [documents (get-in state (conj contracts/registry-path :documents))
+        current (get documents [(:strategy-id sleeve) (:strategy-version sleeve)])
+        shipped (filter #(and (= (:strategy-id sleeve) (:id %)) (= :shipped (:origin %))) (vals documents))
+        latest (when (seq shipped) (apply max-key :version shipped))]
+    (when (and latest current
+               (= :shipped (:origin current))
+               (< (:version current) (:version latest))
+               (not (run-in-progress? state sleeve)))
+      (let [old-defaults (default-parameters current)
+            accepted? (fn [k value]
+                        (and (get-in latest [:parameters k])
+                             (nil? (validate/validate-parameters latest {k value}))))
+            kept (into {}
+                       (filter (fn [[k value]] (and (not= value (get old-defaults k)) (accepted? k value))))
+                       (:parameters sleeve))
+            carry (get registry/parameter-carryovers [(:id current) (:version current)])
+            carried (into {}
+                          (filter (fn [[k value]] (accepted? k value)))
+                          (when carry (carry (:parameters sleeve))))]
+        (assoc sleeve
+               :strategy-version (:version latest)
+               :parameters (merge (default-parameters latest) kept carried))))))
+
+(defn upgrade-sleeves
+  "`{:sleeves {id sleeve} :upgraded [id ...]}` with every sleeve that can move
+  to its strategy's latest shipped version moved (see `upgraded-sleeve`)."
+  [state sleeves]
+  (reduce (fn [acc [id sleeve]]
+            (if-let [upgraded (upgraded-sleeve state sleeve)]
+              (-> acc
+                  (assoc-in [:sleeves id] upgraded)
+                  (update :upgraded conj id))
+              acc))
+          {:sleeves sleeves :upgraded []}
+          sleeves))
 
 (defn paper-run-completed?
   "True when some reconciled paper run exists for the exact document version

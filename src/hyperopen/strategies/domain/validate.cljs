@@ -117,6 +117,8 @@
    [[[:universe :filter] (get-in document [:universe :filter])]
     [[:eligibility :minimum-count] (get-in document [:eligibility :minimum-count])]
     [[:targets :score] (get-in document [:targets :score])]]
+   (when (contains? (:targets document) :cap-share)
+     [[[:targets :cap-share] (get-in document [:targets :cap-share])]])
    (map-indexed (fn [i p] [[:eligibility :predicates i :test] (:test p)])
                 (get-in document [:eligibility :predicates]))
    (map (fn [[k v]] [[:order-policy k] v]) (:order-policy document))
@@ -213,6 +215,29 @@
                                           (pr-str (:id (nth steps entry-index))) ".")))))
             steps))))
 
+(defn- prior-volume-errors
+  "A step's `:prior-volume` window must name two steps of the schedule, the
+  `:from` step listed before the `:to` step."
+  [steps]
+  (let [index-of (into {} (map-indexed (fn [i step] [(:id step) i])) steps)]
+    (vec (mapcat (fn [i {:keys [prior-volume] :as step}]
+                    (when prior-volume
+                      (let [{:keys [from to]} prior-volume
+                            path [:schedule :steps i :prior-volume]]
+                        (cond-> []
+                          (not (contains? index-of from))
+                          (conj (error path (str "Step " (pr-str (:id step)) " measures prior volume from "
+                                                 (pr-str from) ", which is not a step in the schedule.")))
+                          (not (contains? index-of to))
+                          (conj (error path (str "Step " (pr-str (:id step)) " measures prior volume to "
+                                                 (pr-str to) ", which is not a step in the schedule.")))
+                          (and (contains? index-of from) (contains? index-of to)
+                               (>= (index-of from) (index-of to)))
+                          (conj (error path (str "Step " (pr-str (:id step)) " measures prior volume from "
+                                                 (pr-str from) " to " (pr-str to)
+                                                 "; the first must be listed before the second.")))))))
+                 (range) steps))))
+
 (defn- schedule-errors
   [document]
   (let [steps (vec (get-in document [:schedule :steps]))
@@ -224,7 +249,8 @@
                                                  (str "Step " (pr-str (:id (nth steps i)))
                                                       " has an invalid clock time " (pr-str (:time (nth steps i))) ".")))))
                         times)
-        base (vec (concat (step-count-errors steps) (duplicate-id-errors steps) bad-times))]
+        base (vec (concat (step-count-errors steps) (duplicate-id-errors steps) bad-times
+                          (prior-volume-errors steps)))]
     (if (or (seq bad-times) (empty? steps))
       base
       (let [origin (first times)

@@ -331,17 +331,26 @@
   created before the load, and mark storage as loaded. A stored document is
   always imported, whatever its row says, and the build's documents win over
   stored ones of the same key, so storage can never shadow a shipped
-  document. Sleeves created before the load are persisted now. Unreadable
-  stored records are reported as the load error."
+  document. Sleeves created before the load are persisted now. A sleeve on
+  an older shipped version of its strategy moves to the latest one when it
+  has no run in progress (`sleeves/upgrade-sleeves`) and is persisted.
+  Unreadable stored records are reported as the load error."
   [state {:keys [sleeves documents runs unreadable]}]
   (let [current (sleeves/sleeves state)
-        merged (merge (or sleeves {}) current)
-        unsaved? (seq (remove #(contains? (or sleeves {}) %) (keys current)))
-        stored-documents (into {} (map (fn [[k document]] [k (assoc document :origin :imported)])) documents)]
+        stored-documents (into {} (map (fn [[k document]] [k (assoc document :origin :imported)])) documents)
+        registry (merge stored-documents (get-in state registry-documents-path))
+        all-runs (merge (or runs {}) (get-in state contracts/runs-path))
+        {merged :sleeves upgraded :upgraded}
+        (sleeves/upgrade-sleeves (-> state
+                                     (assoc-in registry-documents-path registry)
+                                     (assoc-in contracts/runs-path all-runs))
+                                 (merge (or sleeves {}) current))
+        unsaved? (or (seq (remove #(contains? (or sleeves {}) %) (keys current)))
+                     (seq upgraded))]
     (cond-> [[:effects/save-many
-              [[registry-documents-path (merge stored-documents (get-in state registry-documents-path))]
+              [[registry-documents-path registry]
                [contracts/sleeves-path merged]
-               [contracts/runs-path (merge (or runs {}) (get-in state contracts/runs-path))]
+               [contracts/runs-path all-runs]
                [persisted-path true]
                [load-error-path (when (seq unreadable)
                                   (str (count unreadable) " stored Strategies record(s) could not be read."))]]]]

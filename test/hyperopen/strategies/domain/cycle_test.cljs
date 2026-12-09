@@ -148,7 +148,7 @@
 (deftest margin-ceiling-scales-targets-test
   (let [{:keys [friday-16-00 saturday-11-00]} fx/january
         steps (into {} (map (juxt :id identity)) (cycle/timed-steps (:schedule fx/document) anchor))
-        tight (assoc-in sleeve [:parameters :margin-ceiling-fraction] 0.25)
+        tight (assoc-in sleeve [:parameters :margin-ceiling-fraction] 0.05)
         run (cycle/new-run fx/document tight anchor :paper)
         run (cycle/apply-step fx/document tight run (:reference steps)
                               {:markets markets :snapshots (snapshots reference-mids)} friday-16-00)
@@ -156,6 +156,7 @@
                               {:markets markets :snapshots (snapshots signal-mids)} saturday-11-00)
         by-coin (into {} (map (juxt :coin identity)) (:signal-table run))]
     (is (true? (get-in run [:signal :margin-scaled?])))
-    (is (near? 0.25 (get-in run [:signal :margin-factor]) 1e-9) "1x leverage: margin equals gross, capped at 25% of equity")
-    (is (near? (* 0.25 -39813) (get-in by-coin ["xyz:A" :target-usd]) 1))
-    (is (near? 25000 (:projected-margin-usd run) 1))))
+    (is (near? 0.5 (get-in run [:signal :margin-factor]) 1e-9)
+        "margin is each notional over the market's max leverage (10): $10,000 on $100,000 gross, capped at 5% of equity")
+    (is (near? (* 0.5 -39813) (get-in by-coin ["xyz:A" :target-usd]) 1))
+    (is (near? 5000 (:projected-margin-usd run) 1))))

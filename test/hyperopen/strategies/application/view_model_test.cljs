@@ -3,6 +3,7 @@
             [hyperopen.strategies.actions :as actions]
             [hyperopen.strategies.actions-test :as at]
             [hyperopen.strategies.application.view-model :as vm]
+            [hyperopen.strategies.catalog.weekend-reversal :as weekend]
             [hyperopen.strategies.fixtures :as fx]))
 
 (def saturday-11 (:saturday-11-00 fx/january))
@@ -17,7 +18,7 @@
   (let [model (vm/home-model (at/base-state) saturday-11)
         strategy (first (:strategies model))]
     (is (= 1 (count (:strategies model))))
-    (is (= [:weekend-reversal "Weekend Relative Reversal" 1] ((juxt :id :name :version) strategy)))
+    (is (= [:weekend-reversal "Weekend Relative Reversal" 2] ((juxt :id :name :version) strategy)) "the latest shipped version")
     (is (= [] (:sleeves strategy))))
   (let [sleeve (-> (vm/home-model (with-sleeve) saturday-11) :strategies first :sleeves first)]
     (is (= [sleeve-id :paper false 0 "Main account" nil]
@@ -130,10 +131,10 @@
 (deftest settings-model-test
   (let [model (vm/settings-model (with-sleeve) sleeve-id)
         params (:parameters model)]
-    (is (= :universe-coins (:key (first params))))
-    (is (= (count (:parameters fx/document)) (count params)))
+    (is (= :excluded-coins (:key (first params))))
+    (is (= (count (:parameters weekend/document)) (count params)))
     (is (every? #{:backtest :suggested} (map :basis params)))
-    (is (= :backtest (:basis (first params))))
+    (is (= :backtest (:basis (second params))))
     (is (= "1" (:text (some #(when (= :leverage (:key %)) %) params))))
     (is (false? (:can-arm? model)))
     (is (= {:placement-built? false :placement-armed? false} (:gate model)))

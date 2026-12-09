@@ -164,11 +164,14 @@
                   :open-orders (open-orders-of open dex)})))))
 
 (defn read-books!
-  "Promise of `{:markets :snapshots}` for `coins` on `dex` (fresh l2 books)."
+  "Promise of `{:markets :snapshots}` for `coins` on `dex` (fresh l2 books
+  only: pricing an order needs no trade read, and books cost a tenth of the
+  weight)."
   [deps {:keys [dex coins depth-window-bps run-id step-id]}]
   (reads/read-step! (:post-info! deps)
                     {:run-id run-id :step-id (or step-id :execute) :kind :snapshot :mode :live
                      :dex dex :coins coins :depth-window-bps (or depth-window-bps 10)
+                     :books-only? true
                      :at-ms (now deps)}))
 
 (defn read-dex-index!

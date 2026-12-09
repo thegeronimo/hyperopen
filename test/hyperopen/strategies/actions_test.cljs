@@ -3,6 +3,8 @@
             [cljs.test :refer-macros [deftest is testing]]
             [hyperopen.schema.contracts.assertions :as assertions]
             [hyperopen.strategies.actions :as actions]
+            [hyperopen.strategies.application.sleeves :as sleeves]
+            [hyperopen.strategies.catalog.weekend-reversal :as weekend]
             [hyperopen.strategies.contracts :as contracts]
             [hyperopen.strategies.fixtures :as fx]
             [hyperopen.strategies.registry :as registry]))
@@ -82,9 +84,9 @@
         sleeve-id (str "sleeve-weekend-reversal-" now)
         sleeve (get-in state [:strategies :sleeves sleeve-id])]
     (is (s/valid? ::contracts/sleeve sleeve))
-    (is (= fx/default-parameters (:parameters sleeve)))
+    (is (= (sleeves/default-parameters weekend/document) (:parameters sleeve)) "a new sleeve runs the latest shipped version")
     (is (= {:address owner :kind :main :vault-address nil} (:account sleeve)))
-    (is (= [:paper false 0 1] ((juxt :mode :armed? :allocated-usd :strategy-version) sleeve)))
+    (is (= [:paper false 0 2] ((juxt :mode :armed? :allocated-usd :strategy-version) sleeve)))
     (is (= sleeve-id (get-in state [:strategies :ui :selected-sleeve-id])))
     (is (true? (get-in state [:strategies :ui :settings-open?])))
     (is (= 1 (count (io-effects effects))))
@@ -131,9 +133,13 @@
         (is (nil? (get-in state [:strategies :ui :parameter-errors sleeve-id :leverage])))
         (is (= 1 (count (io-effects effects))))))
     (testing "coin list keeps the dex prefix and upper-cases the ticker"
-      (let [state (:state (run-action state actions/set-sleeve-parameter-draft sleeve-id :universe-coins "xyz:nvda, xyz:tsla\nxyz:amd"))
-            {:keys [state]} (run-action state actions/commit-sleeve-parameter sleeve-id :universe-coins)]
-        (is (= ["xyz:NVDA" "xyz:TSLA" "xyz:AMD"] (get-in state [:strategies :sleeves sleeve-id :parameters :universe-coins])))))
+      (let [state (:state (run-action state actions/set-sleeve-parameter-draft sleeve-id :excluded-coins "xyz:nvda, xyz:tsla\nxyz:amd"))
+            {:keys [state]} (run-action state actions/commit-sleeve-parameter sleeve-id :excluded-coins)]
+        (is (= ["xyz:NVDA" "xyz:TSLA" "xyz:AMD"] (get-in state [:strategies :sleeves sleeve-id :parameters :excluded-coins])))
+        (testing "and a list of markets to leave out may be emptied"
+          (let [state (:state (run-action state actions/set-sleeve-parameter-draft sleeve-id :excluded-coins " "))
+                {:keys [state]} (run-action state actions/commit-sleeve-parameter sleeve-id :excluded-coins)]
+            (is (= [] (get-in state [:strategies :sleeves sleeve-id :parameters :excluded-coins])))))))
     (testing "toggle flips a boolean parameter"
       (let [{:keys [state]} (run-action state actions/toggle-sleeve-parameter sleeve-id :include-isolated?)]
         (is (false? (get-in state [:strategies :sleeves sleeve-id :parameters :include-isolated?])))))))

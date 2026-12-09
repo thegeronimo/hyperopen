@@ -25,16 +25,23 @@
           (range weeks 0 -1))))
 
 (defn- step-payload
-  [{:keys [candles markets now-ms]} step]
+  "Reconstructed snapshots at the step's instant; a step declaring
+  `:prior-volume` also gets each market's traded notional over that window of
+  the previous week, from the same candles."
+  [{:keys [document candles markets now-ms]} anchor step]
   (when (cycle/needs-read? step)
-    {:markets markets
-     :snapshots (into {}
-                      (keep (fn [coin]
-                              (when-let [snapshot (snapshots/candle->snapshot (get candles coin) (:at-ms step))]
-                                [coin snapshot])))
-                      (keys markets))
-     :provenance :reconstructed
-     :read-at-ms now-ms}))
+    (let [window (cycle/prior-window document anchor step)]
+      {:markets markets
+       :snapshots (into {}
+                        (keep (fn [coin]
+                                (when-let [snapshot (snapshots/candle->snapshot (get candles coin) (:at-ms step))]
+                                  [coin (cond-> snapshot
+                                          window (assoc :prior-volume-usd
+                                                        (snapshots/candles->prior-volume
+                                                         (get candles coin) (:from-ms window) (:to-ms window))))])))
+                        (keys markets))
+       :provenance :reconstructed
+       :read-at-ms now-ms})))
 
 (defn replay-run
   "One run of `sleeve` for the zone week at `anchor`, provenance `:replay`,
@@ -43,7 +50,7 @@
   (reduce (fn [run step]
             (if (contracts/terminal-run-state? (:state run))
               (reduced run)
-              (cycle/apply-step document sleeve run step (step-payload inputs step) (:at-ms step))))
+              (cycle/apply-step document sleeve run step (step-payload inputs anchor step) (:at-ms step))))
           (cycle/new-run document sleeve anchor :replay)
           (cycle/timed-steps (:schedule document) anchor)))
 

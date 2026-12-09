@@ -69,37 +69,67 @@
     (when-not (contains? (runs state) (:id candidate))
       candidate)))
 
+(defn- refreshed
+  "A run that has done no step yet takes the sleeve's current document
+  version, parameters and allocation, so a change made after the run was
+  opened (a settings edit, a move to a new strategy version) applies to it."
+  [document sleeve run]
+  (if (and (= :scheduled (:state run)) (empty? (:steps-done run)))
+    (assoc run
+           :strategy-version (:version document)
+           :parameters (cycle/resolved-parameters document sleeve)
+           :allocated-usd (or (:allocated-usd sleeve) 0))
+    run))
+
 (defn open-or-new-run
-  "The sleeve's open run, else a scheduled run for the zone week of `now-ms`,
-  or nil once that week's run has finished."
+  "The sleeve's open run (refreshed while it has done no step), else a
+  scheduled run for the zone week of `now-ms`, or nil once that week's run
+  has finished."
   [state document sleeve now-ms]
-  (or (sleeves/current-run state (:id sleeve))
+  (or (some->> (sleeves/current-run state (:id sleeve)) (refreshed document sleeve))
       (some-> (new-run-unless-finished state document sleeve
                                        (schedule/week-anchor-ms (get-in document [:schedule :zone]) now-ms))
               (assoc :created-at-ms now-ms))))
 
 (defn universe-coins
-  "Coins the document's universe may draw from: the `:universe-coins`
-  parameter when the document declares one, else nil (the read then takes
-  every market of the dex)."
+  "Coins a read for the run should cover: the universe frozen on the run by
+  its first snapshot, else the `:universe-coins` parameter when the document
+  declares one, else nil (the read then selects the dex's markets with the
+  document's universe filter)."
   [run]
-  (let [coins (get-in run [:parameters :universe-coins])]
-    (when (sequential? coins) (vec coins))))
+  (or (:universe-coins run)
+      (let [coins (get-in run [:parameters :universe-coins])]
+        (when (sequential? coins) (vec coins)))))
+
+(defn- held-coins
+  [run]
+  (vec (sort (keep (fn [[coin size]] (when (and (number? size) (not (zero? size))) coin))
+                   (:positions run)))))
 
 (defn- read-effect
+  "A paper exit reads only the books of the markets it holds; every other
+  read covers the run's universe, chosen by the universe filter on the first
+  snapshot."
   [document run step mode now-ms]
-  [:effects/strategies-io :read-step
-   {:sleeve-id (:sleeve-id run)
-    :run-id (:id run)
-    :cycle-start-ms (:cycle-start-ms run)
-    :step-id (:id step)
-    :kind (:kind step)
-    :at-ms (:at-ms step)
-    :mode mode
-    :dex (get-in document [:universe :dex])
-    :coins (universe-coins run)
-    :depth-window-bps (or (:depth-window-bps (cycle/resolved-policy document (:parameters run))) 10)
-    :now-ms now-ms}])
+  (let [exit? (= :exit (:kind step))
+        coins (if exit? (held-coins run) (universe-coins run))]
+    [:effects/strategies-io :read-step
+     (cond-> {:sleeve-id (:sleeve-id run)
+              :run-id (:id run)
+              :cycle-start-ms (:cycle-start-ms run)
+              :step-id (:id step)
+              :kind (:kind step)
+              :at-ms (:at-ms step)
+              :mode mode
+              :dex (get-in document [:universe :dex])
+              :coins coins
+              :books-only? exit?
+              :depth-window-bps (or (:depth-window-bps (cycle/resolved-policy document (:parameters run))) 10)
+              :now-ms now-ms}
+       (nil? coins) (assoc :universe-filter (get-in document [:universe :filter])
+                           :parameters (:parameters run))
+       (cycle/prior-window document (:cycle-start-ms run) step)
+       (assoc :prior-volume (cycle/prior-window document (:cycle-start-ms run) step)))]))
 
 (defn commit-effect
   [run step-id]
@@ -313,7 +343,9 @@
           :weeks weeks*
           :now-ms (actions/now-ms state)
           :dex (get-in document [:universe :dex])
-          :coins (universe-coins {:parameters (cycle/resolved-parameters document sleeve)})}]]))))
+          :coins (universe-coins {:parameters (cycle/resolved-parameters document sleeve)})
+          :universe-filter (get-in document [:universe :filter])
+          :parameters (cycle/resolved-parameters document sleeve)}]]))))
 
 (defn apply-replay
   "Commit the replayed runs for `sleeve-id`."

@@ -41,14 +41,20 @@
   "Per-market values a snapshot step records. `:last-trade-age-ms` comes from
   `recentTrades` for a live snapshot and is nil for a reconstructed one;
   `:candle-trades` is the hourly candle's `n` and stands in for staleness when
-  a snapshot was reconstructed from candles."
+  a snapshot was reconstructed from candles. `:prior-volume-usd` is recorded
+  only by a step that declares `:prior-volume`: the USD notional the market
+  traded over that window of the previous cycle, nil when the market has no
+  history covering the window's start."
   #{:mid :bid :ask :depth-within-bps :last-trade-age-ms
-    :candle-open :candle-volume :candle-trades :provenance})
+    :candle-open :candle-volume :candle-trades :provenance :prior-volume-usd})
 
 (def market-fields
-  "Per-market venue facts read from `metaAndAssetCtxs` for the document's dex."
+  "Per-market venue facts read from `metaAndAssetCtxs` for the document's dex,
+  plus `:category`, the deployer's published asset class from
+  `perpConciseAnnotations` (`:stocks`, `:indices`, `:commodities`, `:fx`,
+  `:rates`, `:preipo`, `:crypto`, or nil when the deployer published none)."
   #{:coin :dex :idx :sz-decimals :max-leverage :only-isolated? :delisted?
-    :growth-mode? :day-volume :open-interest :mark})
+    :growth-mode? :day-volume :open-interest :mark :category})
 
 (def run-states
   "Order matters: a run only moves forward through this vector, except that
@@ -85,7 +91,11 @@
 (s/def :step/time (s/and string? #(re-matches #"\d{2}:\d{2}" %)))
 (s/def :step/window-minutes nat-int?)
 (s/def :step/missed missed-step-rules)
-(s/def ::step (s/keys :req-un [:step/id :step/kind :step/day :step/time :step/window-minutes :step/missed]))
+(s/def :prior-volume/from keyword?)
+(s/def :prior-volume/to keyword?)
+(s/def :step/prior-volume (s/keys :req-un [:prior-volume/from :prior-volume/to]))
+(s/def ::step (s/keys :req-un [:step/id :step/kind :step/day :step/time :step/window-minutes :step/missed]
+                      :opt-un [:step/prior-volume]))
 (s/def ::steps (s/coll-of ::step :kind vector? :min-count 2))
 (s/def ::schedule (s/keys :req-un [::zone ::steps]))
 
@@ -105,7 +115,9 @@
 (s/def :targets/weighting weightings)
 (s/def :targets/sign signs)
 (s/def :targets/neutral? boolean?)
-(s/def ::targets (s/keys :req-un [:targets/score :targets/transform :targets/weighting :targets/sign :targets/neutral?]))
+(s/def :targets/cap-share ::expression)
+(s/def ::targets (s/keys :req-un [:targets/score :targets/transform :targets/weighting :targets/sign :targets/neutral?]
+                         :opt-un [:targets/cap-share]))
 
 (s/def :policy/order-type #{:ioc-limit})
 (s/def :policy/slippage-cap-bps ::expression)
