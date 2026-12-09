@@ -115,6 +115,25 @@
           sells (map #(p/parse-decimal (:price %)) (filter #(= :sell (:side %)) (:legs r)))]
       (is (every? (fn [b] (every? (fn [s] (neg? (p/cmp b s))) sells)) buys)))))
 
+(defn- tilted-past-zero-plan [daily-fraction strength]
+  (plan {:market (fx/market-snapshot {:auto-volatility {:status :ok :source :auto
+                                                        :daily-fraction daily-fraction :zero? false
+                                                        :window {:first-day-ms 0 :last-day-ms 1}
+                                                        :estimator-version "parkinson-v1"}})
+         :account (fx/account-snapshot {:base {:total "200" :hold "0" :available "200"}})
+         :draft (-> fx/draft-13-2
+                    (assoc :volatility {:mode :auto})
+                    (assoc :inventory {:protected-core "120" :target "160" :maximum "160"
+                                       :tilt-enabled? true :tilt-strength strength}))}))
+
+(deftest tilt-that-drives-the-anchor-nonpositive-is-not-ready-test
+  (doseq [[daily-fraction strength] [["1.076061224823" "1"] ["2.5" "0.45"]]]
+    (let [r (tilted-past-zero-plan daily-fraction strength)
+          error (first (filter #(= :plan/nonpositive-price (:code %)) (:errors r)))]
+      (is (= :invalid (:status r)) (pr-str [daily-fraction strength (:errors r)]))
+      (is (= [:inventory :tilt-strength] (get-in error [:data :path])))
+      (is (contracts/plan-result-valid? r)))))
+
 (deftest volatility-test
   (let [unavailable {:auto-volatility {:status :unavailable :reason :missing-day}}
         auto (draft [:volatility :mode] :auto)

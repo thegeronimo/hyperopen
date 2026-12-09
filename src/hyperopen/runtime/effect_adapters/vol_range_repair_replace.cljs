@@ -108,8 +108,7 @@
                      proposal (repair-plan/propose
                                {:grid grid :market market
                                 :account (snapshots/account-snapshot-from-read (:scope grid) (reads/with-book-mid read book) live)
-                                :pending (jr/pending-reservations (:records journal)
-                                                                  (get-in grid [:scope :account-address]))
+                                :pending (jr/competing-reservations (:records journal) (:scope grid))
                                 :fees (get-in live [:input :fees]) :now-ms (ex/now deps)})
                      proposal-id ((:random-id! deps) "rp")]
                  (write-repair! store grid-id

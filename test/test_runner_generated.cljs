@@ -1054,6 +1054,7 @@
             [hyperopen.vol-range.application.lifecycle-test]
             [hyperopen.vol-range.application.live-evidence-test]
             [hyperopen.vol-range.application.monitoring-test]
+            [hyperopen.vol-range.application.plan-margin-test]
             [hyperopen.vol-range.application.plan-state-memo-test]
             [hyperopen.vol-range.application.planner-test]
             [hyperopen.vol-range.application.projections-test]
@@ -1099,6 +1100,7 @@
             [hyperopen.vol-range.infrastructure.lifecycle-scenarios-test]
             [hyperopen.vol-range.infrastructure.live-ingress-test]
             [hyperopen.vol-range.infrastructure.monitoring-gate-test]
+            [hyperopen.vol-range.infrastructure.pending-reservation-scope-test]
             [hyperopen.vol-range.infrastructure.perp-scenarios-test]
             [hyperopen.vol-range.infrastructure.repair-scenarios-test]
             [hyperopen.vol-range.infrastructure.replace-scenarios-test]
@@ -2255,6 +2257,7 @@
              'hyperopen.vol-range.application.lifecycle-test
              'hyperopen.vol-range.application.live-evidence-test
              'hyperopen.vol-range.application.monitoring-test
+             'hyperopen.vol-range.application.plan-margin-test
              'hyperopen.vol-range.application.plan-state-memo-test
              'hyperopen.vol-range.application.planner-test
              'hyperopen.vol-range.application.projections-test
@@ -2300,6 +2303,7 @@
              'hyperopen.vol-range.infrastructure.lifecycle-scenarios-test
              'hyperopen.vol-range.infrastructure.live-ingress-test
              'hyperopen.vol-range.infrastructure.monitoring-gate-test
+             'hyperopen.vol-range.infrastructure.pending-reservation-scope-test
              'hyperopen.vol-range.infrastructure.perp-scenarios-test
              'hyperopen.vol-range.infrastructure.repair-scenarios-test
              'hyperopen.vol-range.infrastructure.replace-scenarios-test

@@ -107,7 +107,9 @@
 (defn sell-room
   "Base quantity a perp can sell, for the percent shortcuts: the long (closing
   it needs no margin) plus the short the margin can open. The short is priced
-  at the highest sell rung plus the quote fee, so a shortcut's own quantity
+  at the highest sell rung plus the quote fee, and the margin check charges
+  the quote fee on every sell, closing ones included, so the fee on the long
+  is taken from the capacity first. A shortcut's own quantity therefore
   always passes the rung-priced margin check; the snapshot's base capacity is
   priced at the mid, which sells normally rest above. Without rung prices only
   the long counts; nil when there is neither."
@@ -117,8 +119,11 @@
           short-room (when (and margin (seq sell-prices))
                        (let [top (reduce precision/dec-max sell-prices)
                              fee (precision/dec-max zero (or fee-f zero))
-                             per-unit (precision/mul top (precision/add (d "1") fee))]
+                             per-unit (precision/mul top (precision/add (d "1") fee))
+                             closing-fee (precision/mul (precision/mul top fee) long-q)
+                             capacity (precision/dec-max zero (precision/sub (d (:notional-capacity margin))
+                                                                             closing-fee))]
                          (when (precision/pos-dec? per-unit)
-                           (precision/divide (d (:notional-capacity margin)) per-unit 20 :floor))))]
+                           (precision/divide capacity per-unit 20 :floor))))]
       (cond short-room (precision/add long-q short-room)
             (precision/pos-dec? long-q) long-q))))

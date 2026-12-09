@@ -166,6 +166,21 @@
        (filter #(or (nil? scope-key) (= scope-key (:scope-key %))))
        (mapv :grid)))
 
+(defn- pending-intents [records account-address exclude-operation-id]
+  (let [account (some-> account-address str/lower-case)
+        released (->> records (filter #(= :reservation-release (:kind %))) (map :operation-id) set)]
+    (->> records
+         (filter #(= :placement-intent (:kind %)))
+         (filter #(= :pending (:reservation-state %)))
+         (remove #(contains? released (:operation-id %)))
+         (remove #(= exclude-operation-id (:operation-id %)))
+         (filter #(= account (some-> (get-in % [:scope :account-address]) str/lower-case))))))
+
+(defn- reservation-sum [intents k]
+  (precision/decimal->string
+   (reduce precision/add (precision/parse-decimal "0")
+           (map #(precision/parse-decimal (get-in % [:reservations k])) intents))))
+
 (defn pending-reservations
   "Sum of reservations still pending for intents on `account-address` (spec
   3.3: counted until coherent account evidence includes the hold). An intent
@@ -174,19 +189,38 @@
   (spec 8.1)."
   ([records account-address] (pending-reservations records account-address nil))
   ([records account-address exclude-operation-id]
-  (let [account (some-> account-address str/lower-case)
-        released (->> records (filter #(= :reservation-release (:kind %))) (map :operation-id) set)
-        pending (->> records
-                     (filter #(= :placement-intent (:kind %)))
-                     (filter #(= :pending (:reservation-state %)))
-                     (remove #(contains? released (:operation-id %)))
-                     (remove #(= exclude-operation-id (:operation-id %)))
-                     (filter #(= account (some-> (get-in % [:scope :account-address]) str/lower-case))))
-        sum (fn [k] (reduce precision/add (precision/parse-decimal "0")
-                            (map #(precision/parse-decimal (get-in % [:reservations k])) pending)))]
-    {:usdc (precision/decimal->string (sum :usdc))
-     :base (precision/decimal->string (sum :base))
-     :operation-ids (mapv :operation-id pending)})))
+   (let [pending (pending-intents records account-address exclude-operation-id)]
+     {:usdc (reservation-sum pending :usdc)
+      :base (reservation-sum pending :base)
+      :operation-ids (mapv :operation-id pending)})))
+
+(defn- same-or-unknown? [a b]
+  (or (nil? a) (nil? b) (= (str a) (str b))))
+
+(defn- market-class [scope]
+  (some-> (:market-type scope) name))
+
+(defn- competes-for-base? [scope intent]
+  (same-or-unknown? (:base-token-id scope) (get-in intent [:scope :base-token-id])))
+
+(defn- competes-for-usdc? [scope intent]
+  (same-or-unknown? (market-class scope) (market-class (:scope intent))))
+
+(defn competing-reservations
+  "The `pending-reservations` of `scope`'s account that draw on the balances a
+  placement in `scope` spends (spec 3.3, match by scope): base only from
+  intents on the same base token, USDC only from intents on the same side of
+  the spot/perp divide, since spot cash and perp margin are separate balances
+  in the supported account modes. Spot intents of every pair share the USDC.
+  An intent or scope without that identity still counts."
+  ([records scope] (competing-reservations records scope nil))
+  ([records scope exclude-operation-id]
+   (let [pending (pending-intents records (:account-address scope) exclude-operation-id)
+         base-pending (filter #(competes-for-base? scope %) pending)
+         usdc-pending (filter #(competes-for-usdc? scope %) pending)]
+     {:usdc (reservation-sum usdc-pending :usdc)
+      :base (reservation-sum base-pending :base)
+      :operation-ids (mapv :operation-id (filter (set (concat base-pending usdc-pending)) pending))})))
 
 (defn record-valid?
   "Shape and safety check before any write: versioned, keyed, timestamped and

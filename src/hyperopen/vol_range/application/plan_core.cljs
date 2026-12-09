@@ -208,6 +208,13 @@
     [:inventory (keyword (str (name k) "-quote"))]
     :else path))
 
+(defn- tilted-anchor-errors
+  "Tilt moved the anchor to zero or below, so no rung can be priced."
+  []
+  [(contracts/error :plan/nonpositive-price
+                    {:message "Inventory tilt moves the anchor to zero or below at this volatility. Lower the tilt strength or turn tilt off."
+                     :path [:inventory :tilt-strength]})])
+
 (defn prepare-plan-core
   "Plan without remediations. See `planner/prepare-plan` for the contract."
   [{:keys [plan-id scope draft market account fees capabilities model-version precision-version] :as input}]
@@ -342,6 +349,7 @@
                         (merge-snapshot-errors account)
                         (into (when capable? vol-errors))
                         (into (when (and capable? v) anchor-error))
+                        (into (when (and capable? v anchor (:error shifted)) (tilted-anchor-errors)))
                         (into (when (and capable? v anchor) (:errors buy-r)))
                         (into (when (and capable? v anchor) (:errors sell-r)))
                         (into (when (and capable? (not fee-ok?)) [(contracts/error :data/fee-quote-unavailable {})]))
