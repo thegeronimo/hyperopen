@@ -85,7 +85,6 @@
         candidates (state/batch-candidates s :balanced)
         pools (state/batch-available-pools s candidates)]
     (is (= {[:spot "USDC"] 1000} pools))
-    (is (= 1000 (:covered (state/batch-coverage candidates pools))))
     (is (= [600000000 400000000]
            (mapv #(get-in % [:request :action :ntli])
                  (:submits (actions/margin-rec-batch-plan s)))))))

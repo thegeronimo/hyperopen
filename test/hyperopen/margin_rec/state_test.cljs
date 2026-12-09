@@ -351,31 +351,10 @@
         candidates (state/batch-candidates state :balanced)]
     (is (= {[:dex "xyz"] 500} (state/batch-available-pools state candidates)))))
 
-(deftest batch-coverage-drains-pools-most-severe-first
-  (let [worse {:position-key "a" :pool-key [:dex "xyz"] :additional 6 :p-now 0.2}
-        better {:position-key "b" :pool-key [:dex "xyz"] :additional 5 :p-now 0.1}]
-    (testing "pool covers everything"
-      (is (= {:total 11 :covered 11 :fundable-count 2 :skipped-count 0}
-             (dissoc (state/batch-coverage [worse better] {[:dex "xyz"] 500}) :pools))))
-    (testing "short pool funds the earlier (worse) candidate first"
-      (let [{:keys [total covered fundable-count skipped-count]}
-            (state/batch-coverage [worse better] {[:dex "xyz"] 6.5})]
-        (is (= 11 total))
-        (is (= 6 covered))
-        (is (= 1 fundable-count))
-        (is (= 1 skipped-count))))
-    (testing "sub-dollar remainders are skipped, not submitted"
-      (let [{:keys [covered fundable-count skipped-count]}
-            (state/batch-coverage [worse better] {[:dex "xyz"] 6.4})]
-        (is (= 6 covered))
-        (is (= 1 fundable-count))
-        (is (= 1 skipped-count))))))
-
 (deftest batch-ui-slice-carries-batch-fields
   (let [state (with-rec (base-state) "xyz:TSM|xyz"
                         {:status :ok :result high-risk-result})
         slice (state/ui-slice state)]
     (is (= {:open? false :anchor nil :deselected #{}} (:batch slice)))
     (is (= 1 (count (:batch-candidates slice))))
-    (is (zero? (:batch-computing-count slice)))
-    (is (= {[:dex "xyz"] 500} (:batch-available-pools slice)))))
+    (is (zero? (:batch-computing-count slice)))))

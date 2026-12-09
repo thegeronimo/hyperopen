@@ -565,39 +565,18 @@
           {}
           candidates))
 
-(defn batch-coverage
-  "How much of the selected candidates' total top-up the collateral pools cover
-  when drained in candidate order (most-severe-first). Returns
-  {:total :covered :fundable-count :skipped-count}."
-  [candidates pools]
-  (reduce (fn [acc {:keys [pool-key additional]}]
-            (let [available (get-in acc [:pools pool-key] 0)
-                  amount (min additional available)
-                  fundable? (>= amount intent-min-topup-usd)]
-              (-> acc
-                  (update :total + additional)
-                  (cond->
-                   fundable? (-> (update :covered + amount)
-                                 (update :fundable-count inc)
-                                 (assoc-in [:pools pool-key] (- available amount)))
-                   (not fundable?) (update :skipped-count inc)))))
-          {:total 0 :covered 0 :fundable-count 0 :skipped-count 0 :pools pools}
-          candidates))
-
 (defn ui-slice
   "The margin-rec slice the positions view model consumes."
   [state]
-  (let [candidates (batch-candidates state (risk-mode state))]
-    {:recs (get-in state recs-path {})
-     :panel (get-in state panel-path)
-     :panel-anchor (get-in state panel-anchor-path)
-     :computing (get-in state computing-path)
-     :risk-mode (risk-mode state)
-     :auto-topup? (trading-settings/margin-rec-auto-topup? state)
-     :batch (batch-ui state)
-     :batch-candidates candidates
-     :batch-computing-count (batch-computing-count state)
-     :batch-available-pools (batch-available-pools state candidates)}))
+  {:recs (get-in state recs-path {})
+   :panel (get-in state panel-path)
+   :panel-anchor (get-in state panel-anchor-path)
+   :computing (get-in state computing-path)
+   :risk-mode (risk-mode state)
+   :auto-topup? (trading-settings/margin-rec-auto-topup? state)
+   :batch (batch-ui state)
+   :batch-candidates (batch-candidates state (risk-mode state))
+   :batch-computing-count (batch-computing-count state)})
 
 (defn modal-hint
   "Prefill hint for the Adjust Margin modal: the recommended top-up for the
