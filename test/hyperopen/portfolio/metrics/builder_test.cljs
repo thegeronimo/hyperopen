@@ -373,13 +373,27 @@
     (testing "six months and one year compound at the steady rate from the boundary, not from the sample before it"
       (is (approx= (steady-return (months-before-ms last-ms 6)) (:m6 metrics*) 1e-9))
       (is (approx= (steady-return (months-before-ms last-ms 12)) (:y1 metrics*) 1e-9)))
-    (testing "the windows stay available"
-      (is (= :ok (get-in metrics* [:metric-status :m6])))
-      (is (= :ok (get-in metrics* [:metric-status :y1]))))))
+    (testing "six months back lands on a sample, so that window's base is observed"
+      (is (= :ok (get-in metrics* [:metric-status :m6]))))
+    (testing "one year back falls between samples 14 days apart, so that window is marked estimated"
+      (is (= :low-confidence (get-in metrics* [:metric-status :y1])))
+      (is (= :interpolated-window-base (get-in metrics* [:metric-reason :y1]))))))
+
+(deftest a-daily-series-measures-its-windows-as-observed-test
+  (let [start-ms (.getTime (js/Date. "2023-01-04T12:00:00.000Z"))
+        rows (mapv (fn [day]
+                     [(+ start-ms (* day test-day-ms))
+                      (* 100 (- (js/Math.pow 1.001 day) 1))])
+                   (range 800))
+        metrics* (metrics/compute-performance-metrics {:strategy-cumulative-rows rows})]
+    (doseq [k [:mtd :m3 :m6 :ytd :y1]]
+      (is (= :ok (get-in metrics* [:metric-status k])) (str k))
+      (is (nil? (get-in metrics* [:metric-reason k])) (str k)))))
 
 (deftest a-sample-on-the-boundary-is-the-window-base-test
   (let [rows [[(.getTime (js/Date. "2024-02-15T00:00:00.000Z")) 0]
               [(.getTime (js/Date. "2024-03-01T00:00:00.000Z")) 5]
               [(.getTime (js/Date. "2024-03-02T00:00:00.000Z")) 5]]
         metrics* (metrics/compute-performance-metrics {:strategy-cumulative-rows rows})]
-    (is (approx= 0 (:mtd metrics*) 1e-12))))
+    (is (approx= 0 (:mtd metrics*) 1e-12))
+    (is (= :ok (get-in metrics* [:metric-status :mtd])))))

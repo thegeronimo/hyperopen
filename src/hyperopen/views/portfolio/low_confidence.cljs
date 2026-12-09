@@ -11,6 +11,7 @@
     :rolling-window-span-insufficient "Estimated from limited history in this window."
     :benchmark-coverage-gate-failed "Estimated from limited benchmark overlap."
     :benchmark-sparse-intervals "Estimated from sparse portfolio intervals."
+    :interpolated-window-base "Estimated: this window starts between two samples more than 2 days apart, so its starting value is interpolated."
     "Low-confidence estimate."))
 
 (def ^:private low-confidence-reason-order
@@ -20,7 +21,8 @@
    :drawdown-unavailable
    :rolling-window-span-insufficient
    :benchmark-coverage-gate-failed
-   :benchmark-sparse-intervals])
+   :benchmark-sparse-intervals
+   :interpolated-window-base])
 
 (defn ordered-low-confidence-reasons
   [reasons]

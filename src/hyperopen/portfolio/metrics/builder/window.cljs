@@ -19,8 +19,36 @@
   (if-let [factor (geometric-factor-at anchor-row first-window-row threshold-ms)]
     {:time-ms threshold-ms
      :percent (* 100 (- factor 1))
-     :factor factor}
+     :factor factor
+     :base-gap-ms (- (:time-ms first-window-row) (:time-ms anchor-row))}
     anchor-row))
+
+(def ^:private max-exact-base-gap-ms
+  "The widest gap between the samples around a window's boundary for which the
+  interpolated base still counts as observed: two days, so a daily series that
+  misses a day is not flagged."
+  (* 2 history/day-ms))
+
+(defn- estimated-base?
+  "True when a window's base was interpolated between samples further apart
+  than `max-exact-base-gap-ms`, so its return depends on how the balance moved
+  between them."
+  [window-rows]
+  (let [gap-ms (:base-gap-ms (first window-rows))]
+    (and (number? gap-ms)
+         (> gap-ms max-exact-base-gap-ms))))
+
+(defn- window-status
+  [window-rows status]
+  (if (and (= :ok status) (estimated-base? window-rows))
+    :low-confidence
+    status))
+
+(defn- window-reason
+  [window-rows reason]
+  (if (estimated-base? window-rows)
+    :interpolated-window-base
+    reason))
 
 (defn- cumulative-rows-since-ms
   "The rows of a trailing window, led by its base. With `interpolate-base?`
@@ -220,33 +248,39 @@
                                 :drawdown-reliability-gate-failed)
       (core/assoc-metric-result :mtd (window-return-from-cumulative mtd-cumulative)
                                 (>= (count mtd-cumulative) 2)
-                                :ok
-                                :window-unavailable)
+                                (window-status mtd-cumulative :ok)
+                                (window-reason mtd-cumulative :window-unavailable))
       (core/assoc-metric-result :m3 (window-return-from-cumulative m3-cumulative)
                                 (>= (count m3-cumulative) 2)
-                                :ok
-                                :window-unavailable)
+                                (window-status m3-cumulative :ok)
+                                (window-reason m3-cumulative :window-unavailable))
       (core/assoc-metric-result :m6 (window-return-from-cumulative m6-cumulative)
                                 (>= (count m6-cumulative) 2)
-                                :ok
-                                :window-unavailable)
+                                (window-status m6-cumulative :ok)
+                                (window-reason m6-cumulative :window-unavailable))
       (core/assoc-metric-result :ytd (window-return-from-cumulative ytd-cumulative)
                                 (>= (count ytd-cumulative) 2)
-                                :ok
-                                :window-unavailable)
+                                (window-status ytd-cumulative :ok)
+                                (window-reason ytd-cumulative :window-unavailable))
       (core/assoc-metric-result :y1 (window-return-from-cumulative y1-cumulative)
                                 (>= (count y1-cumulative) 2)
-                                :ok
-                                :window-unavailable)
+                                (window-status y1-cumulative :ok)
+                                (window-reason y1-cumulative :window-unavailable))
       (core/assoc-metric-result :y3-ann (window-cagr-from-cumulative y3-cumulative)
                                 rolling-y3-ok?
-                                (core/core-status-token core-low-confidence?)
-                                :rolling-window-span-insufficient)
+                                (window-status y3-cumulative (core/core-status-token core-low-confidence?))
+                                (if (and rolling-y3-ok? (not core-low-confidence?))
+                                  (window-reason y3-cumulative :rolling-window-span-insufficient)
+                                  :rolling-window-span-insufficient))
       (core/assoc-metric-result :y5-ann (window-cagr-from-cumulative y5-cumulative)
                                 rolling-y5-ok?
-                                (core/core-status-token core-low-confidence?)
-                                :rolling-window-span-insufficient)
+                                (window-status y5-cumulative (core/core-status-token core-low-confidence?))
+                                (if (and rolling-y5-ok? (not core-low-confidence?))
+                                  (window-reason y5-cumulative :rolling-window-span-insufficient)
+                                  :rolling-window-span-insufficient))
       (core/assoc-metric-result :y10-ann (window-cagr-from-cumulative y10-cumulative)
                                 rolling-y10-ok?
-                                (core/core-status-token core-low-confidence?)
-                                :rolling-window-span-insufficient)))
+                                (window-status y10-cumulative (core/core-status-token core-low-confidence?))
+                                (if (and rolling-y10-ok? (not core-low-confidence?))
+                                  (window-reason y10-cumulative :rolling-window-span-insufficient)
+                                  :rolling-window-span-insufficient))))
