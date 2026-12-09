@@ -47,20 +47,30 @@ Red checks:
 - The TP/SL modal shows its error on a typed "0", including briefly while typing "0.05".
 - Send and Hyperunit-withdraw payloads now carry the token's spotMeta `weiDecimals` precision. This is not verified against the venue.
 
-## Owner decisions left open
+## Owner decisions
 
-- vaults-9: the deposit modal's lock-up days come from the follower window, so a repeat depositor sees holding time plus lock-up. The alternative is the policy value. Existing tests pin the current behaviour.
-- portfolio-metrics-5: `max(prev.av, 1)` in the cash-flow screen lets dust balances record huge period returns. This is deliberate and encoded in the Lean model.
-- portfolio-metrics-8: window returns start from the last row before the boundary, however old it is. QuantStats parity pins the boundary rule.
-- portfolio-metrics-9: the fee-schedule popover adds the maker rebate after market scaling, while the ticket scales it. Hyperliquid's own behaviour has not been checked.
-- account-equity-9 tolerance shadow: interest on a row whose balance is below the tolerance is kept.
-- portfolio-metrics-6 tear sheet: a never-falling series shows max drawdown as unavailable, not 0%.
-- trading-core-3:
-  - the default market slippage (5% sent, 8% on Hyperliquid);
-  - an estimate measured from the mid price against a bound measured from the best price.
-- trading-core-9: whether a 100% spot market buy fails because the venue holds size × the slippage-raised IOC price. Only float slack was fixed.
+On 2026-12-08 the maintainer asked for the recommended defaults. Outcome per item:
+
+Applied:
+- vaults-9 (68b6dc0e5): the deposit modal states `transfer-policy/deposit-lockup-days` (1 day, 4 for HLP), the value the funding planner uses. The vault address now reaches the policy, so HLP shows 4 before its name loads.
+- portfolio-metrics-6 tear sheet (68b6dc0e5): `max-drawdown-stats` reports a never-falling series as 0% over 0 days, with no dates. The status follows the engine's drawdown reliability gate. The screener still reads such a series as a firm 0% with status `:ok`.
+- vol-range-plan-3 remainder (d9b50e6e6): on `default` and `disabled` accounts each perp dex keeps its own USDC reservations. A perp with no dex is the first dex. Under `dexAbstraction` a named dex can draw on the first dex's collateral, so perp USDC stays pooled there, as it does for an unknown mode. Tests pin the rule and each of the four call sites. Two existing repair tests fail when their namespace runs alone, with or without this change; the full suite passes them.
+- trading-core-3 default: stays at 5%. No code change.
+
+Applied in part:
+- portfolio-metrics-5 (7d3156231): the flow screen divides by the real starting balance instead of `max(balance, 1)`, so a flow that swamps a dust balance makes the period indeterminate. A dust balance with no flow still records its raw ratio; a test pins that. Counting periods that start below $1 as 0 is a further decision. The Lean model's denominator follows: positive balance, else 0. Its whole-dollar vectors are unchanged, since every balance at or below zero already returned 0. `formal:sync` and `formal.clj verify` pass.
+
+Held, back to the maintainer:
+- portfolio-metrics-8: a flat "base row more than 7 days old" rule would hide most period returns on vault all-time histories. HLP's all-time series is sampled every 14 days. On 2026-12-08 the base rows were 5.0 (MTD), 6.1 (3M), 12.1 (6M), 7.0 (YTD), 12.1 (1Y) and 12.1 (3Y) days before their boundaries, so 6M, 1Y and 3Y would disappear. The screener does not use these returns. Alternatives:
+  - interpolate the base value at the boundary between the rows around it;
+  - set the staleness limit as a fraction of the window's length.
+- portfolio-metrics-9: Hyperliquid's fee docs scale maker rebates for stable pairs (×0.2), growth mode (×0.1) and aligned quotes (×1.5), as the ticket's `quote-fees` does. The popover adds the rebate flat after scaling. That was a deliberate copy of Hyperliquid's own fee-schedule popover (`2026-04-17-portfolio-fee-schedule-maker-rebate-math.md`). The docs and Hyperliquid's UI disagree, so the choice of which to follow is open. The 2026-12-08 change was reverted and not committed.
+- trading-core-9: checking whether a 100% spot market buy is held at the slippage-raised price would mean placing an order on the venue, so it stays open.
+
+Still open from the first pass:
+- account-equity-9 tolerance shadow: interest on a row whose balance is below the tolerance is kept. The recommendation is to leave it.
+- trading-core-3: an estimate measured from the mid price against a bound measured from the best price.
 - opt-history-13: the shock is in equity-weight units with gross preserved. A cash-funded or gross-scaled shock are the alternatives.
-- vol-range-plan-3: perp USDC reservations are still pooled across coins and dexes. This fails closed by over-reserving.
 - fills-ledger-12: mixed-market consolidation is kept, as the toast ExecPlan designs it.
 
 ## Follow-ups noted, not done
@@ -72,6 +82,8 @@ Red checks:
 ## Validation
 
 - `npm run gates` and `npm run test:vol-range` were run on the final tree.
+- The decision follow-up was red-checked: each new test fails with its source change reversed.
+- After the decision follow-up: `npm run gates` passed 34/34 (9,637 tests) and `npm run test:vol-range` ran 1,666 tests with 0 failures. Three vault-page view tests that pinned the old lock-up and the hidden drawdown row were updated (53c04c404).
 - `npm run gates`: 34/34 pass (9,629 tests). `npm run test:vol-range`: 1,663 tests, 0 failures.
 - Browser, read-only spectate on the dev build:
   - The market ticket shows "Est 0.0035% / Max 5.00%".
