@@ -71,9 +71,9 @@ test.describe("Strategies section @smoke", () => {
     await leverage.press("Tab");
 
     const minimum = page.locator("[data-role='strategies-parameter-minimum-eligible']");
-    await minimum.fill("99");
+    await minimum.fill("999");
     await minimum.press("Tab");
-    await expect(page.getByRole("alert")).toContainText("above its maximum 34");
+    await expect(page.getByRole("alert")).toContainText("above its maximum 500");
     await waitForIdle(page);
 
     await page.goto("/strategies/weekend-reversal");
@@ -82,7 +82,7 @@ test.describe("Strategies section @smoke", () => {
     await page.locator("[data-role='strategies-open-settings']").click();
     await expect(page.locator("[data-role='strategies-allocated-input']")).toHaveValue("2500");
     await expect(page.locator("[data-role='strategies-parameter-leverage']")).toHaveValue("2");
-    await expect(page.locator("[data-role='strategies-parameter-minimum-eligible']")).toHaveValue("8");
+    await expect(page.locator("[data-role='strategies-parameter-minimum-eligible']")).toHaveValue("12");
 
     await page.goto("/strategies");
     await expect(page.locator("[data-role='strategies-sleeve-row']")).toHaveCount(1, { timeout: 30_000 });
@@ -185,7 +185,7 @@ test.describe("Strategies section @smoke", () => {
     const downloadPromise = page.waitForEvent("download");
     await page.locator("[data-role='strategies-export-document']").click();
     const download = await downloadPromise;
-    expect(download.suggestedFilename()).toBe("strategy-weekend-reversal-v1.edn");
+    expect(download.suggestedFilename()).toBe("strategy-weekend-reversal-v2.edn");
     const exported = await (await download.createReadStream()).toArray().then((chunks) => Buffer.concat(chunks).toString("utf8"));
     expect(exported).toContain(":slippage-cap-bps {:label");
     const edited = exported.replace(":default 10, :min 1, :max 100", ":default 25, :min 1, :max 100");
@@ -200,13 +200,13 @@ test.describe("Strategies section @smoke", () => {
     await expect(page.locator("[data-role='strategies-editor-title']")).toHaveText("Import strategy");
     await expect(page.locator("[data-role='strategies-editor-valid']")).toBeVisible();
     await expect(page.locator("[data-role='strategies-editor-text']")).toHaveValue(/:default 25, :min 1, :max 100/);
-    await expect(page.locator("[data-role='strategies-editor-save']")).toHaveText("Save as v2 (imported)");
+    await expect(page.locator("[data-role='strategies-editor-save']")).toHaveText("Save as v3 (imported)");
     await page.locator("[data-role='strategies-editor-save']").click();
     await waitForIdle(page);
 
     await expect(page.locator("[data-role='strategies-editor']")).toHaveCount(0);
     await expect(page.locator("[data-role='strategies-strategy-card']")).toHaveCount(1);
-    await expect(page.locator("[data-role='strategies-version-chip']")).toHaveText("v2");
+    await expect(page.locator("[data-role='strategies-version-chip']")).toHaveText("v3");
     await expect(page.locator("[data-role='strategies-origin-chip']")).toHaveText("Imported");
 
     await page.goto("/strategies");
