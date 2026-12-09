@@ -64,10 +64,14 @@
     (- delta-account delta-pnl)))
 
 (defn- cash-flow-ratio
+  "The implied flow as a fraction of the balance the period starts from. A
+  dust balance is not floored to $1: a flow of cents into a balance of a tenth
+  of a cent swamps it, so the period is indeterminate. Non-finite when the
+  balance is zero."
   [previous-account-value implied-cash-flow*]
   (if (finite-number? previous-account-value)
     (js/Math.abs (/ implied-cash-flow*
-                    (max previous-account-value 1)))
+                    previous-account-value))
     js/Number.POSITIVE_INFINITY))
 
 (defn- modified-dietz-return

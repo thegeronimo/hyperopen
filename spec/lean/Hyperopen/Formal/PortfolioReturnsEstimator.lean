@@ -200,10 +200,10 @@ def impliedCashFlow (previous current : ObservedPoint) : Int :=
   deltaAccount previous current - deltaPnl previous current
 
 def cashFlowRatioDenominator (previousAccountValue : Int) : Nat :=
-  if previousAccountValue > 1 then
+  if previousAccountValue > 0 then
     Int.toNat previousAccountValue
   else
-    1
+    0
 
 def flowRatioBelowHalf (previousAccountValue impliedCashFlowValue : Int) : Bool :=
   2 * impliedCashFlowValue.natAbs < cashFlowRatioDenominator previousAccountValue
