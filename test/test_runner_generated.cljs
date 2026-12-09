@@ -623,6 +623,7 @@
             [hyperopen.state.trading.identity-and-submit-policy-test]
             [hyperopen.state.trading.liquidation-projection-test]
             [hyperopen.state.trading.market-position-lookup-test]
+            [hyperopen.state.trading.market-slippage-test]
             [hyperopen.state.trading.market-summary-test]
             [hyperopen.state.trading.order-form-key-policy-test]
             [hyperopen.state.trading.order-form-ownership-formal-conformance-test]
@@ -1826,6 +1827,7 @@
              'hyperopen.state.trading.identity-and-submit-policy-test
              'hyperopen.state.trading.liquidation-projection-test
              'hyperopen.state.trading.market-position-lookup-test
+             'hyperopen.state.trading.market-slippage-test
              'hyperopen.state.trading.market-summary-test
              'hyperopen.state.trading.order-form-key-policy-test
              'hyperopen.state.trading.order-form-ownership-formal-conformance-test

@@ -15,14 +15,14 @@ Red checks:
 
 - trading-core-7 already passed: an earlier high-severity fix had covered it.
 - funding-transfers-7 was stale. cd5b38983 already reads the Unit spot coin (UBTC) for withdraw availability.
-- 39 were live. After the third decision follow-up, 34 are fixed as stated and 5 are partly addressed. None are held.
+- 39 were live. After the fourth follow-up on 2026-12-09, all 39 are fixed as stated. The judgment calls behind the last five are recorded under "Partial findings completed on 2026-12-09". None are held.
   - The first pass reported "34 fixed, 5 partial, 4 untouched", which sums to 43. The correct first-pass count was 30 fixed, 5 partial and 4 untouched.
-- Partly addressed:
-  - trading-core-3: the displayed max now matches what is sent. The 5% default stays. The estimate's reference price is left open.
-  - trading-core-9: only float slack is fixed. The finding's own case, size × the slippage-raised IOC price (and margin + fee) exceeding the balance, is not addressed.
-  - account-equity-9: daily rows are fixed. The tolerance shadow is left, as recommended.
-  - fills-ledger-12: the misleading copy is fixed. The mixed-market grouping the finding objected to is kept.
-  - portfolio-metrics-8: on a sampled balance curve the window base is now the curve at the boundary, so a sample on the boundary is the base. Between samples the base is an estimate, so dropping a pre-window sample can still move a window's return.
+- Partly addressed until the fourth follow-up (see "Partial findings completed on 2026-12-09"):
+  - trading-core-3: the displayed max matched what is sent, but the estimate was measured from the mid.
+  - trading-core-9: only float slack was fixed.
+  - account-equity-9: daily rows were fixed; the tolerance shadow was left.
+  - fills-ledger-12: the misleading copy was fixed; mixed markets were still consolidated.
+  - portfolio-metrics-8: the base was interpolated at the boundary, but an estimated base still reported `:ok`.
 
 | Commit | Findings |
 |---|---|
@@ -41,14 +41,22 @@ Red checks:
 | a45cadeff | portfolio-metrics-8 (window base at the boundary) |
 | bd576aaae | portfolio-metrics-9 (popover rebate scaling) |
 | 10d36d8c9 | portfolio-metrics-5 (periods starting under $1 record 0) |
+| c06e6e6ea | account-equity-9 (tolerance shadow) |
+| 1086cd4d5 | portfolio-metrics-8 (estimated base marked low-confidence) |
+| c6fbb89de | fills-ledger-12 (basket toast) |
+| a4959ab99 | trading-core-3 (estimate reference and fill check) |
+| 39705737d | trading-core-9 (100% spot market buy) |
 
 ## Behaviour changes worth knowing
 
 - Funding wire amounts are floored exactly at the asset's precision. MAX, available and max texts now floor instead of round.
 - Hyperunit lifecycle polling ignores operations created more than 120 s before polling started.
 - The default funding-history window is open-ended. Typing an end time closes it; clearing the end reopens it.
-- A consolidated fill toast across several markets reads "Bought N markets" and shows no average price.
-- The order ticket's max slippage shows the bound actually sent, 5% by default, where it used to show a fixed 8%.
+- Four or more same-side fills across several markets within 10 s show a basket toast: "N fills · Bought M markets" and the total notional, no size or average price. The consolidated toast is always one market.
+- The order ticket's max slippage shows the bound actually sent, 5% by default, where it used to show a fixed 8%. Est is measured from the best ask or bid, the bound's reference, where it used to be measured from the mid, so it reads about half the spread lower. When the bound would cut a market order's fill short of the visible book, the footer says "Only X of Y fills within max slippage. The rest is cancelled." The order book's hover readout keeps its "Slippage vs mid".
+- A 100% spot market buy is sized at the price the IOC is sent at (the best ask plus the slippage setting), so with the default 5% it buys about 4.8% less than the balance would at the ask. Limit buys and perps size as before.
+- MTD to 1Y and the multi-year rows show as estimated (`~`) when the window starts between two samples more than 2 days apart, with the reason "Estimated: this window starts between two samples more than 2 days apart, so its starting value is interpolated."
+- Earn realized APY leaves out interest from a row whose rebuilt balance is under the tolerance; that interest still counts in interest received.
 - The position TP/SL modal refuses a TP or SL price at or below zero.
 - Position ROE in vault activity is always 100 × returnOnEquity.
 - The TP/SL modal shows its error on a typed "0", including briefly while typing "0.05".
@@ -76,14 +84,12 @@ Held after the first follow-up, then applied at the maintainer's request on 2026
 - portfolio-metrics-8 (a45cadeff): a flat "base row more than 7 days old" rule would have hidden 6M, 1Y and 3Y on vault all-time histories. HLP's all-time series is sampled every 14 days, and on 2026-12-08 those base rows were 12.1 days before their boundaries. Instead, a series supplied as cumulative rows interpolates its base at the boundary geometrically between the samples on either side. Rows rebuilt from daily returns are left alone, so the QuantStats-parity and timestamp-anchor tests hold. Tests: a fortnightly steady series gives the steady rate from the boundary for 6M and 1Y, and a sample on the boundary is the MTD base. Both fail with interpolation switched off.
 - portfolio-metrics-9 (bd576aaae): the popover passes the selected rebate through `trading-fees/adjust-percentage-rates`, the ticket's function, and adds it to each row. Three 2026-04-17 expectations were updated, as was the Playwright assertion for Spot + Aligned Quote + Stable Pair (tier 0 maker `0.0026%` → `0.004%`). A new test pins the popover's top-tier maker rate to `quote-fees` for the same negative maker rate on all nine market types; six fail on the old popover.
 
-Still open:
-- trading-core-9: checking whether a 100% spot market buy is held at the slippage-raised price would mean placing an order on the venue, so it stays open.
+Open until 2026-12-09, then completed (see "Partial findings completed on 2026-12-09"):
+- trading-core-9: checking whether a 100% spot market buy is held at the slippage-raised price would mean placing an order on the venue. It is now sized so that it is placeable either way.
 
-Still open from the first pass:
-- account-equity-9 tolerance shadow: interest on a row whose balance is below the tolerance is kept. The recommendation is to leave it.
-- trading-core-3: an estimate measured from the mid price against a bound measured from the best price.
-- opt-history-13: the shock is in equity-weight units with gross preserved. A cash-funded or gross-scaled shock are the alternatives.
-- fills-ledger-12: mixed-market consolidation is kept, as the toast ExecPlan designs it.
+Left from the first pass, then completed on 2026-12-09 except opt-history-13:
+- account-equity-9 tolerance shadow, trading-core-3's estimate reference and fills-ledger-12's mixed-market consolidation: see "Partial findings completed on 2026-12-09".
+- opt-history-13: the shock is in equity-weight units with gross preserved. A cash-funded or gross-scaled shock are the alternatives, if the maintainer prefers one.
 
 ## Follow-ups noted, then done on 2026-12-09
 
@@ -93,11 +99,22 @@ Still open from the first pass:
 
 Each fix's new test fails with its source change reversed, except the removal, which has none.
 
+## Partial findings completed on 2026-12-09
+
+The maintainer asked to fully address the five partial findings, using judgment where something was uncertain.
+
+- account-equity-9 (c06e6e6ea): interest from a row with no supplied balance behind it stays in `:interest` and out of `:realized-apy`, so a constant rate is recovered exactly. Crediting such a row to a balance withdrawn during its hour was tried and dropped: it breaks the constant-rate case under the model the tests use, where a withdrawal stamped inside an hour belongs to the next row.
+- portfolio-metrics-8 (1086cd4d5): the interpolated base row records the gap between its samples. Over 2 days, the window's status is `:low-confidence` with reason `:interpolated-window-base`. A sample on the boundary or a daily series stays `:ok`. The boundary rule now matches `history/bounded-summary-window` for supplied curves: a row exactly on the boundary is the base. Judgment: 2 days, so a daily series missing a day is not flagged.
+- fills-ledger-12 (c6fbb89de): a mixed-market same-side burst is the `:basket` variant. A test pins that every `:consolidated` payload covers one coin and one side.
+- trading-core-3 (a4959ab99): Est uses the best level of the swept book. `order-summary` adds `:slippage-max-fillable-size` (the size the bound lets fill, when that is less than the visible book gives) and `:requested-size`; the VM contract gains the nilable `:slippage-warning`. Judgment: keep the wire price at best × (1 ± s) rather than move it to the mid, as Hyperliquid's Python SDK does, so nothing sent to the venue changes.
+- trading-core-9 (39705737d): a background research pass found no statement of Hyperliquid's spot hold rule in its docs, its error list (`InsufficientSpotBalance`) or the reconstructed node source (`SpotBalance {total, hold, entry_ntl}`). Spot market buys are therefore sized at the sent limit, which is placeable under either rule. Spot buy fees are taken in the bought token (the Vol Range spec's base-token fees), so no USDC is reserved for them. Judgment calls: perps are unchanged, because the margining doc measures margin at mark and no rejections are known; the manual-entry affordability gate still checks the best ask, so an unproven rule does not block typed orders. The float-slack exact-fit tests now use limit orders, and the best-ask-tick re-projection test ticks 10% instead of 5%, beyond the new sizing margin.
+
 ## Validation
 
 - `npm run gates` and `npm run test:vol-range` were run on the final tree.
 - The decision follow-up was red-checked: each new test fails with its source change reversed.
 - Browser, read-only spectate: HLP's deposit modal reads "The deposit lock-up period is 4 days." The 0% drawdown row is unit-tested only.
+- After the fourth follow-up (the five partial findings): `npm run gates` passed 34/34 (8,821 tests in `npm test`) and `npm run test:vol-range` ran 1,671 tests with 0 failures. Each fix's new tests fail with its source change reversed. The slippage tests moved to `market_slippage_test.cljs` to keep `market_summary_test.cljs` under the 500-line limit, and the `fills.cljs` size exception rose from 522 to 534 for the basket variant.
 - After the third follow-up (dust periods and the three noted bugs): `npm run gates` passed 34/34 (8,813 tests in `npm test`) and `npm run test:vol-range` ran 1,666 tests with 0 failures. `formal.clj verify` passes for portfolio-returns-estimator; the Lean model works in whole dollars, where a balance below $1 already returns 0, so it is unchanged.
 - After the 2026-12-09 follow-up: `npm run gates` passed 34/34 and `npm run test:vol-range` ran 1,666 tests with 0 failures. No vault or tear-sheet view test moved. The Playwright fee-schedule assertion was updated but not run.
 - After the decision follow-up: `npm run gates` passed 34/34 (9,637 tests) and `npm run test:vol-range` ran 1,666 tests with 0 failures. Three vault-page view tests that pinned the old lock-up and the hidden drawdown row were updated (53c04c404).
