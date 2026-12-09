@@ -293,10 +293,20 @@
 
 (defn floor-scaled
   "Floor a scaled price or size, forgiving binary float error: 0.29 * 1e5 is
-   28999.999999999996 and must floor to 29000, not 28999. The allowance is
-   capped so a large exact value such as 10000 * 1e8 is not pushed up a unit."
+   28999.999999999996 and must floor to 29000, not 28999. A value within float
+   error of a whole unit is that unit; anything else is floored. The tolerance
+   is 1e-12 of the value capped at 0.001 of a unit, so a genuine fraction is
+   never rounded up, but never under two units in the last place: past about
+   1e12 the float error itself exceeds 0.001, and 300002.93310731 * 1e8 is
+   30000293310730.996, which must floor to ...731, not ...730."
   [scaled]
-  (js/Math.floor (+ scaled (min (* (js/Math.abs scaled) 1e-12) 1e-3))))
+  (let [magnitude (js/Math.abs scaled)
+        tolerance (max (* magnitude 2 js/Number.EPSILON)
+                       (min (* magnitude 1e-12) 1e-3))
+        nearest (js/Math.round scaled)]
+    (if (<= (js/Math.abs (- scaled nearest)) tolerance)
+      nearest
+      (js/Math.floor scaled))))
 
 (defn floor-size-to-decimals [size sz-decimals]
   (if (and (number? size)

@@ -34,6 +34,15 @@
   (is (nil? (trading-core/size->wire-text 0.4 0)))
   (is (nil? (trading-core/size->wire-text 0 2))))
 
+(deftest a-large-lot-aligned-size-keeps-its-last-lot-test
+  (testing "past 1e12 scaled units the float error exceeds 0.001 of a unit"
+    (is (= 300002.93310731 (trading-core/floor-size-to-decimals 300002.93310731 8)))
+    (is (= "300002.93310731" (trading-core/size->wire-text 300002.93310731 8)))
+    (is (= "567886864.76463" (trading-core/size->wire-text 567886864.76463 5))))
+  (testing "an off-grid size still floors and is never pushed up"
+    (is (= "300002.93310731" (trading-core/size->wire-text 300002.9331073165 8)))
+    (is (= "1000000000000" (trading-core/size->wire-text 1000000000000.4 0)))))
+
 (deftest scale-ladder-legs-are-whole-lots-on-the-wire-test
   (testing "0.58 split in two at 2 decimals is 0.29 + 0.29, not 0.28 + 0.28"
     (let [request (commands/build-order-request
