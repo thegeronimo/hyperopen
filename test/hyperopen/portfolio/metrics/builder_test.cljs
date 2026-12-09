@@ -333,3 +333,15 @@
           (str "missing computed metric " metric-key))
       (is (contains? rows-by-key metric-key)
           (str "missing catalog row " metric-key)))))
+
+(deftest compute-performance-metrics-annualizes-multi-year-windows-test
+  (let [weekly-growth-rows (mapv (fn [week]
+                                   [(* week 7 test-day-ms)
+                                    (* 100 (- (js/Math.pow 1.002 week) 1))])
+                                 (range 210))
+        metrics* (metrics/compute-performance-metrics {:strategy-cumulative-rows weekly-growth-rows})]
+    (testing "a steady four-year series annualizes its trailing three years at the steady rate"
+      (is (approx= (:cagr metrics*) (:y3-ann metrics*) 1e-9))
+      (is (not= :suppressed (get-in metrics* [:metric-status :y3-ann]))))
+    (testing "the ten-year window stays suppressed on a four-year series"
+      (is (= :rolling-window-span-insufficient (get-in metrics* [:metric-reason :y10-ann]))))))

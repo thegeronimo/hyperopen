@@ -51,7 +51,8 @@
 
 (defn- window-cagr-from-cumulative
   [rows]
-  (returns/interval-cagr (history/cumulative-rows->irregular-intervals rows)))
+  (returns/interval-cagr
+   (history/cumulative-rows->irregular-intervals (core/cumulative-rows->pairs rows))))
 
 (defn- window-span-days
   [rows]

@@ -2,7 +2,8 @@
   "Screener metrics for one vault, computed through the same pipeline as the
   vault detail page's tear sheet so the numbers match what a user sees when
   they open the vault."
-  (:require [hyperopen.vaults.detail.performance :as performance]
+  (:require [hyperopen.portfolio.metrics :as portfolio-metrics]
+            [hyperopen.vaults.detail.performance :as performance]
             [hyperopen.vaults.screener.model :as model]))
 
 (def cached-portfolio-keys
@@ -26,13 +27,17 @@
     (performance/cumulative-rows points)))
 
 (defn- never-under-water?
-  "True when the cumulative return series never falls. The tear-sheet engine
-  reports no drawdown statistics at all for such a series (there is no
-  drawdown period to measure), which a screen must read as a 0% drawdown,
-  not as missing data."
+  "True when the daily-compounded return series the tear-sheet engine measures
+  drawdowns on never falls below its peak. The engine reports no drawdown
+  statistics at all for such a series (there is no drawdown period to
+  measure), which a screen must read as a 0% drawdown, not as missing data.
+  An intraday dip that recovers within the same UTC day is not a drawdown to
+  the engine, so it is not one here either."
   [rows]
   (and (>= (count rows) 2)
-       (every? (fn [[[_ a] [_ b]]] (>= b a)) (partition 2 1 rows))))
+       (let [daily-returns (map :return (portfolio-metrics/daily-compounded-returns rows))]
+         (and (seq daily-returns)
+              (not-any? neg? (portfolio-metrics/to-drawdown-series daily-returns))))))
 
 (defn- with-zero-drawdown
   [values rows]
