@@ -327,8 +327,8 @@
      :usdc-value usdc-value}))
 
 (defn portfolio-usdc-value [balance-rows]
-  (when (seq balance-rows)
-    (reduce + (map #(parse-num (:usdc-value %)) balance-rows))))
+  (when-let [priced-values (seq (keep #(parse-optional-num (:usdc-value %)) balance-rows))]
+    (reduce + priced-values)))
 
 (defn- non-zero-balance-row? [row]
   (let [total-balance (parse-num (:total-balance row))

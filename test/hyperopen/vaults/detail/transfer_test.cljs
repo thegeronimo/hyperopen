@@ -1,6 +1,7 @@
 (ns hyperopen.vaults.detail.transfer-test
   (:require [cljs.test :refer-macros [deftest is]]
-            [hyperopen.vaults.detail.transfer :as transfer]))
+            [hyperopen.vaults.detail.transfer :as transfer]
+            [hyperopen.vaults.domain.transfer-policy :as vault-transfer-policy]))
 
 (def vault-address "0x1234567890abcdef1234567890abcdef12345678")
 (def leader-address "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd")
@@ -136,3 +137,42 @@
     (is (= "Withdraw" (:title model)))
     (is (= "Withdrawing..." (:confirm-label model)))
     (is (= true (:submit-disabled? model)))))
+
+(defn- unified-deposit-state
+  [locale usdc-total]
+  {:ui {:locale locale}
+   :account {:mode :unified}
+   :wallet {:address leader-address}
+   :spot {:clearinghouse-state {:balances [{:coin "USDC" :total usdc-total :hold "0"}]}}
+   :vaults {:details-by-address {vault-address {:allow-deposits? true :name "Vault Detail"}}}})
+
+(defn- max-preview-for
+  [locale usdc-total]
+  (let [state (unified-deposit-state locale usdc-total)
+        model (transfer/read-model state {:vault-address vault-address
+                                          :vault-name "Vault Detail"
+                                          :details {:allow-deposits? true}})
+        modal {:mode :deposit
+               :vault-address vault-address
+               :amount-input (:deposit-max-input model)}]
+    {:model model
+     :preview (vault-transfer-policy/vault-transfer-preview state modal)}))
+
+(deftest deposit-max-input-is-parseable-in-decimal-comma-locale-test
+  (let [{:keys [model preview]} (max-preview-for "de-DE" "1234.56")]
+    (is (= "1234,56" (:deposit-max-input model)))
+    (is (true? (:ok? preview)))
+    (is (= 1234560000 (get-in preview [:request :action :usd])
+           (vault-transfer-policy/parse-usdc-micros (:deposit-max-input model) "de-DE")))))
+
+(deftest deposit-max-input-keeps-whole-cent-when-float-product-undershoots-test
+  (let [{:keys [model preview]} (max-preview-for "en-US" "1.13")]
+    (is (= 1.13 (:deposit-max-usdc model)))
+    (is (= "1.13" (:deposit-max-input model)))
+    (is (true? (:ok? preview)))))
+
+(deftest deposit-max-input-never-exceeds-preview-cap-for-large-balances-test
+  (let [{:keys [model preview]} (max-preview-for "en-US" "8388608.11")]
+    (is (<= (vault-transfer-policy/parse-usdc-micros (:deposit-max-input model) "en-US")
+            8388608110000))
+    (is (true? (:ok? preview)))))

@@ -1,6 +1,7 @@
 (ns hyperopen.vaults.detail.transfer
   (:require [clojure.string :as str]
             [hyperopen.funding.domain.availability :as funding-availability]
+            [hyperopen.i18n.locale :as i18n-locale]
             [hyperopen.utils.formatting :as fmt]
             [hyperopen.vaults.application.transfer-state :as transfer-state]
             [hyperopen.vaults.domain.identity :as vault-identity]
@@ -35,25 +36,21 @@
     (when (seq text)
       text)))
 
-(defn- floor-to-decimals
-  [value decimals]
-  (let [n (or (optional-number value) 0)
-        factor (js/Math.pow 10 decimals)]
-    (/ (js/Math.floor (* (max 0 n) factor)) factor)))
-
 (defn- format-usdc-display
   [value]
   (let [n (max 0 (or (optional-number value) 0))]
     (fmt/format-fixed-number n 2)))
 
 (defn- format-usdc-input
-  [value]
-  (let [fixed (.toFixed (max 0 (or (optional-number value) 0)) 2)]
-    (or (some-> fixed
-                (str/replace #"(\.\d*?[1-9])0+$" "$1")
-                (str/replace #"\.0+$" "")
-                non-blank-text)
-        "0")))
+  [value locale]
+  (let [amount (max 0 (or (optional-number value) 0))
+        formatter (js/Intl.NumberFormat.
+                   (i18n-locale/coalesce-locale locale)
+                   #js {:useGrouping false
+                        :numberingSystem "latn"
+                        :minimumFractionDigits 0
+                        :maximumFractionDigits 2})]
+    (.format formatter amount)))
 
 (defn- default-deposit-lockup-days
   [vault-name]
@@ -77,9 +74,10 @@
 
 (defn- vault-transfer-deposit-max-usdc
   [state]
-  (floor-to-decimals (or (vault-transfer-policy/deposit-available-usdc state)
-                         (funding-availability/withdrawable-usdc state))
-                     2))
+  (vault-transfer-policy/floor-to-usdc-cents
+   (or (optional-number (vault-transfer-policy/deposit-available-usdc state))
+       (optional-number (funding-availability/withdrawable-usdc state))
+       0)))
 
 (defn read-model
   [state {:keys [vault-address vault-name details]}]
@@ -122,7 +120,7 @@
      :vault-address vault-transfer-vault-address
      :deposit-max-usdc deposit-max-usdc
      :deposit-max-display (format-usdc-display deposit-max-usdc)
-     :deposit-max-input (format-usdc-input deposit-max-usdc)
+     :deposit-max-input (format-usdc-input deposit-max-usdc (get-in state [:ui :locale]))
      :deposit-lockup-days deposit-lockup-days
      :deposit-lockup-copy (str "Deposit funds to "
                                vault-name*
