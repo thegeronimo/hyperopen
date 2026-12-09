@@ -261,6 +261,32 @@
                                :conservative)]
     (is (= 21.0 (state/ready-recommended-equity conservative "xyz:TSM|xyz")))))
 
+(deftest risk-mode-switch-regates-without-recompute
+  (let [computed-capital-efficient (assoc by-mode-result
+                                          :status :within-target
+                                          :recommended {:equity 15.1 :additional 2.68})
+        rec {:status :within-target :structural-sig xyz-live-sig
+             :result computed-capital-efficient}
+        recs {"xyz:TSM|xyz" rec}
+        with-rec (assoc-in (base-state) (conj state/recs-path "xyz:TSM|xyz") rec)]
+    (testing "a rec computed within target turns actionable when the user tightens the mode"
+      (is (= :ok (state/mode-status rec :conservative)))
+      (is (= 8.58 (:additional (state/modal-hint recs "xyz:TSM|xyz" :conservative))))
+      (is (= [8.58] (mapv :additional (state/batch-candidates with-rec :conservative)))))
+    (testing "the compute-time mode stays within target"
+      (is (nil? (state/modal-hint recs "xyz:TSM|xyz" :capital-efficient)))
+      (is (empty? (state/batch-candidates with-rec :capital-efficient)))))
+  (testing "an :ok rec computed under a tight mode stops prompting after loosening"
+    (let [rec {:status :ok :structural-sig xyz-live-sig :result by-mode-result}
+          with-rec (assoc-in (base-state) (conj state/recs-path "xyz:TSM|xyz") rec)]
+      (is (= :within-target (state/mode-status rec :capital-efficient)))
+      (is (empty? (state/batch-candidates with-rec :capital-efficient)))))
+  (testing "unfinished recs keep their own status"
+    (is (= :computing (state/mode-status {:status :computing :result by-mode-result}
+                                         :conservative)))
+    (is (nil? (state/modal-hint {"k" {:status :error :result by-mode-result}}
+                                "k" :conservative)))))
+
 (def high-risk-result
   {:status :ok
    :risk-level :high

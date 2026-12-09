@@ -460,6 +460,14 @@
     (merge result per-mode)
     result))
 
+(defn mode-status
+  "The rec's status under `mode`: a completed rec takes the per-mode status of
+  its precomputed table, so a risk-mode switch re-gates without a recompute."
+  [{:keys [status result]} mode]
+  (if (contains? #{:ok :within-target} status)
+    (or (:status (select-risk-mode result mode)) status)
+    status))
+
 (defn current-rec
   "The position's recommendation when it was computed for the position's live
   size and equity. While a recompute runs the previous result is kept for
@@ -506,10 +514,10 @@
   [state mode]
   (->> (isolated-positions state)
        (keep (fn [{:keys [position-key] :as entry}]
-               (let [{:keys [status result]} (current-rec state entry)
+               (let [{:keys [result] :as rec} (current-rec state entry)
                      selected (select-risk-mode result mode)
                      additional (get-in selected [:recommended :additional])]
-                 (when (and (= :ok status)
+                 (when (and (= :ok (mode-status rec mode))
                             (contains? batch-risk-levels (:risk-level result))
                             (number? additional)
                             (>= additional 0.01))
@@ -595,9 +603,9 @@
   "Prefill hint for the Adjust Margin modal: the recommended top-up for the
   position under the active risk mode, when one is actionable."
   [recs position-key mode]
-  (let [{:keys [status result]} (get recs position-key)
-        result (select-risk-mode result mode)]
-    (when (= :ok status)
+  (let [rec (get recs position-key)
+        result (select-risk-mode (:result rec) mode)]
+    (when (= :ok (mode-status rec mode))
       (let [additional (get-in result [:recommended :additional])]
         (when (and (number? additional)
                    (>= additional 0.01))

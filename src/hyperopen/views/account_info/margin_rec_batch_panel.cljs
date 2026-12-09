@@ -8,8 +8,7 @@
   Like the single-position recommendation panel this is a page-local,
   recoverable control, so per docs/FRONTEND.md it is an anchored popover — not
   a full-screen modal."
-  (:require [hyperopen.margin-rec.state :as margin-rec-state]
-            [hyperopen.views.account-info.margin-rec-copy :as copy]
+  (:require [hyperopen.views.account-info.margin-rec-copy :as copy]
             [hyperopen.views.account-info.shared :as shared]
             [hyperopen.views.ui.anchored-popover :as anchored-popover]
             [hyperopen.views.ui.dialog-focus :as dialog-focus]
@@ -113,14 +112,15 @@
 (defn batch-panel
   "The anchored batch top-up popover. `margin-rec` is the ui-slice from
   positions-state."
-  [{:keys [batch batch-candidates batch-computing-count batch-available-pools
-           risk-mode]}]
+  [{:keys [batch batch-candidates batch-computing-count batch-coverage risk-mode]}]
   (let [{:keys [anchor deselected]} batch
         deselected (set deselected)
         selected (vec (remove (comp deselected :position-key) batch-candidates))
-        {:keys [total covered fundable-count skipped-count]}
-        (margin-rec-state/batch-coverage selected batch-available-pools)
-        shortfall? (pos? skipped-count)
+        {:keys [total covered fundable-count skipped-count unsubmittable-count]
+         :or {total 0 covered 0 fundable-count 0 skipped-count 0 unsubmittable-count 0}}
+        batch-coverage
+        short-of-collateral (- skipped-count unsubmittable-count)
+        shortfall? (pos? short-of-collateral)
         layout-style (anchored-popover/centered-overlay-layout-style
                       {:anchor anchor
                        :preferred-width-px 560
@@ -188,9 +188,14 @@
                :data-role "margin-rec-batch-shortfall"}
          (str "Available collateral covers " (fmt-usd covered) " of "
               (fmt-usd total) ". The highest-risk positions are funded first; "
-              skipped-count
-              (if (= 1 skipped-count) " position" " positions")
+              short-of-collateral
+              (if (= 1 short-of-collateral) " position" " positions")
               " would be skipped.")])
+      (when (pos? unsubmittable-count)
+        (panel-note (str unsubmittable-count
+                         (if (= 1 unsubmittable-count) " position" " positions")
+                         " can't be submitted right now and will be skipped.")
+                    "margin-rec-batch-unsubmittable"))
       [:button {:type "button"
                 :data-role "margin-rec-batch-apply"
                 :disabled (zero? fundable-count)

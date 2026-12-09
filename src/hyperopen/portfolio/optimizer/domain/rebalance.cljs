@@ -529,11 +529,15 @@
       (:default-leverage opts)
       1))
 
+(defn- exposure-change-usd
+  [capital-usd {:keys [current-weight target-weight]}]
+  (* (or capital-usd 0) (- (abs-num target-weight) (abs-num current-weight))))
+
 (defn- margin-impact-usd
   [opts row]
   (if (and (= :ready (:status row))
            (= :perp (:instrument-type row)))
-    (/ (abs-num (:delta-notional-usd row))
+    (/ (exposure-change-usd (:capital-usd opts) row)
        (leverage-for-row opts row))
     0))
 
@@ -563,9 +567,7 @@
 
 (defn- ready-gross-delta-usd
   [capital-usd ready-rows]
-  (reduce + 0 (map (fn [{:keys [current-weight target-weight]}]
-                     (* capital-usd (- (abs-num target-weight) (abs-num current-weight))))
-                   ready-rows)))
+  (reduce + 0 (map #(exposure-change-usd capital-usd %) ready-rows)))
 
 (defn- venue-leverage
   [perp-gross-usd collateral-usd]
@@ -578,7 +580,7 @@
   (let [capital-usd (:capital-usd opts)
         current-used (or (:current-margin-used-usdc opts) 0)
         impact (reduce + 0 (map #(margin-impact-usd opts %) ready-rows))
-        after-used (+ current-used impact)
+        after-used (max 0 (+ current-used impact))
         after-gross-usd (+ (or current-gross-usd 0)
                            (ready-gross-delta-usd capital-usd ready-rows))
         after-utilization (utilization after-used capital-usd)

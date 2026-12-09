@@ -1,5 +1,5 @@
 (ns hyperopen.portfolio.optimizer.domain.rebalance-test
-  (:require [cljs.test :refer-macros [deftest is]]
+  (:require [cljs.test :refer-macros [deftest is testing]]
             [hyperopen.domain.trading.core :as trading-core]
             [hyperopen.portfolio.optimizer.domain.rebalance :as rebalance]))
 
@@ -177,6 +177,38 @@
     (is (= 5400 (:free-margin-usd margin)))
     (is (near? 2.0 (:before-gross-leverage margin)))
     (is (near? 2.3 (:after-gross-leverage margin)))))
+
+(deftest build-rebalance-preview-reducing-legs-free-margin-test
+  (let [preview-for (fn [target leverage-by-id]
+                      (get-in (rebalance/build-rebalance-preview
+                               (cond-> {:capital-usd 1000
+                                        :current-gross-exposure-usdc 3000
+                                        :current-margin-used-usdc 750
+                                        :rebalance-tolerance 0.0
+                                        :fallback-slippage-bps 25
+                                        :instrument-ids ["perp:BTC"]
+                                        :current-weights [3.0]
+                                        :target-weights [target]
+                                        :instruments-by-id {"perp:BTC" {:instrument-type :perp :coin "BTC"}}
+                                        :prices-by-id {"perp:BTC" 100}}
+                                 leverage-by-id (assoc :leverage-by-id leverage-by-id)))
+                              [:summary :margin]))]
+    (testing "closing the position releases its margin at the account's effective leverage"
+      (let [margin (preview-for 0 nil)]
+        (is (= -750 (:estimated-impact-usd margin)))
+        (is (= 0 (:after-used-usd margin)))
+        (is (= 1000 (:free-margin-usd margin)))
+        (is (nil? (:warning margin)))))
+    (testing "a trim releases margin at the instrument's leverage"
+      (let [margin (preview-for 1.0 {"perp:BTC" 5})]
+        (is (= -400 (:estimated-impact-usd margin)))
+        (is (= 350 (:after-used-usd margin)))
+        (is (near? 0.35 (:after-utilization margin)))
+        (is (nil? (:warning margin)))))
+    (testing "flipping through zero charges only the net growth in exposure"
+      (let [margin (preview-for -4.0 nil)]
+        (is (= 250 (:estimated-impact-usd margin)))
+        (is (= 1000 (:after-used-usd margin)))))))
 
 (deftest build-rebalance-preview-projects-venue-leverage-test
   (let [preview (rebalance/build-rebalance-preview

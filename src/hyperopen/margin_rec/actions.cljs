@@ -7,6 +7,7 @@
   hyperopen.runtime.effect-order-contract."
   (:require [hyperopen.account.context :as account-context]
             [hyperopen.account.history.position-margin :as position-margin]
+            [hyperopen.margin-rec.batch-plan :as batch-plan]
             [hyperopen.margin-rec.state :as margin-rec-state]
             [hyperopen.trading-settings :as trading-settings]))
 
@@ -150,43 +151,13 @@
     [[:effects/save margin-rec-state/batch-path
       (assoc batch :deselected next-deselected)]]))
 
-(declare submit-for-intent)
-
 (defn margin-rec-batch-plan
   "Plan the one-action batch top-up over the current at-risk candidates:
   selected candidates drain the collateral pool they draw on
   most-severe-first. Returns {:submits [{:candidate :amount :request}]
                               :skipped [{:candidate :skip-reason}]}."
   [state]
-  (let [mode (margin-rec-state/risk-mode state)
-        deselected (set (:deselected (margin-rec-state/batch-ui state)))
-        candidates (->> (margin-rec-state/batch-candidates state mode)
-                        (remove (comp deselected :position-key)))
-        pools (margin-rec-state/batch-available-pools state candidates)]
-    (loop [candidates candidates
-           pools pools
-           submits []
-           skipped []]
-      (if-let [{:keys [pool-key additional position-data] :as candidate} (first candidates)]
-        (let [available (get pools pool-key 0)
-              amount (min additional available)]
-          (if (< amount margin-rec-state/intent-min-topup-usd)
-            (recur (rest candidates) pools submits
-                   (conj skipped {:candidate candidate
-                                  :skip-reason :insufficient-available}))
-            (if-let [request (submit-for-intent state
-                                                {:position-data position-data}
-                                                amount)]
-              (recur (rest candidates)
-                     (assoc pools pool-key (- available amount))
-                     (conj submits {:candidate candidate
-                                    :amount amount
-                                    :request request})
-                     skipped)
-              (recur (rest candidates) pools submits
-                     (conj skipped {:candidate candidate
-                                    :skip-reason :request-invalid})))))
-        {:submits submits :skipped skipped}))))
+  (batch-plan/plan state))
 
 (defn apply-margin-rec-batch
   "Submit the recommended top-up for every selected at-risk position in one
@@ -253,17 +224,8 @@
   (persist-trading-settings state {:margin-rec-auto-topup? (boolean enabled?)}))
 
 (defn- submit-for-intent
-  "Build the updateIsolatedMargin request for a matured intent via the
-  existing position-margin machinery (validation + asset-id resolution)."
   [state entry amount]
-  (let [modal (position-margin/from-position-row
-               state
-               (assoc (:position-data entry)
-                      :prefill-margin-mode :add
-                      :prefill-margin-amount amount))
-        result (position-margin/prepare-submit state modal)]
-    (when (:ok? result)
-      (:request result))))
+  (batch-plan/topup-request state (:position-data entry) amount))
 
 (defn- pool-available
   [state pools pool-key entry]
