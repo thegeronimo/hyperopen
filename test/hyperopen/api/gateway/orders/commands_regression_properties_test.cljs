@@ -24,9 +24,13 @@
                        (gen/choose 0 8))))
 
 (def ^:private size-text-gen
-  (gen/fmap (fn [[mantissa scale]] (decimal-text mantissa scale))
-            (gen/tuple (gen/choose 1 100000)
-                       (gen/choose 0 3))))
+  "Sizes of at least one whole unit, so at least one lot at the 0-2 size
+   decimals these properties use: a smaller size floors to zero and sends no
+   order, which the wire-size tests cover."
+  (gen/bind (gen/choose 0 3)
+            (fn [scale]
+              (gen/fmap #(decimal-text % scale)
+                        (gen/choose (js/Math.pow 10 scale) 100000)))))
 
 (defn- parse-text
   [text]
