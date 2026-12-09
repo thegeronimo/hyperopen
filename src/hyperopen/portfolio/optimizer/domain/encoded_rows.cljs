@@ -44,12 +44,21 @@
       :target target}]
     []))
 
+(defn- net-range-encoded?
+  "True when the plan carries the stored net min/max as INEQUALITIES. A finite
+  :net-target replaces the stored range with its equality (Long only pins net),
+  so emitting both would hand the solver a net range the presolve never saw."
+  [encoded-constraints]
+  (let [net-exposure (:net-exposure encoded-constraints)]
+    (and (not (finite-number? (:net-target encoded-constraints)))
+         (map? net-exposure)
+         (not= (:min net-exposure) (:max net-exposure)))))
+
 (defn net-inequalities
   [encoded-constraints n]
   (let [net-exposure (:net-exposure encoded-constraints)]
-    (if (and (map? net-exposure)
-             (nil? (:net-band-spec encoded-constraints))
-             (not= (:min net-exposure) (:max net-exposure)))
+    (if (and (net-range-encoded? encoded-constraints)
+             (nil? (:net-band-spec encoded-constraints)))
       (vec (concat
             (when (finite-number? (:min net-exposure))
               [{:code :net-exposure
@@ -131,7 +140,5 @@
   is emitted."
   [encoded-constraints]
   (or (:net-band-spec encoded-constraints)
-      (let [net-exposure (:net-exposure encoded-constraints)]
-        (when (and (map? net-exposure)
-                   (not= (:min net-exposure) (:max net-exposure)))
-          net-exposure))))
+      (when (net-range-encoded? encoded-constraints)
+        (:net-exposure encoded-constraints))))

@@ -78,6 +78,14 @@
            (<= rms-error tolerance)) :exact
       :else :approximate)))
 
+(defn- clamp-to-band
+  [value floor ceiling]
+  (if (and (number? value) (js/isFinite value))
+    (cond-> value
+      (and (number? floor) (js/isFinite floor)) (max floor)
+      (and (number? ceiling) (js/isFinite ceiling)) (min ceiling))
+    value))
+
 (defn exposure-targets
   "Gross TARGET for Equal Risk. Stored net policy is deliberately omitted:
   :equal-risk treats net as a solver output, not an input constraint.
@@ -86,12 +94,16 @@
   target (fully invested), so the gross target is that net target. Solving to
   the gross band's midpoint instead left a book that publishing then rescaled
   to the net target, pushing weights past their caps when the midpoint was
-  below 1."
-  [{:keys [long-only? exposure-targets net-target]}]
+  below 1.
+
+  The policy's gross target is rounded to 4 dp, so a raw bound with more
+  decimals can leave it a hair outside the encoded band; it is clamped back
+  into [gross floor, gross max] so a valid band never reads as violated."
+  [{:keys [long-only? exposure-targets net-target gross-exposure gross-floor]}]
   (let [{:keys [gross-target]} exposure-targets]
     {:gross (if long-only?
               (or net-target 1)
-              gross-target)}))
+              (clamp-to-band gross-target (:min gross-floor) (:max gross-exposure)))}))
 
 (defn book-of-bounds
   "Book membership from the ENCODED bounds (the authoritative feasible region):

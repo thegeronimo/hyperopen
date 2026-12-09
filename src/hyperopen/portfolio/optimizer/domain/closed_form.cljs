@@ -175,7 +175,8 @@
   "Mirrors the planner's net-exposure inequality encoding."
   [encoded-constraints]
   (let [net-exposure (:net-exposure encoded-constraints)]
-    (and (map? net-exposure)
+    (and (not (finite-number? (:net-target encoded-constraints)))
+         (map? net-exposure)
          (not= (:min net-exposure) (:max net-exposure))
          (or (finite-number? (:min net-exposure))
              (finite-number? (:max net-exposure))))))

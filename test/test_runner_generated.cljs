@@ -252,6 +252,7 @@
             [hyperopen.leaderboard.normalization-test]
             [hyperopen.leaderboard.preferences-test]
             [hyperopen.margin-rec.actions-test]
+            [hyperopen.margin-rec.batch-plan-test]
             [hyperopen.margin-rec.episodes-test]
             [hyperopen.margin-rec.paths-test]
             [hyperopen.margin-rec.recommend-test]
@@ -326,6 +327,7 @@
             [hyperopen.portfolio.optimizer.application.engine-history-window-test]
             [hyperopen.portfolio.optimizer.application.engine-inverse-volatility-test]
             [hyperopen.portfolio.optimizer.application.engine-long-only-book-test]
+            [hyperopen.portfolio.optimizer.application.engine-presolve-agreement-test]
             [hyperopen.portfolio.optimizer.application.engine-progress-test]
             [hyperopen.portfolio.optimizer.application.engine-return-inputs-memo-test]
             [hyperopen.portfolio.optimizer.application.engine-solve-test]
@@ -451,6 +453,7 @@
             [hyperopen.portfolio.optimizer.domain.math-test]
             [hyperopen.portfolio.optimizer.domain.objectives-test]
             [hyperopen.portfolio.optimizer.domain.optimizer-estimation-integrity-test]
+            [hyperopen.portfolio.optimizer.domain.presolve-solver-agreement-test]
             [hyperopen.portfolio.optimizer.domain.rebalance-test]
             [hyperopen.portfolio.optimizer.domain.rebalance-twap-venue-model-test]
             [hyperopen.portfolio.optimizer.domain.return-plausibility-test]
@@ -1447,6 +1450,7 @@
              'hyperopen.leaderboard.normalization-test
              'hyperopen.leaderboard.preferences-test
              'hyperopen.margin-rec.actions-test
+             'hyperopen.margin-rec.batch-plan-test
              'hyperopen.margin-rec.episodes-test
              'hyperopen.margin-rec.paths-test
              'hyperopen.margin-rec.recommend-test
@@ -1521,6 +1525,7 @@
              'hyperopen.portfolio.optimizer.application.engine-history-window-test
              'hyperopen.portfolio.optimizer.application.engine-inverse-volatility-test
              'hyperopen.portfolio.optimizer.application.engine-long-only-book-test
+             'hyperopen.portfolio.optimizer.application.engine-presolve-agreement-test
              'hyperopen.portfolio.optimizer.application.engine-progress-test
              'hyperopen.portfolio.optimizer.application.engine-return-inputs-memo-test
              'hyperopen.portfolio.optimizer.application.engine-solve-test
@@ -1646,6 +1651,7 @@
              'hyperopen.portfolio.optimizer.domain.math-test
              'hyperopen.portfolio.optimizer.domain.objectives-test
              'hyperopen.portfolio.optimizer.domain.optimizer-estimation-integrity-test
+             'hyperopen.portfolio.optimizer.domain.presolve-solver-agreement-test
              'hyperopen.portfolio.optimizer.domain.rebalance-test
              'hyperopen.portfolio.optimizer.domain.rebalance-twap-venue-model-test
              'hyperopen.portfolio.optimizer.domain.return-plausibility-test

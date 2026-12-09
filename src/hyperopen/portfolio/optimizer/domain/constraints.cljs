@@ -397,11 +397,21 @@
                     (if (= 1 (count ids)) "it" "them")
                     " Long or turn off Long only.")}]))
 
+(def ^:private gross-comparison-slack
+  "Float slack for comparing a gross floor against the gross max and the box
+  capacity. A capacity summed from caps lands an ulp below the cent-rounded
+  floor remediation writes (ten 0.1 caps sum to 0.9999999999999999), and the
+  reachability check that suggested that floor already allows 1e-9."
+  1e-9)
+
 (defn- violations
   "{:hard [...] :conditional [...]}.
 
   :hard are the SINGLE-constraint codes. Every one of them is unconditionally
-  true of the request, so they set :status :infeasible for every objective.
+  true of the request and sets :status :infeasible. The codes derived from the
+  stored net range alone (domain.objectives/net-range-violation-codes) bind only
+  objectives that encode net rows, or any objective under a finite net target;
+  domain.objectives drops them for the rest.
 
   :conditional carries the joint net/gross reachability code. It is derived from
   the NET rows, and two objectives deliberately never encode net rows at all
@@ -476,12 +486,12 @@
                       :gross-max gross-max}])
                   (when (and floor-spec
                              (finite-number? gross-max)
-                             (> (:min floor-spec) gross-max))
+                             (> (:min floor-spec) (+ gross-max gross-comparison-slack)))
                     [{:code :gross-floor-above-gross-max
                       :gross-floor (:min floor-spec)
                       :gross-max gross-max}])
                   (when (and floor-spec
-                             (> (:min floor-spec) capacity))
+                             (> (:min floor-spec) (+ capacity gross-comparison-slack)))
                     [{:code :gross-floor-exceeds-capacity
                       :gross-floor (:min floor-spec)
                       :gross-capacity capacity}])
