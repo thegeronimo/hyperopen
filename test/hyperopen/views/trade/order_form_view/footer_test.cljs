@@ -57,3 +57,22 @@
                                                              nil)))]
     (is (not (contains? strings liquidation-price-tooltip-text)))
     (is (some #(re-find #"liquidated on the whole portfolio" %) strings))))
+
+(deftest footer-metrics-warns-when-max-slippage-cuts-a-market-fill-short-test
+  (let [display {:order-value "$300.00"
+                 :slippage "Est 2.3102% / Max 5.00%"
+                 :slippage-warning "Only 2.000 of 3.000 BTC fills within max slippage. The rest is cancelled."
+                 :fees {:effective "0.0450% / 0.0150%"}}
+        render (fn [display show-slippage-row?]
+                 (footer/footer-metrics display false false show-slippage-row?
+                                        (footer/fee-row-copy (:fees display))
+                                        nil))
+        warning (find-first-node (render display true)
+                                 #(= "order-form-slippage-warning" (get-in % [1 :data-role])))]
+    (is (= "status" (get-in warning [1 :role])))
+    (is (contains? (set (collect-strings warning))
+                   "Only 2.000 of 3.000 BTC fills within max slippage. The rest is cancelled."))
+    (is (nil? (find-first-node (render (dissoc display :slippage-warning) true)
+                               #(= "order-form-slippage-warning" (get-in % [1 :data-role])))))
+    (is (nil? (find-first-node (render display false)
+                               #(= "order-form-slippage-warning" (get-in % [1 :data-role])))))))

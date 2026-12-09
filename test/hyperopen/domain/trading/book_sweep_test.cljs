@@ -54,8 +54,10 @@
   (testing "a price better than the best level sweeps nothing"
     (is (nil? (book-sweep/sweep-to-price book :buy "100")))))
 
-(deftest agrees-with-the-order-form-slippage-estimate-test
+(deftest the-order-form-estimate-is-the-same-sweep-measured-from-the-best-price-test
   (let [state (assoc support/base-state :orderbooks {"BTC" book})
         form (assoc (trading/default-order-form) :type :market :side :buy :size "2.5")
-        footer-pct (:slippage-est (trading/order-summary state form))]
-    (is (approx= footer-pct (:slippage-pct (book-sweep/market-impact book :buy 2.5))))))
+        footer-pct (:slippage-est (trading/order-summary state form))
+        best-ask 101]
+    (is (approx= footer-pct
+                 (* 100 (/ (- (:avg-price (book-sweep/market-impact book :buy 2.5)) best-ask) best-ask))))))

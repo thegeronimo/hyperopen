@@ -29,7 +29,7 @@
         view-node (view/order-form-view state)
         strings (set (collect-strings view-node))]
     (is (contains? strings "Slippage"))
-    (is (contains? strings "Est 0.6965% / Max 5.00%"))))
+    (is (contains? strings "Est 0.1980% / Max 5.00%"))))
 
 (deftest order-summary-and-position-fallback-render-test
   (let [state (assoc (base-state)

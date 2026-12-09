@@ -171,4 +171,9 @@
         [(primitives/metric-row "Slippage"
                                 (:slippage display)
                                 "text-primary")])
+      (when (and show-slippage-row? (seq (:slippage-warning display)))
+        [[:div {:class ["text-xs" "text-ho-warn"]
+                :role "status"
+                :data-role "order-form-slippage-warning"}
+          (:slippage-warning display)]])
       [(fees-row (:fees display) fee-copy)]))))

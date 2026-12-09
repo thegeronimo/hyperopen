@@ -41,7 +41,7 @@
                   (max 0 available)))))
           (get-in context [:spot :clearinghouse-state :balances]))))
 
-(declare spot-usdc-available outcome-market-context?)
+(declare spot-usdc-available outcome-market-context? apply-market-price)
 
 (defn available-to-trade [context]
   (if (and (outcome-market-context? context)
@@ -270,31 +270,6 @@
            (sort-by :price comparator)
            vec))))
 
-(defn- top-of-book-midpoint [context]
-  (let [bids (->> (get-in context [:orderbook :bids])
-                  (keep normalize-level))
-        asks (->> (get-in context [:orderbook :asks])
-                  (keep normalize-level))
-        best-bid (reduce (fn [best level]
-                           (let [price (:price level)]
-                             (if (or (nil? best) (> price best))
-                               price
-                               best)))
-                         nil
-                         bids)
-        best-ask (reduce (fn [best level]
-                           (let [price (:price level)]
-                             (if (or (nil? best) (< price best))
-                               price
-                               best)))
-                         nil
-                         asks)]
-    (when (and (number? best-bid)
-               (pos? best-bid)
-               (number? best-ask)
-               (pos? best-ask))
-      (/ (+ best-bid best-ask) 2))))
-
 (defn- simulate-average-fill-price [levels requested-size]
   (when (and (number? requested-size) (pos? requested-size))
     (loop [remaining requested-size
@@ -324,17 +299,47 @@
        parsed
        core/default-market-slippage-pct))))
 
-(defn- market-slippage-estimate-pct [context form]
+(defn- market-slippage-estimate-pct
+  "How far the average fill of the form's size sits from the best price on its
+   side, in percent: the reference the market order's slippage bound is
+   measured from (`apply-market-price`), so the estimate and the bound compare."
+  [context form]
   (let [requested-size (core/parse-num (:size form))
         side (:side form)
         levels (ordered-market-levels context side)
         avg-fill (simulate-average-fill-price levels requested-size)
-        midpoint (top-of-book-midpoint context)]
+        best (:price (first levels))]
     (when (and (number? avg-fill)
                (pos? avg-fill)
-               (number? midpoint)
-               (pos? midpoint))
-      (* 100 (/ (js/Math.abs (- avg-fill midpoint)) midpoint)))))
+               (number? best)
+               (pos? best))
+      (* 100 (/ (js/Math.abs (- avg-fill best)) best)))))
+
+(def ^:private fill-size-epsilon 1e-12)
+
+(defn- market-fillable-size-within-max
+  "The size a market order can take from the visible book at prices inside its
+   slippage bound, when that is less than it needs from the visible book, or
+   nil when the bound does not cut the fill short. The IOC cancels the rest."
+  [context form]
+  (let [requested-size (core/parse-num (:size form))
+        side (:side form)
+        levels (ordered-market-levels context side)
+        limit-price (some-> (apply-market-price context form) :price core/parse-num)
+        within? (case side
+                  :buy #(<= (:price %) limit-price)
+                  :sell #(>= (:price %) limit-price)
+                  nil)]
+    (when (and (number? requested-size)
+               (pos? requested-size)
+               (number? limit-price)
+               within?
+               (seq levels))
+      (let [visible-size (reduce + 0 (map :size levels))
+            fillable (reduce + 0 (map :size (filter within? levels)))
+            needed (min requested-size visible-size)]
+        (when (< fillable (- needed fill-size-epsilon))
+          fillable)))))
 
 (defn- best-side-price
   "Return best price for a side independent of vector ordering.
@@ -552,7 +557,9 @@
          market-order? (= :market requested-type)
          slippage-est (if market-order?
                         (market-slippage-estimate-pct context form)
-                        0)]
+                        0)
+         fillable-within-max (when market-order?
+                               (market-fillable-size-within-max context form))]
      {:available-to-trade available
       :current-position position
       :reference-price ref-price
@@ -565,6 +572,8 @@
                                      (pos? size))
       :slippage-est slippage-est
       :slippage-max (market-slippage-pct form)
+      :slippage-max-fillable-size fillable-within-max
+      :requested-size size
       :fees (fee-quote fee-context*)})))
 
 (def outcome-max-price
