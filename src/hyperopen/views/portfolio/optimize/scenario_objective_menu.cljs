@@ -161,10 +161,45 @@
             :now-ms (return-views-panel/panel-now-ms)}
            opts))))
 
+(def ^:private menu-viewport-margin-px 8)
+
+(def ^:private menu-min-height-px 240)
+
+(def ^:private menu-available-height-property "--optimizer-objective-menu-available-height")
+
+(defn menu-available-height
+  "Pixels the menu may grow to: from its top edge down to `limit-bottom` (the
+   fixed footer's top, or the window's bottom), less a small margin, never
+   under `menu-min-height-px`. The stylesheet caps the menu at the smaller of
+   this and its own limits, so the menu body scrolls instead of running under
+   the footer or off the screen."
+  [menu-top limit-bottom]
+  (max menu-min-height-px
+       (js/Math.floor (- limit-bottom menu-top menu-viewport-margin-px))))
+
+(defn- visible-bottom-px
+  []
+  (let [viewport-h (.-innerHeight js/window)
+        footer (.querySelector js/document "[data-parity-id='footer']")
+        footer-rect (when footer (.getBoundingClientRect ^js footer))]
+    (if (and footer-rect (pos? (.-height footer-rect)))
+      (min viewport-h (.-top footer-rect))
+      viewport-h)))
+
+(defn- fit-menu-to-viewport!
+  [^js node]
+  (when (and node (.-isConnected node) (fn? (.-getBoundingClientRect node)))
+    (.setProperty (.-style node)
+                  menu-available-height-property
+                  (str (menu-available-height (.-top (.getBoundingClientRect node))
+                                              (visible-bottom-px))
+                       "px"))))
+
 (defn- objective-menu-mount-focus!
   [render-arg]
   (let [node (or (:replicant/node render-arg)
                  render-arg)]
+    (fit-menu-to-viewport! node)
     (platform/queue-microtask!
      (fn []
        (when (and node

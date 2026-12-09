@@ -76,7 +76,11 @@
 
   .portfolio-optimizer .optimizer-objective-popover {
     width: min(440px, calc(100vw - 1rem));
-    max-height: min(760px, calc(100vh - 5rem));
+    max-height: min(
+      760px,
+      calc(100vh - 5rem),
+      var(--optimizer-objective-menu-available-height, 100vh)
+    );
     overflow: hidden;
     border-radius: 0;
     box-shadow: 0 18px 48px rgb(0 0 0 / 0.42);
@@ -84,7 +88,10 @@
 
   @media (max-width: 639px) {
     .portfolio-optimizer .optimizer-objective-popover {
-      max-height: calc(100vh - 19rem);
+      max-height: min(
+        calc(100vh - 19rem),
+        var(--optimizer-objective-menu-available-height, 100vh)
+      );
     }
   }
 
