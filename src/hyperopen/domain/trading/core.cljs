@@ -102,8 +102,9 @@
 
 (defn- normalize-nonnegative-int [value]
   (when-let [parsed (parse-num value)]
-    (let [normalized (-> parsed js/Math.floor int)]
-      (when (>= normalized 0)
+    (let [normalized (js/Math.floor parsed)]
+      (when (and (js/isFinite normalized)
+                 (>= normalized 0))
         normalized))))
 
 (defn- clamp-num [n min-v max-v]

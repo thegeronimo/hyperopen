@@ -185,6 +185,18 @@
         (< min-leg-notional core/scale-min-endpoint-notional))
     (conj (validation-error :scale/endpoint-notional-too-small))))
 
+(def ^:private affordability-relative-tolerance
+  "Slack for comparing a size or order value against an available balance.
+   Balances come from double subtraction and order values from double
+   products, and the percent sizer floors with a 1e-12 relative allowance, so
+   an order that fits exactly can read a few ulps over. One part in a
+   billion stays far below any trading fee."
+  1e-9)
+
+(defn- exceeds-available?
+  [amount available]
+  (> amount (* (max 0 available) (+ 1 affordability-relative-tolerance))))
+
 (defn- spot-affordability-errors
   "Spot affordability check, applied only to spot markets and only when spot
    balances are loaded (fail-open on missing data so the exchange remains the
@@ -206,13 +218,13 @@
               (pos? size)
               (seq (get-in context [:spot :clearinghouse-state :balances])))
      (if (= :sell (:side form))
-       (when (> size (market/spot-base-available context))
+       (when (exceeds-available? size (market/spot-base-available context))
          [(validation-error :spot/insufficient-base-balance)])
        (let [ref-price (market/reference-price context form)
              order-value (when (and (number? ref-price) (pos? ref-price))
                            (* size ref-price))]
          (when (and (number? order-value)
-                    (> order-value (market/spot-usdc-available context)))
+                    (exceeds-available? order-value (market/spot-usdc-available context)))
            [(validation-error :spot/insufficient-usdc)]))))
    []))
 

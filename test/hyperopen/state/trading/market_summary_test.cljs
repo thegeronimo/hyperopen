@@ -107,7 +107,7 @@
       (is (nil? (:margin-required summary)))
       (is (nil? (:liquidation-price summary)))
       (is (= default-fee-quote (:fees summary)))
-      (is (= trading/default-max-slippage-pct (:slippage-max summary))))))
+      (is (= trading/default-market-slippage-pct (:slippage-max summary))))))
 
 (deftest order-summary-uses-selected-subaccount-inline-spot-state-for-unified-availability-test
   (let [owner-address "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

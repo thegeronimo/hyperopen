@@ -632,6 +632,7 @@
             [hyperopen.state.trading.outcome-order-policy-test]
             [hyperopen.state.trading.scale-pm-summary-test]
             [hyperopen.state.trading.submit-policy-formal-conformance-test]
+            [hyperopen.state.trading.ticket-invariant-regressions-test]
             [hyperopen.state.trading.twap-venue-model-test]
             [hyperopen.state.trading.validation-and-scale-test]
             [hyperopen.state.trading.wire-size-and-scale-minimum-test]
@@ -1832,6 +1833,7 @@
              'hyperopen.state.trading.outcome-order-policy-test
              'hyperopen.state.trading.scale-pm-summary-test
              'hyperopen.state.trading.submit-policy-formal-conformance-test
+             'hyperopen.state.trading.ticket-invariant-regressions-test
              'hyperopen.state.trading.twap-venue-model-test
              'hyperopen.state.trading.validation-and-scale-test
              'hyperopen.state.trading.wire-size-and-scale-minimum-test

@@ -401,3 +401,41 @@
                                                             :asset-id 215}}}}]
     (is (= "0.1" (get-in (position-tpsl/prepare-submit state modal)
                          [:request :action :orders 0 :s])))))
+
+(defn- btc-position-modal
+  [szi]
+  (position-tpsl/from-position-row
+   {:coin "BTC"
+    :position {:coin "BTC" :szi szi :entryPx "100" :markPx "100"
+               :leverage {:type "cross" :value 10}}}))
+
+(deftest loss-beyond-position-value-refuses-submit-instead-of-dropping-the-leg-test
+  (let [long-modal (assoc (btc-position-modal "1") :tp-price "110")
+        short-modal (assoc (btc-position-modal "-1") :sl-price "110")
+        state {:asset-selector {:market-by-key {"perp:BTC" {:coin "BTC" :market-type :perp
+                                                            :asset-id 0 :szDecimals 3}}}}]
+    (testing "a long SL loss above entry x size keeps the SL and refuses to place the TP alone"
+      (let [after (position-tpsl/set-modal-field long-modal [:sl-loss] "150")
+            result (position-tpsl/prepare-submit state after)]
+        (is (= "-50" (:sl-price after)))
+        (is (= {:is-ok false :display-message "Stop Loss Price Too Low"}
+               (position-tpsl/validate-modal after)))
+        (is (false? (:ok? result)))
+        (is (nil? (:request result)))))
+    (testing "a loss equal to entry x size prices the stop at zero and is refused"
+      (is (= {:is-ok false :display-message "Stop Loss Price Too Low"}
+             (position-tpsl/validate-modal
+              (position-tpsl/set-modal-field long-modal [:sl-loss] "100")))))
+    (testing "a short TP gain above entry x size is refused the same way"
+      (is (= {:is-ok false :display-message "Take Profit Price Too Low"}
+             (position-tpsl/validate-modal
+              (position-tpsl/set-modal-field short-modal [:tp-gain] "150")))))
+    (testing "a 1000% ROE loss at 10x prices the stop at zero and is refused"
+      (is (false? (:is-ok (position-tpsl/validate-modal
+                           (position-tpsl/set-modal-field
+                            (assoc long-modal :sl-loss-mode :roe-percent)
+                            [:sl-loss] "1000"))))))
+    (testing "a loss below entry x size still places both legs"
+      (is (= {:is-ok true :display-message "Place TP/SL Orders"}
+             (position-tpsl/validate-modal
+              (position-tpsl/set-modal-field long-modal [:sl-loss] "5")))))))

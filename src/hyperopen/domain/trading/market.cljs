@@ -314,6 +314,16 @@
                  (+ filled-notional (* fill-size price))
                  (rest remaining-levels)))))))
 
+(defn- market-slippage-pct
+  "The slippage percent a market order is priced at from the best price: the
+   form's setting clamped to 0-100, or the default market slippage."
+  [form]
+  (let [parsed (core/parse-num (:slippage form))]
+    (core/clamp-percent
+     (if (number? parsed)
+       parsed
+       core/default-market-slippage-pct))))
+
 (defn- market-slippage-estimate-pct [context form]
   (let [requested-size (core/parse-num (:size form))
         side (:side form)
@@ -554,7 +564,7 @@
                                      (number? size)
                                      (pos? size))
       :slippage-est slippage-est
-      :slippage-max core/default-max-slippage-pct
+      :slippage-max (market-slippage-pct form)
       :fees (fee-quote fee-context*)})))
 
 (def outcome-max-price
@@ -573,11 +583,7 @@
 (defn apply-market-price [context form]
   (let [side (:side form)
         px (best-price context side)
-        slippage (let [parsed (core/parse-num (:slippage form))]
-                   (core/clamp-percent
-                    (if (number? parsed)
-                      parsed
-                      core/default-market-slippage-pct)))
+        slippage (market-slippage-pct form)
         adj (if (= side :buy) (+ 1 (/ slippage 100)) (- 1 (/ slippage 100)))
         adjusted-price (when (finite-positive-number? px)
                          (cond-> (* px adj)

@@ -136,6 +136,12 @@
   (when (> active-size position-size)
     "Reduce Too Large"))
 
+(defmethod validation-rule-error :trigger-positive
+  [_ {:keys [tp-trigger sl-trigger]}]
+  (cond
+    (and (number? tp-trigger) (not (pos? tp-trigger))) "Take Profit Price Too Low"
+    (and (number? sl-trigger) (not (pos? sl-trigger))) "Stop Loss Price Too Low"))
+
 (defmethod validation-rule-error :trigger-required
   [_ {:keys [tp-enabled? sl-enabled?]}]
   (when (and (not tp-enabled?) (not sl-enabled?))
@@ -188,6 +194,7 @@
   [:modal-open
    :active-size
    :reduce-size
+   :trigger-positive
    :trigger-required
    :tp-trigger-direction
    :sl-trigger-direction
