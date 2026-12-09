@@ -349,7 +349,7 @@
                 focused (transitions/focus-order-price-input state)
                 blurred (transitions/blur-order-price-input state)]
             (and (= expected-limit-like? limit-like?)
-                 (or (not limit-like?) (not (str/blank? fallback)))
+                 (or (not limit-like?) (not (str/blank? raw-price)) (not (str/blank? fallback)))
                  (= focused? (and limit-like? (true? (get-in state [:order-form-ui :price-input-focused?]))))
                  (= display-price
                     (cond

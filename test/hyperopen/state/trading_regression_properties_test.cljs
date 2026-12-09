@@ -114,6 +114,12 @@
   [{:keys [active]}]
   (not (:onlyIsolated active)))
 
+(defn- below-one-lot?
+  "The size floors to zero at the active market's size decimals, so no order
+   may be sent for it."
+  [{:keys [size active]}]
+  (< (js/parseFloat size) (js/Math.pow 10 (- (:szDecimals active)))))
+
 (defn- request-targets-active-asset?
   [{:keys [state active margin-mode] :as scenario}]
   (let [prepared (trading/prepare-order-form-for-submit state (market-order-form scenario))
@@ -122,11 +128,13 @@
         active-id (:asset-id active)]
     (and (false? (:market-price-missing? prepared))
          (= (expected-market-price scenario) (get-in prepared [:form :price]))
-         (= active-id (get-in request [:action :orders 0 :a]))
-         (= active-id (:asset pre-action))
-         (= (and (= margin-mode :cross) (cross-allowed-on-active? scenario))
-            (:isCross pre-action))
-         (<= 1 (:leverage pre-action) (:maxLeverage active)))))
+         (if (below-one-lot? scenario)
+           (nil? request)
+           (and (= active-id (get-in request [:action :orders 0 :a]))
+                (= active-id (:asset pre-action))
+                (= (and (= margin-mode :cross) (cross-allowed-on-active? scenario))
+                   (:isCross pre-action))
+                (<= 1 (:leverage pre-action) (:maxLeverage active)))))))
 
 (deftest market-order-request-targets-active-asset-not-stale-active-market-property-test
   (let [result (tc/quick-check

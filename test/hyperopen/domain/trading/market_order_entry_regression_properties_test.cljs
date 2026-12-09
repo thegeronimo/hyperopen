@@ -134,6 +134,19 @@
                       :size-percent size-percent)
    :order-form-ui (assoc (trading/default-order-form-ui) :size-input-source :percent)})
 
+(defn- tick-valid-mid?
+  "`text` is the midpoint `expected` cut down to a price the venue accepts: at
+   most `decimals` places and five significant figures, never above the
+   midpoint and less than one tick or significant step below it. nil only when
+   the midpoint is under one tick."
+  [text expected decimals]
+  (let [tick (js/Math.pow 10 (- decimals))
+        px (some-> text core/parse-num)]
+    (if (number? px)
+      (and (<= px (* expected (+ 1 1e-12)))
+           (< (- expected px) (+ (max tick (* expected 1e-4)) (* expected 1e-12))))
+      (< expected tick))))
+
 (deftest set-order-price-to-mid-uses-true-book-midpoint-or-leaves-price-property-test
   (let [result (tc/quick-check
                 150
@@ -149,7 +162,7 @@
                             price (core/parse-num price-text)]
                         (and (true? mid-available?)
                              (number? price)
-                             (<= (js/Math.abs (- price expected)) 5.000001e-7)
+                             (tick-valid-mid? price-text expected 2)
                              (truncated-size? (/ (* account-value default-ticket-leverage (/ size-percent 100)) price)
                                               4
                                               (get-in transition [:order-form :size]))))

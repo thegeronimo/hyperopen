@@ -42,6 +42,21 @@
 
 (def ^:private side-gen (gen/elements [:buy :sell]))
 
+(defn- clearing-quantity
+  "At least `quantity`, and enough whole units at `price` to clear the venue's
+   minimum order value twice over, so pricing properties are not blocked by it."
+  [quantity price]
+  (max quantity (js/Math.ceil (/ (* 2 execution/min-order-notional-usd) price))))
+
+(defn- clearing-price
+  "At least `price`, and high enough that `size` floored to its lot still
+   clears the minimum order value and the TWAP minimum: a size of at least one
+   lot floors to no less than half of itself."
+  [price size]
+  (max price (/ (* 2 (max execution/min-order-notional-usd
+                          trading-domain/twap-min-order-notional))
+                size)))
+
 (def ^:private log-uniform-size-gen
   (gen/fmap (fn [[mantissa exponent]] (* mantissa (js/Math.pow 10 exponent)))
             (gen/tuple (gen/double* {:min 1 :max 9.999 :infinite? false :NaN? false})
@@ -67,7 +82,8 @@
                         order-type (gen/elements [:market :limit :passive :twap])
                         price mark-gen]
            (let [lot (js/Math.pow 10 (- sz-decimals))
-                 row (attempt-row {:sz-decimals sz-decimals :side side :price price
+                 row (attempt-row {:sz-decimals sz-decimals :side side
+                                   :price (clearing-price price size)
                                    :quantity size :order-type order-type})
                  wire-size (or (:s (wire-order row))
                                (get-in row [:request :action :twap :s]))
@@ -261,6 +277,7 @@
            (let [ledger-rows* (ledger-rows ledger-statuses)
                  plan-rows (mapv (fn [row]
                                    (assoc row :status :ready :quantity 2
+                                          :delta-notional-usd 1000
                                           :intent {:quantity 2}))
                                  ledger-rows*)
                  live-ids (set (keep #(when (contains? live-statuses (:status %)) (:row-id %))
@@ -381,7 +398,8 @@
                         quantity (gen/choose 1 1000)]
            (let [{:keys [bid ask]} touch
                  mark (* mark-factor (/ (+ bid ask) 2))
-                 row (attempt-row {:sz-decimals 0 :side side :price mark :quantity quantity
+                 row (attempt-row {:sz-decimals 0 :side side :price mark
+                                   :quantity (clearing-quantity quantity mark)
                                    :order-type :passive
                                    :book (book touch shape layout)})
                  order (wire-order row)
@@ -406,7 +424,8 @@
                                            (gen/fmap (fn [p] {:ask p}) grid-price-gen)])
                         shape level-shape-gen
                         layout layout-gen]
-           (let [row (attempt-row {:sz-decimals 0 :side side :price mark :quantity 5
+           (let [row (attempt-row {:sz-decimals 0 :side side :price mark
+                                   :quantity (clearing-quantity 5 mark)
                                    :order-type :passive
                                    :book (when touch (book touch shape layout))})
                  price (js/parseFloat (:p (wire-order row)))]
@@ -434,7 +453,8 @@
                         quantity (gen/choose 1 1000)]
            (let [{:keys [bid ask]} touch
                  mark (* mark-factor anchor)
-                 row (attempt-row {:sz-decimals 0 :side side :price mark :quantity quantity
+                 row (attempt-row {:sz-decimals 0 :side side :price mark
+                                   :quantity (clearing-quantity quantity mark)
                                    :order-type :market
                                    :book (when touch (book touch shape layout))})
                  order (wire-order row)
