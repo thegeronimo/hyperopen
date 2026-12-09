@@ -209,10 +209,12 @@
                 (prop/for-all [{:keys [inputs computed-mode viewed-mode] :as scenario} scenario-gen]
                   (let [computed (finalize-under scenario computed-mode)
                         viewed (finalize-under scenario viewed-mode)
-                        recs {position-key {:status (:status computed) :result computed}}
-                        state (assoc-in (isolated-state inputs viewed-mode)
-                                        margin-rec-state/recs-path
-                                        recs)
+                        base-state (isolated-state inputs viewed-mode)
+                        recs {position-key {:status (:status computed)
+                                            :result computed
+                                            :structural-sig (margin-rec-state/structural-sig
+                                                             (margin-rec-state/live-entry base-state position-key))}}
+                        state (assoc-in base-state margin-rec-state/recs-path recs)
                         hint (margin-rec-state/modal-hint recs position-key viewed-mode)]
                     (and (= (get-in viewed [:recommended :equity])
                             (margin-rec-state/ready-recommended-equity state position-key))
