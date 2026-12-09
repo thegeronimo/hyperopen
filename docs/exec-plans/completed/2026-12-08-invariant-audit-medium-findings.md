@@ -15,7 +15,7 @@ Red checks:
 
 - trading-core-7 already passed: an earlier high-severity fix had covered it.
 - funding-transfers-7 was stale. cd5b38983 already reads the Unit spot coin (UBTC) for withdraw availability.
-- 39 were live. After the decision follow-up, 32 are fixed as stated, 5 are partly addressed and 2 are held for the maintainer.
+- 39 were live. After the second decision follow-up, 33 are fixed as stated and 6 are partly addressed. None are held.
   - The first pass reported "34 fixed, 5 partial, 4 untouched", which sums to 43. The correct first-pass count was 30 fixed, 5 partial and 4 untouched.
 - Partly addressed:
   - trading-core-3: the displayed max now matches what is sent. The 5% default stays. The estimate's reference price is left open.
@@ -23,7 +23,7 @@ Red checks:
   - account-equity-9: daily rows are fixed. The tolerance shadow is left, as recommended.
   - fills-ledger-12: the misleading copy is fixed. The mixed-market grouping the finding objected to is kept.
   - portfolio-metrics-5: a flow that swamps a dust balance is fixed. A dust balance with no flow still records its raw ratio.
-- Held: portfolio-metrics-8 and -9 (see Owner decisions).
+  - portfolio-metrics-8: on a sampled balance curve the window base is now the curve at the boundary, so a sample on the boundary is the base. Between samples the base is an estimate, so dropping a pre-window sample can still move a window's return.
 
 | Commit | Findings |
 |---|---|
@@ -39,6 +39,8 @@ Red checks:
 | 68b6dc0e5, 53c04c404 | vaults-9, portfolio-metrics-6 (tear sheet) |
 | 7d3156231 | portfolio-metrics-5 (flow screen) |
 | d9b50e6e6, edefec1e3 | vol-range-plan-3 (perp dex on disabled accounts) |
+| a45cadeff | portfolio-metrics-8 (window base at the boundary) |
+| bd576aaae | portfolio-metrics-9 (popover rebate scaling) |
 
 ## Behaviour changes worth knowing
 
@@ -54,6 +56,8 @@ Red checks:
 - The vault deposit modal states the policy lock-up (1 day, 4 for HLP) whatever the depositor's history.
 - Every tear sheet built by the metrics engine (portfolio, vaults, optimizer) shows a never-falling series as a 0% max drawdown over 0 days, flagged low-confidence where the drawdown gate says so. The row used to be hidden.
 - A period that starts from a balance under $1 and takes in a flow larger than half that balance now counts as 0, not as a huge return.
+- MTD, 3M, 6M, YTD, 1Y and the 3/5/10-year annualized rows on a supplied balance curve (portfolio, vaults, optimizer tear sheets) start from the curve at the window boundary. The value there is compounded at a steady rate between the samples on either side. They used to start from the last sample before the boundary, up to 14 days early on HLP's all-time history. Rows rebuilt from daily returns keep counting a day stamped inside the window in full.
+- The fee-schedule popover scales the maker rebate as Hyperliquid's fee docs and the order ticket do (stable pair ×0.2, growth mode ×0.1, aligned quote ×1.5), and then adds it to each row's maker fee. This replaces the flat rebate copied from Hyperliquid's own popover on 2026-04-17, and the popover's figures will now differ from Hyperliquid's popover on those market types.
 
 ## Owner decisions
 
@@ -68,11 +72,11 @@ Applied:
 Applied in part:
 - portfolio-metrics-5 (7d3156231): the flow screen divides by the real starting balance instead of `max(balance, 1)`, so a flow that swamps a dust balance makes the period indeterminate. A dust balance with no flow still records its raw ratio; a test pins that. Counting periods that start below $1 as 0 is a further decision. The Lean model's denominator follows: positive balance, else 0. Its whole-dollar vectors are unchanged, since every balance at or below zero already returned 0. `formal:sync` and `formal.clj verify` pass.
 
-Held, back to the maintainer:
-- portfolio-metrics-8: a flat "base row more than 7 days old" rule would hide most period returns on vault all-time histories. HLP's all-time series is sampled every 14 days. On 2026-12-08 the base rows were 5.0 (MTD), 6.1 (3M), 12.1 (6M), 7.0 (YTD), 12.1 (1Y) and 12.1 (3Y) days before their boundaries, so 6M, 1Y and 3Y would disappear. The screener does not use these returns. Alternatives:
-  - interpolate the base value at the boundary between the rows around it;
-  - set the staleness limit as a fraction of the window's length.
-- portfolio-metrics-9: Hyperliquid's fee docs scale maker rebates for stable pairs (×0.2), growth mode (×0.1) and aligned quotes (×1.5), as the ticket's `quote-fees` does. The popover adds the rebate flat after scaling. That was a deliberate copy of Hyperliquid's own fee-schedule popover (`2026-04-17-portfolio-fee-schedule-maker-rebate-math.md`). The docs and Hyperliquid's UI disagree, so the choice of which to follow is open. The 2026-12-08 change was reverted and not committed.
+Held after the first follow-up, then applied at the maintainer's request on 2026-12-09:
+- portfolio-metrics-8 (a45cadeff): a flat "base row more than 7 days old" rule would have hidden 6M, 1Y and 3Y on vault all-time histories. HLP's all-time series is sampled every 14 days, and on 2026-12-08 those base rows were 12.1 days before their boundaries. Instead, a series supplied as cumulative rows interpolates its base at the boundary geometrically between the samples on either side. Rows rebuilt from daily returns are left alone, so the QuantStats-parity and timestamp-anchor tests hold. Tests: a fortnightly steady series gives the steady rate from the boundary for 6M and 1Y, and a sample on the boundary is the MTD base. Both fail with interpolation switched off.
+- portfolio-metrics-9 (bd576aaae): the popover passes the selected rebate through `trading-fees/adjust-percentage-rates`, the ticket's function, and adds it to each row. Three 2026-04-17 expectations were updated, as was the Playwright assertion for Spot + Aligned Quote + Stable Pair (tier 0 maker `0.0026%` → `0.004%`). A new test pins the popover's top-tier maker rate to `quote-fees` for the same negative maker rate on all nine market types; six fail on the old popover.
+
+Still open:
 - trading-core-9: checking whether a 100% spot market buy is held at the slippage-raised price would mean placing an order on the venue, so it stays open.
 
 Still open from the first pass:
@@ -92,6 +96,7 @@ Still open from the first pass:
 - `npm run gates` and `npm run test:vol-range` were run on the final tree.
 - The decision follow-up was red-checked: each new test fails with its source change reversed.
 - Browser, read-only spectate: HLP's deposit modal reads "The deposit lock-up period is 4 days." The 0% drawdown row is unit-tested only.
+- After the 2026-12-09 follow-up: `npm run gates` passed 34/34 and `npm run test:vol-range` ran 1,666 tests with 0 failures. No vault or tear-sheet view test moved. The Playwright fee-schedule assertion was updated but not run.
 - After the decision follow-up: `npm run gates` passed 34/34 (9,637 tests) and `npm run test:vol-range` ran 1,666 tests with 0 failures. Three vault-page view tests that pinned the old lock-up and the hidden drawdown row were updated (53c04c404).
 - `npm run gates`: 34/34 pass (9,629 tests). `npm run test:vol-range`: 1,663 tests, 0 failures.
 - Browser, read-only spectate on the dev build:
