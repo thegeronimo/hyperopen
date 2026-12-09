@@ -93,28 +93,38 @@
     (is (= "Vault deposits use your perps USDC. Transfer USDC from spot to perps first."
            (:preview-message model)))))
 
-(deftest read-model-prefers-follower-lockup-window-test
-  (let [details {:allow-deposits? true
-                 :name "Vault Detail"
-                 :follower-state {:vault-entry-time-ms 1000
-                                  :lockup-until-ms (+ 1000 (* 2 24 60 60 1000))}}
-        state {:wallet {:address leader-address
-                        :agent {:status :ready}}
-               :webdata2 {:clearinghouseState {:withdrawable 50}}
-               :vaults-ui {:vault-transfer-modal {:open? true
-                                                  :mode :deposit
-                                                  :vault-address vault-address
-                                                  :amount-input "1"
-                                                  :withdraw-all? false
-                                                  :submitting? false
-                                                  :error nil}}
-               :vaults {:details-by-address {vault-address details}}}
-        model (transfer/read-model state {:vault-address vault-address
-                                          :vault-name (:name details)
-                                          :details details})]
-    (is (= 2 (:deposit-lockup-days model)))
-    (is (= "Deposit funds to Vault Detail. The deposit lock-up period is 2 days."
+(defn- lockup-model
+  [address details]
+  (transfer/read-model {:wallet {:address leader-address
+                                 :agent {:status :ready}}
+                        :webdata2 {:clearinghouseState {:withdrawable 50}}
+                        :vaults-ui {:vault-transfer-modal {:open? true
+                                                           :mode :deposit
+                                                           :vault-address address
+                                                           :amount-input "1"
+                                                           :withdraw-all? false
+                                                           :submitting? false
+                                                           :error nil}}
+                        :vaults {:details-by-address {address details}}}
+                       {:vault-address address
+                        :vault-name (:name details)
+                        :details details}))
+
+(deftest read-model-states-the-policy-lockup-for-a-repeat-depositor-test
+  (let [day (* 24 60 60 1000)
+        model (lockup-model vault-address
+                             {:allow-deposits? true
+                              :name "Vault Detail"
+                              :follower-state {:vault-entry-time-ms 0
+                                               :lockup-until-ms (* 101 day)}})]
+    (is (= 1 (:deposit-lockup-days model)))
+    (is (= "Deposit funds to Vault Detail. The deposit lock-up period is 1 day."
            (:deposit-lockup-copy model)))))
+
+(deftest read-model-states-the-hlp-lockup-before-the-name-loads-test
+  (let [model (lockup-model vault-transfer-policy/hlp-vault-address
+                             {:allow-deposits? true})]
+    (is (= 4 (:deposit-lockup-days model)))))
 
 (deftest read-model-emits-withdraw-submitting-label-test
   (let [details {:allow-deposits? false

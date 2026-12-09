@@ -7,9 +7,6 @@
             [hyperopen.vaults.domain.identity :as vault-identity]
             [hyperopen.vaults.domain.transfer-policy :as vault-transfer-policy]))
 
-(def ^:private ms-per-day
-  (* 24 60 60 1000))
-
 (defn- optional-number
   [value]
   (cond
@@ -25,10 +22,6 @@
             parsed))))
 
     :else nil))
-
-(defn- optional-int
-  [value]
-  (some-> value optional-number js/Math.round))
 
 (defn- non-blank-text
   [value]
@@ -52,26 +45,6 @@
                         :maximumFractionDigits 2})]
     (.format formatter amount)))
 
-(defn- default-deposit-lockup-days
-  [vault-name]
-  (vault-transfer-policy/deposit-lockup-days nil vault-name))
-
-(defn- follower-lockup-days
-  [details]
-  (let [entry-ms (optional-int (get-in details [:follower-state :vault-entry-time-ms]))
-        lockup-ms (optional-int (get-in details [:follower-state :lockup-until-ms]))]
-    (when (and (number? entry-ms)
-               (number? lockup-ms)
-               (> lockup-ms entry-ms))
-      (let [days (js/Math.round (/ (- lockup-ms entry-ms) ms-per-day))]
-        (when (pos? days)
-          days)))))
-
-(defn- vault-deposit-lockup-days
-  [details vault-name]
-  (or (follower-lockup-days details)
-      (default-deposit-lockup-days vault-name)))
-
 (defn- vault-transfer-deposit-max-usdc
   [state]
   (vault-transfer-policy/floor-to-usdc-cents
@@ -80,11 +53,11 @@
        0)))
 
 (defn read-model
-  [state {:keys [vault-address vault-name details]}]
+  [state {:keys [vault-address vault-name]}]
   (let [vault-name* (or (non-blank-text vault-name)
                         "Vault")
         deposit-max-usdc (vault-transfer-deposit-max-usdc state)
-        deposit-lockup-days (vault-deposit-lockup-days details vault-name*)
+        deposit-lockup-days (vault-transfer-policy/deposit-lockup-days vault-address vault-name*)
         raw-vault-transfer-modal (get-in state [:vaults-ui :vault-transfer-modal])
         vault-transfer-modal* (merge (transfer-state/default-vault-transfer-modal-state)
                                      (if (map? raw-vault-transfer-modal)

@@ -345,3 +345,10 @@
       (is (not= :suppressed (get-in metrics* [:metric-status :y3-ann]))))
     (testing "the ten-year window stays suppressed on a four-year series"
       (is (= :rolling-window-span-insufficient (get-in metrics* [:metric-reason :y10-ann]))))))
+
+(deftest a-series-that-never-falls-has-a-zero-max-drawdown-test
+  (let [stats (metrics/max-drawdown-stats (fixture-daily-rows [0.01 0 0.02 0.005]))]
+    (is (= 0 (:max-drawdown stats)))
+    (is (= 0 (:longest-dd-days stats)))
+    (is (nil? (:max-dd-date stats))))
+  (is (nil? (metrics/max-drawdown-stats []))))

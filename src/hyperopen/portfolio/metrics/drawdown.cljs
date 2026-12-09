@@ -92,16 +92,24 @@
               (recur (inc idx) current-start details))))))))
 
 (defn max-drawdown-stats
+  "Worst and longest drawdown periods of the daily series. A series that never
+  falls below its peak has a 0% max drawdown lasting 0 days and no dates; nil
+  only when there are no daily rows."
   [daily-rows]
   (let [details (drawdown-details daily-rows)]
-    (when (seq details)
+    (cond
+      (seq details)
       (let [worst (apply min-key :max-drawdown details)
             longest (apply max-key :days details)]
         {:max-drawdown (/ (:max-drawdown worst) 100)
          :max-dd-date (:valley worst)
          :max-dd-period-start (:start worst)
-	         :max-dd-period-end (:end worst)
-	         :longest-dd-days (:days longest)}))))
+         :max-dd-period-end (:end worst)
+         :longest-dd-days (:days longest)})
+
+      (seq (history/normalize-daily-rows daily-rows))
+      {:max-drawdown 0
+       :longest-dd-days 0})))
 
 (defn avg-drawdown
   [daily-rows]

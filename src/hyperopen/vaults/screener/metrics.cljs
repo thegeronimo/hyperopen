@@ -28,9 +28,9 @@
 
 (defn- never-under-water?
   "True when the daily-compounded return series the tear-sheet engine measures
-  drawdowns on never falls below its peak. The engine reports no drawdown
-  statistics at all for such a series (there is no drawdown period to
-  measure), which a screen must read as a 0% drawdown, not as missing data.
+  drawdowns on never falls below its peak. The engine reports such a series as
+  a 0% drawdown under its reliability gate; a screen reads it as a firm 0%,
+  since there is no drawdown whose size the gate could doubt.
   An intraday dip that recovers within the same UTC day is not a drawdown to
   the engine, so it is not one here either."
   [rows]
@@ -42,7 +42,7 @@
 (defn- with-zero-drawdown
   [values rows]
   (if (and (map? values)
-           (nil? (:max-drawdown values))
+           (contains? #{nil 0} (:max-drawdown values))
            (never-under-water? rows))
     (-> values
         (assoc :max-drawdown 0 :longest-dd-days 0)
