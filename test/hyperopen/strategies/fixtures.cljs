@@ -5,7 +5,11 @@
   holiday, so that weekend also shows the cycle still ends Sunday 20:00."
   (:require [hyperopen.strategies.catalog.weekend-reversal :as weekend]))
 
-(def document weekend/document)
+(def document
+  "Version 1 of the shipped rule: an explicit coin-list universe, no cap and a
+  flat cost, which the generic runtime tests drive. Version 2's own rules are
+  covered in `weekend-reversal-v2-test`."
+  weekend/document-v1)
 
 (def default-parameters
   (into {} (map (fn [[k v]] [k (:default v)])) (:parameters document)))

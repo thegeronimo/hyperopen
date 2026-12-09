@@ -810,10 +810,13 @@
             [hyperopen.strategies.evaluation-actions-test]
             [hyperopen.strategies.infrastructure.executor-test]
             [hyperopen.strategies.infrastructure.journal-test]
+            [hyperopen.strategies.infrastructure.reads-test]
             [hyperopen.strategies.infrastructure.watcher-test]
             [hyperopen.strategies.infrastructure.wire-test]
             [hyperopen.strategies.live-run-actions-test]
             [hyperopen.strategies.run-actions-test]
+            [hyperopen.strategies.weekend-reversal-v2-flow-test]
+            [hyperopen.strategies.weekend-reversal-v2-test]
             [hyperopen.subaccounts.actions-regression-info-timeout-properties-test]
             [hyperopen.subaccounts.actions-regression-properties-test]
             [hyperopen.subaccounts.actions-regression-view-properties-test]
@@ -2347,10 +2350,13 @@
              'hyperopen.strategies.evaluation-actions-test
              'hyperopen.strategies.infrastructure.executor-test
              'hyperopen.strategies.infrastructure.journal-test
+             'hyperopen.strategies.infrastructure.reads-test
              'hyperopen.strategies.infrastructure.watcher-test
              'hyperopen.strategies.infrastructure.wire-test
              'hyperopen.strategies.live-run-actions-test
              'hyperopen.strategies.run-actions-test
+             'hyperopen.strategies.weekend-reversal-v2-flow-test
+             'hyperopen.strategies.weekend-reversal-v2-test
              'hyperopen.subaccounts.actions-regression-info-timeout-properties-test
              'hyperopen.subaccounts.actions-regression-properties-test
              'hyperopen.subaccounts.actions-regression-view-properties-test

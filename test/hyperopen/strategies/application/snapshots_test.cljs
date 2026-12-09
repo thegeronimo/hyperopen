@@ -19,15 +19,19 @@
       (is (= contracts/market-fields (set (keys nvda))))
       (is (= contracts/market-fields (set (keys tsla)))))
     (testing "an isolated-only growth-mode market"
-      (is (= {:coin "xyz:NVDA" :dex "xyz" :idx 0 :sz-decimals 3 :max-leverage 10
+      (is (= {:coin "xyz:NVDA" :category nil :dex "xyz" :idx 0 :sz-decimals 3 :max-leverage 10
               :only-isolated? true :delisted? false :growth-mode? true
               :day-volume 1234567.5 :open-interest 4200.25 :mark 181.42}
              nvda)))
     (testing "a cross market without growthMode reads as false flags"
-      (is (= {:coin "xyz:TSLA" :dex "xyz" :idx 1 :sz-decimals 2 :max-leverage 20
+      (is (= {:coin "xyz:TSLA" :category nil :dex "xyz" :idx 1 :sz-decimals 2 :max-leverage 20
               :only-isolated? false :delisted? true :growth-mode? false
               :day-volume 0 :open-interest 10 :mark 350.1}
-             tsla))))
+             tsla)))
+    (testing "categories from perpConciseAnnotations land on their market"
+      (let [categorised (snapshots/normalize-markets meta-and-ctxs "xyz" {"xyz:NVDA" "stocks"})]
+        (is (= "stocks" (get-in categorised ["xyz:NVDA" :category])))
+        (is (nil? (get-in categorised ["xyz:TSLA" :category]))))))
   (testing "a bare name on a named dex gets the dex prefix; string keys read the same"
     (is (= ["xyz:AAPL"]
            (keys (snapshots/normalize-markets

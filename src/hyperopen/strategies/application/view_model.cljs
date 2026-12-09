@@ -142,8 +142,24 @@
     (if (some? colon) (subs coin* (inc colon)) coin*)))
 
 (def ^:private row-keys
-  [:coin :reference-mid :signal-mid :own-move-bps :relative-move-bps :target-usd :size
+  [:coin :reference-mid :signal-mid :own-move-bps :relative-move-bps :prior-volume-usd
+   :share-uncapped :share :target-usd :size
    :executable-size :eligible? :exclusion-reason :filled-size :entry-px :unrealised-usd :margin-usd])
+
+(defn signal-summary
+  "What the signal decided beyond the table, or nil before a signal:
+  `{:eligible-count :universe-count :read-failed-count :cap
+  :expected-cost-bps :cost-ceiling-bps :prior-volume? :cap-columns?}`.
+  `:prior-volume?` and `:cap-columns?` say whether the document measures
+  previous-weekend volume and caps shares, so a version 1 run shows neither
+  column."
+  [run]
+  (when-let [signal (:signal run)]
+    (let [rows (:signal-table run)]
+      (merge (select-keys signal [:eligible-count :universe-count :read-failed-count :cap
+                                  :expected-cost-bps :cost-ceiling-bps])
+             {:prior-volume? (boolean (some #(contains? % :prior-volume-usd) rows))
+              :cap-columns? (some? (:cap signal))}))))
 
 (defn cost-bps-vs-mid
   "Execution cost against the mid at send, in bps: positive when the fill was
@@ -376,6 +392,7 @@
                        :next-step step}
                       (clocks document step))
        :table rows
+       :signal-summary (signal-summary run)
        :empty-reason (when (empty? rows) empty-table-reason)})))
 
 (def ^:private kind-rank {:coin-list 0 :boolean 1 :number 2})

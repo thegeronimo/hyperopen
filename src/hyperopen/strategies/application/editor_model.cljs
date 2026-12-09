@@ -5,7 +5,7 @@
   (:require [hyperopen.strategies.application.sleeves :as sleeves]
             [hyperopen.strategies.contracts :as contracts]
             [hyperopen.strategies.document-actions :as document-actions]
-            [hyperopen.strategies.domain.cycle :as cycle]))
+            [hyperopen.strategies.domain.signal :as signal]))
 
 (def preview-row-limit 12)
 
@@ -33,7 +33,7 @@
   (try
     (let [sleeve (or (sleeves/sleeve state (:sleeve-id run))
                      {:id (:sleeve-id run) :allocated-usd (:allocated-usd run) :parameters {}})
-          table (cycle/build-signal-table document sleeve (preview-run document run))]
+          table (signal/build-signal-table document sleeve (preview-run document run))]
       {:rows (mapv #(select-keys % [:coin :target-usd :eligible? :exclusion-reason]) (:rows table))
        :gross-usd (:gross-usd table)
        :eligible-count (:eligible-count table)})

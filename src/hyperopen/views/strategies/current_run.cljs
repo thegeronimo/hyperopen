@@ -68,15 +68,23 @@
                      :text "The browser must stay open with the agent session unlocked at each scheduled step. A Sunday exit backstop is not configured."})
      [:div {:class ["hidden"]}])])
 
-(def ^:private base-columns
-  ["Market" "Fri mid" "Sat mid" "Own move (bps)" "Relative move (bps)" "Target $" "Size" "Executable"])
+(def ^:private move-columns
+  ["Market" "Fri mid" "Sat mid" "Own move (bps)" "Relative move (bps)"])
+
+(def ^:private target-columns
+  ["Target $" "Size" "Executable"])
 
 (def ^:private order-columns
   ["Filled" "Avg px" "Slippage (bps)"])
 
 (defn- columns-for
-  [show-orders?]
-  (vec (concat base-columns (when show-orders? order-columns) ["Status"])))
+  [{:keys [show-orders? prior-volume? cap-columns?]}]
+  (vec (concat move-columns
+               (when prior-volume? ["Prev weekend vol"])
+               (when cap-columns? ["Share before cap" "Share"])
+               target-columns
+               (when show-orders? order-columns)
+               ["Status"])))
 
 (defn- cell
   [content & [extra]]
@@ -90,9 +98,9 @@
     :else (shared/humanize-reason exclusion-reason)))
 
 (defn- table-row
-  [show-orders?
+  [{:keys [show-orders? prior-volume? cap-columns?]}
    {:keys [coin ticker reference-mid signal-mid own-move-bps relative-move-bps target-usd size
-           executable-size eligible? exclusion-reason trade-href
+           executable-size eligible? exclusion-reason trade-href prior-volume-usd share-uncapped share
            order-filled order-avg-px order-cost-bps order-status]}]
   [:tr {:class (into ["border-t" "border-ho-surface"] (when-not eligible? ["opacity-60"]))
         :replicant/key (str coin)
@@ -106,6 +114,9 @@
    (cell (shared/format-mid signal-mid))
    (cell (shared/format-bps own-move-bps))
    (cell (shared/format-bps relative-move-bps))
+   (when prior-volume? (cell (shared/format-usd-compact prior-volume-usd)))
+   (when cap-columns? (cell (shared/format-share share-uncapped)))
+   (when cap-columns? (cell (shared/format-share share)))
    (cell (shared/format-signed-usd target-usd))
    (cell (shared/format-size size))
    (cell (shared/format-size executable-size))
@@ -124,12 +135,38 @@
          :data-role "strategies-empty-reason"}
     reason]])
 
+(defn- summary-text
+  [{:keys [eligible-count universe-count read-failed-count cap expected-cost-bps cost-ceiling-bps]}]
+  (->> [(when (number? universe-count)
+          (str eligible-count " of " universe-count " markets eligible"))
+        (when (pos? (or read-failed-count 0))
+          (str read-failed-count " read failed"))
+        (when cap
+          (str "cap " (shared/format-share (:share cap))
+               (cond
+                 (not (:met? cap)) (str " not met (largest " (shared/format-share (:largest-share cap)) ")")
+                 (:binding? cap) (str " binding (" (:passes cap) (if (= 1 (:passes cap)) " pass" " passes") ")")
+                 :else " not binding")))
+        (when (number? expected-cost-bps)
+          (str "expected cost " (.toFixed expected-cost-bps 1) " bps"
+               (when (number? cost-ceiling-bps) (str " (ceiling " (.toFixed cost-ceiling-bps 1) ")"))))]
+       (remove nil?)
+       (interpose " · ")
+       (apply str)))
+
+(defn- signal-summary-line
+  [summary]
+  (if summary
+    [:p {:class ["text-xs" "text-ho-text-secondary" "num"] :data-role "strategies-signal-summary"}
+     (summary-text summary)]
+    [:div {:class ["hidden"]}]))
+
 (defn- signal-table
-  [rows empty-reason show-orders?]
-  (let [columns (columns-for show-orders?)
+  [rows empty-reason flags]
+  (let [columns (columns-for flags)
         status-index (dec (count columns))]
   [:div {:class ["overflow-x-auto" "rounded-lg" "border" "border-ho-surface" "bg-ho-bg"]}
-   [:table {:class ["w-full" "min-w-[820px]" "text-sm"] :data-role "strategies-signal-table"}
+   [:table {:class ["w-full" "min-w-[1040px]" "text-sm"] :data-role "strategies-signal-table"}
     [:thead
      (into [:tr {:class ["text-xs" "uppercase" "tracking-[0.08em]" "text-ho-text-secondary"]}]
            (map-indexed (fn [i label]
@@ -140,7 +177,7 @@
            columns)]
     (into [:tbody {:class ["text-ho-text"]}]
           (if (seq rows)
-            (map #(table-row show-orders? %) rows)
+            (map #(table-row flags %) rows)
             [(empty-row empty-reason (count columns))]))]]))
 
 (defn- step-log-row
@@ -266,7 +303,7 @@
 
 (defn current-run-view
   [{:keys [header table empty-reason strategy-name sleeve-id result replay dev-clock step-log
-           approval show-orders? residual-count run-detail-path pending-action] :as model}
+           approval show-orders? residual-count run-detail-path pending-action signal-summary] :as model}
    _opts]
   [:div {:class ["min-w-0" "flex-1" "space-y-4"] :data-role "strategies-current-run"}
    [:h1 {:class ["text-xl" "text-ho-text"]} (or strategy-name "This weekend")]
@@ -274,7 +311,10 @@
    (if pending-action (pending-action-banner pending-action) [:div {:class ["hidden"]}])
    (residual-alert residual-count)
    (if approval (approval-panel sleeve-id approval) [:div {:class ["hidden"]}])
-   (signal-table table empty-reason show-orders?)
+   (signal-summary-line signal-summary)
+   (signal-table table empty-reason {:show-orders? show-orders?
+                                     :prior-volume? (:prior-volume? signal-summary)
+                                     :cap-columns? (:cap-columns? signal-summary)})
    (step-log-list step-log)
    (if result (result-line result) [:div {:class ["hidden"]}])
    (run-detail-link run-detail-path)

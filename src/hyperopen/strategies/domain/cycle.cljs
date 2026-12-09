@@ -16,17 +16,22 @@
   (`{:markets {coin market} :snapshots {coin snapshot} :provenance
   :read-at-ms}`); every other step is computed from the run itself.
 
+  The universe is frozen on the run (`:universe-coins`) by the first snapshot
+  that brings markets, so every later read, the signal and the exit work on
+  the same markets even when the venue lists new ones mid-weekend.
+
   Paper fills: every intent fills in full at the step's mid. The assumed
-  round-trip cost parameter is charged at reconciliation, so a paper result
-  is the rule's return net of the cost the research assumed, never a claim
-  about fills on a live book."
+  round-trip cost is charged at reconciliation, so a paper result is the
+  rule's return net of the cost the research assumed, never a claim about
+  fills on a live book. The signal table and the cost model live in
+  `hyperopen.strategies.domain.signal`."
   (:require [hyperopen.strategies.contracts :as contracts]
-            [hyperopen.strategies.domain.expressions :as expressions]
             [hyperopen.strategies.domain.orders :as orders]
             [hyperopen.strategies.domain.schedule :as schedule]
-            [hyperopen.strategies.domain.sizing :as sizing]))
+            [hyperopen.strategies.domain.signal :as signal]))
 
 (def ^:private minute-ms 60000)
+(def ^:private day-ms 86400000)
 (def ^:private bps 10000)
 
 (defn- finite? [x]
@@ -45,23 +50,15 @@
   (merge (into {} (map (fn [[k spec]] [k (:default spec)])) (:parameters document))
          (:parameters sleeve)))
 
-(defn- resolve-map
-  "Evaluate every expression-valued entry of `m` against `params`; literal
-  entries pass through. An excluded value reads as nil."
-  [m params]
-  (into {}
-        (map (fn [[k v]]
-               (let [value (expressions/evaluate v {:row nil :params params})]
-                 [k (if (expressions/excluded? value) nil value)])))
-        m))
+(def resolved-policy
+  "The document's order policy with every expression evaluated."
+  signal/resolved-policy)
 
-(defn resolved-policy
-  [document params]
-  (resolve-map (:order-policy document) params))
+(def resolved-risk-controls
+  "The document's risk controls with every expression evaluated."
+  signal/resolved-risk-controls)
 
-(defn resolved-risk-controls
-  [document params]
-  (resolve-map (:risk-controls document) params))
+(def max-read-failure-fraction signal/max-read-failure-fraction)
 
 (defn timed-steps
   "The schedule's steps in order with `:at-ms` and `:window-end-ms` for the
@@ -73,6 +70,19 @@
                    :at-ms at
                    :window-end-ms (+ at (* minute-ms (or (:window-minutes step) 0))))))
         (schedule/steps-in-order schedule)))
+
+(defn prior-window
+  "`{:from-ms :to-ms}` of `step`'s `:prior-volume` window: the instants of its
+  `:from` and `:to` steps in the zone week before the one anchored at
+  `week-anchor-ms`. nil when the step declares none or names unknown steps."
+  [document week-anchor-ms step]
+  (when-let [{:keys [from to]} (:prior-volume step)]
+    (let [zone (get-in document [:schedule :zone])
+          prior-anchor (schedule/week-anchor-ms zone (- week-anchor-ms (* 3.5 day-ms)))
+          by-id (into {} (map (juxt :id identity)) (timed-steps (:schedule document) prior-anchor))]
+      (when (and (get by-id from) (get by-id to))
+        {:from-ms (:at-ms (get by-id from))
+         :to-ms (:at-ms (get by-id to))}))))
 
 (defn new-run
   "A scheduled run of `sleeve` for the zone week anchored at
@@ -131,127 +141,6 @@
         (assoc :state :skipped :skip-reason reason)
         (log-step (:id step) :skipped now-ms reason))))
 
-(defn- snapshot-steps-before-entry
-  [document]
-  (->> (schedule/steps-in-order (:schedule document))
-       (take-while #(not= :enter (:kind %)))
-       (filter #(= :snapshot (:kind %)))
-       (mapv :id)))
-
-(defn- ln-bps [a b]
-  (when (and (finite? a) (finite? b) (pos? a) (pos? b))
-    (* bps (js/Math.log (/ a b)))))
-
-(defn- universe-rows
-  "One row per market in the document's universe, with the snapshots taken
-  so far keyed by step id."
-  [document run params]
-  (let [markets (vals (:markets run))
-        universe (expressions/evaluate-universe document markets params)]
-    (mapv (fn [market]
-            {:coin (:coin market)
-             :market market
-             :snapshots (into {}
-                              (keep (fn [[step-id by-coin]]
-                                      (when-let [snapshot (get by-coin (:coin market))]
-                                        [step-id snapshot])))
-                              (:snapshots run))})
-          universe)))
-
-(defn- step-mid
-  [row step-id]
-  (get-in row [:snapshots step-id :mid]))
-
-(defn- table-row
-  [reference-id signal-id row]
-  (let [reference-mid (step-mid row reference-id)
-        signal-mid (step-mid row signal-id)]
-    {:coin (:coin row)
-     :market (:market row)
-     :reference-mid reference-mid
-     :signal-mid signal-mid
-     :mid signal-mid
-     :own-move-bps (ln-bps signal-mid reference-mid)
-     :book (get-in row [:snapshots signal-id])}))
-
-(defn- with-targets
-  [rows targets]
-  (mapv (fn [row target]
-          (if (:excluded target)
-            (assoc row :eligible? false :exclusion-reason (:excluded target) :target-usd 0)
-            (assoc row
-                   :eligible? true
-                   :score (:score target)
-                   :relative-move-bps (* bps (or (:transformed target) 0))
-                   :share (:share target)
-                   :target-usd (:target-usd target))))
-        rows
-        targets))
-
-(defn- sized
-  [row]
-  (let [size (sizing/contracts-for-target (or (:target-usd row) 0) (:mid row) (get-in row [:market :sz-decimals]))]
-    (assoc row :size size)))
-
-(defn- executable
-  [{:keys [size book] :as row} policy]
-  (let [depth (if (pos? (or size 0)) (:ask-depth-within-bps book) (:bid-depth-within-bps book))
-        cap (when (and (finite? depth) (pos? depth) (finite? (:depth-cap-fraction policy)))
-              (* depth (:depth-cap-fraction policy)))
-        magnitude (js/Math.abs (or size 0))
-        executable-size (if cap (min magnitude cap) magnitude)]
-    (assoc row :executable-size (if (neg? (or size 0)) (- executable-size) executable-size))))
-
-(defn- finish-row
-  [row]
-  (cond-> (dissoc row :book)
-    (:dropped row) (assoc :eligible? false :exclusion-reason (:dropped row) :size 0 :executable-size 0)))
-
-(defn build-signal-table
-  "The signal table for the run's snapshots: `{:rows :eligible-count
-  :minimum-count :enough? :excluded :gross-usd :projected-margin-usd
-  :margin-scaled? :margin-factor}`. Rows carry `:coin :market :reference-mid
-  :signal-mid :own-move-bps :relative-move-bps :target-usd :size
-  :executable-size :eligible? :exclusion-reason`. Rows for markets excluded
-  by eligibility or below the minimum order value stay in the table with
-  their reason."
-  [document sleeve run]
-  (let [params (:parameters run)
-        [reference-id signal-id] (snapshot-steps-before-entry document)
-        rows (universe-rows document run params)
-        {:keys [eligible excluded minimum-count enough?]} (expressions/evaluate-eligibility document rows params)
-        gross (contracts/sleeve-gross-usd sleeve (:allocated-usd run))
-        targets (expressions/evaluate-targets document eligible gross params)
-        policy (resolved-policy document params)
-        risk (resolved-risk-controls document params)
-        leverage (get params :leverage 1)
-        eligible-rows (->> (with-targets (mapv #(table-row reference-id signal-id %) eligible) targets)
-                           (mapv sized)
-                           sizing/drop-below-minimum)
-        overrides (into {} (map (fn [row] [(:coin row) leverage])) eligible-rows)
-        scaled (sizing/scale-to-margin-ceiling eligible-rows (:allocated-usd run)
-                                               (:margin-ceiling-fraction risk) overrides)
-        scaled-rows (mapv #(finish-row (executable % policy)) (:rows scaled))
-        reasons (into {} (map (juxt :coin :reason)) excluded)
-        excluded-rows (mapv (fn [row]
-                              (-> (table-row reference-id signal-id row)
-                                  (dissoc :book)
-                                  (assoc :eligible? false
-                                         :exclusion-reason (get reasons (:coin row))
-                                         :target-usd 0 :size 0 :executable-size 0)))
-                            (filter #(contains? reasons (:coin %)) rows))]
-    {:rows (vec (sort-by :coin (into scaled-rows excluded-rows)))
-     :eligible-count (count eligible)
-     :minimum-count minimum-count
-     :enough? enough?
-     :excluded excluded
-     :gross-usd gross
-     :projected-margin-usd (if (:scaled? scaled)
-                             (* (:factor scaled) (:projected-margin-usd scaled))
-                             (:projected-margin-usd scaled))
-     :margin-scaled? (:scaled? scaled)
-     :margin-factor (:factor scaled)}))
-
 (defn- snapshot-state
   [run]
   (let [taken (count (:snapshots run))]
@@ -264,38 +153,49 @@
   "When every snapshot step before the entry step is done, compute the signal
   table; skip the run when too few markets are eligible."
   [document sleeve run step now-ms]
-  (let [needed (snapshot-steps-before-entry document)]
+  (let [needed (signal/snapshot-steps-before-entry document)]
     (if (and (seq needed) (every? #(contains? (:steps-done run) %) needed) (nil? (:signal-table run)))
-      (let [table (build-signal-table document sleeve run)]
-        (if (:enough? table)
+      (let [table (signal/build-signal-table document sleeve run)]
+        (if-let [reason (signal/signal-skip-reason table)]
+          (skip-run (assoc run :signal-table (:rows table) :signal (dissoc table :rows))
+                    step now-ms reason)
           (assoc run
                  :signal-table (:rows table)
                  :signal (dissoc table :rows)
                  :gross-usd (:gross-usd table)
                  :projected-margin-usd (:projected-margin-usd table)
-                 :state :signal-taken)
-          (skip-run (assoc run :signal-table (:rows table) :signal (dissoc table :rows))
-                    step now-ms
-                    (str "Only " (:eligible-count table) " of the required "
-                         (:minimum-count table) " markets were eligible."))))
+                 :state :signal-taken)))
       run)))
+
+(defn- merge-markets
+  "A later read's market rows over the run's. Reads after the universe is
+  frozen do not fetch categories, so a row read without `:category` keeps
+  the earlier value rather than dropping the market from its own universe."
+  [markets later]
+  (merge-with (fn [old new]
+                (cond-> new
+                  (and (nil? (:category new)) (some? (:category old)))
+                  (assoc :category (:category old))))
+              markets (or later {})))
 
 (defn apply-snapshot
   "Record a snapshot step's payload and, once the last snapshot before entry
   is in, the signal table. `provenance` `:live` or `:reconstructed`."
   [document sleeve run step {:keys [markets snapshots provenance read-at-ms]} now-ms]
   (let [run* (-> run
-                 (update :markets merge (or markets {}))
+                 (update :markets merge-markets markets)
                  (assoc-in [:snapshots (:id step)] (or snapshots {}))
                  (done step)
                  (log-step (:id step) (or provenance :live) now-ms
                            (when (seq snapshots) (str (count snapshots) " markets priced"))))
-        run* (assoc run* :state (snapshot-state run*))]
+        run* (cond-> (assoc run* :state (snapshot-state run*))
+               (and (nil? (:universe-coins run)) (seq markets))
+               (assoc :universe-coins (signal/frozen-universe document markets (:parameters run))))]
     (maybe-signal document sleeve run* step now-ms)))
 
 (defn signal-books
   [document run]
-  (let [signal-id (last (snapshot-steps-before-entry document))]
+  (let [signal-id (last (signal/snapshot-steps-before-entry document))]
     (get-in run [:snapshots signal-id])))
 
 (defn fill-at-mid
@@ -353,7 +253,7 @@
   [document _sleeve run step {:keys [markets snapshots provenance]} now-ms]
   (let [policy (resolved-policy document (:parameters run))
         run* (-> run
-                 (update :markets merge (or markets {}))
+                 (update :markets merge-markets markets)
                  (assoc-in [:snapshots (:id step)] (or snapshots {})))
         positions (into []
                         (keep (fn [[coin size]]
@@ -368,6 +268,10 @@
         (assoc-in [:fills :exit] fills)
         (assoc :positions (positions-after (:positions run*) fills)
                :exit-px (into {} (map (fn [{:keys [coin]}] [coin (get-in snapshots [coin :mid])])) positions)
+               :exit-spread-bps (into {} (keep (fn [{:keys [coin]}]
+                                                 (when-let [spread (signal/spread-bps (get snapshots coin))]
+                                                   [coin spread])))
+                                      positions)
                :unpriced unpriced
                :state :flat)
         (done step)
@@ -379,8 +283,10 @@
   "Result of a flat paper run in basis points of allocated capital:
   `{:pnl-usd :gross-notional-usd :gross-return-bps :cost-bps :funding-bps
   :net-return-bps :realised-cost-bps :risk-intervention-bps :result-usd
-  :allocated-usd}`. Cost is the assumed round-trip cost (bps of gross
-  notional) from the run's parameters."
+  :allocated-usd}`. Cost is the assumed round-trip cost: per market when the
+  run's parameters declare `:assumed-fee-bps`, else the flat
+  `:assumed-cost-bps` on gross notional. `:realised-cost-bps` is that cost
+  in bps of gross notional."
   [run]
   (let [allocated (:allocated-usd run)
         entries (get-in run [:fills :entry])
@@ -390,7 +296,7 @@
                                 (if (finite? exit-px) (* signed (- exit-px px)) 0)))
                             entries))
         gross-notional (reduce + 0 (map :usd entries))
-        cost-usd (* gross-notional (/ (or (get-in run [:parameters :assumed-cost-bps]) 0) bps))
+        cost-usd (signal/paper-cost-usd run entries)
         to-bps (fn [usd] (if (and (finite? allocated) (pos? allocated)) (* bps (/ usd allocated)) 0))
         gross-bps (to-bps pnl)
         cost-bps (to-bps cost-usd)]
@@ -400,7 +306,7 @@
      :cost-bps cost-bps
      :funding-bps 0
      :net-return-bps (- gross-bps cost-bps)
-     :realised-cost-bps cost-bps
+     :realised-cost-bps (if (pos? gross-notional) (* bps (/ cost-usd gross-notional)) 0)
      :risk-intervention-bps 0
      :result-usd (- pnl cost-usd)
      :allocated-usd allocated}))

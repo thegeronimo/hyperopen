@@ -97,6 +97,26 @@
       (str (cond (pos? rounded) "+" (neg? rounded) "-" :else "") "$" (with-grouping (rounded-abs n 0))))
     "-"))
 
+(defn format-share
+  "A fraction as a percentage with one decimal: 0.1 reads \"10.0%\"."
+  [n]
+  (if (number? n)
+    (str (.toFixed (* 100 n) 1) "%")
+    "-"))
+
+(defn format-usd-compact
+  "\"$1.2M\", \"$250K\", \"$900\"; \"-\" for nil."
+  [n]
+  (if (number? n)
+    (let [a (js/Math.abs n)
+          sign (when (neg? n) "-")]
+      (cond
+        (>= a 1e9) (str sign "$" (.toFixed (/ a 1e9) 1) "B")
+        (>= a 1e6) (str sign "$" (.toFixed (/ a 1e6) 1) "M")
+        (>= a 1e3) (str sign "$" (.toFixed (/ a 1e3) 0) "K")
+        :else (str sign "$" (.toFixed a 0))))
+    "-"))
+
 (defn format-usd-cents
   "\"$1,234.50\" with two decimals; \"-\" for nil."
   [n]
@@ -104,10 +124,18 @@
     (str (when (neg? n) "-") "$" (with-grouping (rounded-abs n 2)))
     "-"))
 
+(def ^:private reason-labels
+  {:prior-weekend-volume "low previous-weekend volume"
+   :read-failed "read failed"
+   :reference-fresh "stale at Friday snapshot"
+   :signal-fresh "stale at Saturday snapshot"})
+
 (defn humanize-reason
-  "An exclusion keyword as words: `:below-minimum` reads \"below minimum\"."
+  "An exclusion keyword as words: `:below-minimum` reads \"below minimum\";
+  a few reasons have their own wording."
   [reason]
   (cond
+    (contains? reason-labels reason) (get reason-labels reason)
     (keyword? reason) (str/replace (name reason) "-" " ")
     (string? reason) reason
     :else "Excluded"))

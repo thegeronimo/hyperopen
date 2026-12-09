@@ -312,13 +312,49 @@
   (let [score (evaluate score-expr {:row row :params params})]
     {:index index :row row :score (when (finite? score) score)}))
 
-(defn evaluate-targets
-  "Dollar targets for eligible `rows`. Rows whose score is not a finite number
-  come back as `{:coin c :excluded :score-undefined}`; every other row as
-  `{:coin :score :transformed :share :target-usd}`, in input order. Shares sum
-  to 1 unless every weight is zero, in which case every target is 0."
+(def max-cap-passes
+  "Most clip, rebalance and renormalise passes the per-market cap may take."
+  50)
+
+(def ^:private cap-tolerance
+  "How far past the cap a share may sit and still count as within it: one
+  basis point of gross, $10 on a $100,000 book. Clipping and rebalancing
+  approaches the cap geometrically and slowly near the minimum market count,
+  so an exact bound is often not reached in 50 passes."
+  1e-4)
+
+(defn cap-shares
+  "Signed shares of gross (absolute values summing to 1) with no share above
+  `cap` in absolute value. Each pass clips every share to `[-cap, cap]`,
+  subtracts the average share when `neutral?` so longs and shorts balance
+  again, and divides by the sum of absolute values so they add up to 1
+  again; passes repeat until no share exceeds the cap or `max-cap-passes`
+  have run. Returns `{:shares :passes :met?}`; `:met?` is false when the cap
+  could not be reached, as with fewer than `1 / cap` markets."
+  [shares cap neutral?]
+  (loop [xs (vec shares)
+         passes 0]
+    (let [within? (every? #(<= (js/Math.abs %) (+ cap cap-tolerance)) xs)]
+      (if (or within? (>= passes max-cap-passes))
+        {:shares xs :passes passes :met? within?}
+        (let [clipped (mapv #(max (- cap) (min cap %)) xs)
+              centred (if neutral? (demean clipped) clipped)
+              total (reduce + 0 (map #(js/Math.abs %) centred))]
+          (recur (if (pos? total) (mapv #(/ % total) centred) centred)
+                 (inc passes)))))))
+
+(defn evaluate-target-set
+  "Dollar targets for eligible `rows` with the cap's outcome:
+  `{:targets [...] :cap {:share :passes :met? :binding? :largest-share}}`, `:cap` nil when
+  the document declares no `:cap-share` or it does not evaluate to a number
+  in (0, 1]. Rows whose score is not a finite number come back as
+  `{:coin c :excluded :score-undefined}`; every other row as `{:coin :score
+  :transformed :share-uncapped :share :target-usd}`, in input order, where
+  `:share-uncapped` is the row's share of gross before the cap and `:share`
+  after it. Shares sum to 1 unless every weight is zero, in which case every
+  target is 0."
   [document rows gross-usd params]
-  (let [{:keys [score transform weighting sign neutral?]} (:targets document)
+  (let [{:keys [score transform weighting sign neutral? cap-share]} (:targets document)
         scored (vec (map-indexed #(score-row score params %1 %2) rows))
         valid (filterv :score scored)
         ts (neutralise neutral? (transform-scores transform (mapv :score valid)))
@@ -326,17 +362,33 @@
         total (reduce + 0 (map #(js/Math.abs %) ws))
         direction (if (= sign :fade) -1 1)
         gross (double (or gross-usd 0))
-        targets (mapv (fn [{:keys [row score]} t w]
-                        (let [share (if (pos? total) (/ (js/Math.abs w) total) 0)]
-                          {:coin (:coin row)
-                           :score score
-                           :transformed t
-                           :share share
-                           :target-usd (* direction (signum w) share gross)}))
-                      valid ts ws)
+        uncapped (mapv (fn [w] (if (pos? total) (* direction (/ w total)) 0)) ws)
+        cap (when (some? cap-share) (evaluate cap-share {:row nil :params params}))
+        cap (when (and (finite? cap) (pos? cap) (<= cap 1)) cap)
+        capped (when (and cap (pos? total)) (cap-shares uncapped cap neutral?))
+        shares (or (:shares capped) uncapped)
+        targets (mapv (fn [{:keys [row score]} t before after]
+                        {:coin (:coin row)
+                         :score score
+                         :transformed t
+                         :share-uncapped (js/Math.abs before)
+                         :share (js/Math.abs after)
+                         :target-usd (* after gross)})
+                      valid ts uncapped shares)
         by-index (zipmap (map :index valid) targets)]
-    (mapv (fn [{:keys [index row score]}]
-            (if score
-              (get by-index index)
-              {:coin (:coin row) :excluded :score-undefined}))
-          scored)))
+    {:targets (mapv (fn [{:keys [index row score]}]
+                      (if score
+                        (get by-index index)
+                        {:coin (:coin row) :excluded :score-undefined}))
+                    scored)
+     :cap (when cap
+            {:share cap
+             :passes (or (:passes capped) 0)
+             :met? (if capped (:met? capped) true)
+             :largest-share (reduce max 0 (map :share targets))
+             :binding? (pos? (or (:passes capped) 0))})}))
+
+(defn evaluate-targets
+  "The `:targets` of `evaluate-target-set`."
+  [document rows gross-usd params]
+  (:targets (evaluate-target-set document rows gross-usd params)))
