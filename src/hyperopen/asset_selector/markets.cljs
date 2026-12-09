@@ -1015,8 +1015,8 @@
   "Build normalized outcome question markets from outcomeMeta and webData2 spot asset contexts."
   [outcome-meta spot-asset-ctxs]
   (let [ctx-by-coin (outcome-ctx-by-coin spot-asset-ctxs)
-        {:keys [outcome-spec-by-id question-spec-by-id outcome-id->question-id fallback-outcome-ids]
-         :as graph} (outcome-meta-graph outcome-meta ctx-by-coin)
+        {:keys [outcome-spec-by-id question-spec-by-id outcome-id->question-id fallback-outcome-ids]}
+        (outcome-meta-graph outcome-meta ctx-by-coin)
         question-markets (->> (vals question-spec-by-id)
                               (keep #(build-question-market-entry % outcome-spec-by-id)))
         binary-markets (->> (vals outcome-spec-by-id)
@@ -1025,16 +1025,7 @@
                                           (contains? outcome-id->question-id outcome-id))))
                             (map build-binary-outcome-market-entry)
                             outcome-events/group-ladders)]
-    (->> (concat question-markets binary-markets)
-         (map #(assoc %
-                      :outcome-spec-by-id outcome-spec-by-id
-                      :question-spec-by-id question-spec-by-id
-                      :outcome-id->question-id outcome-id->question-id
-                      :fallback-outcome-ids fallback-outcome-ids
-                      :outcome-meta-signature [(sort (keys outcome-spec-by-id))
-                                               (sort (keys question-spec-by-id))
-                                               (sort fallback-outcome-ids)]))
-         vec)))
+    (vec (concat question-markets binary-markets))))
 
 (defn classify-market
   "Assign :category and :hip3? based on market type and dex." 

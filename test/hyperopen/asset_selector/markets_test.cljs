@@ -219,6 +219,16 @@
     (is (= (:key market)
            (:key (markets/resolve-market-by-coin market-by-key "outcome:0"))))))
 
+(deftest outcome-markets-carry-no-catalog-wide-indexes-test
+  (doseq [market (markets/build-outcome-markets outcome-fixtures/live-outcome-meta
+                                                outcome-fixtures/live-outcome-ctxs)]
+    (is (empty? (select-keys market [:outcome-spec-by-id
+                                     :question-spec-by-id
+                                     :outcome-id->question-id
+                                     :fallback-outcome-ids
+                                     :outcome-meta-signature]))
+        (:key market))))
+
 (deftest build-outcome-markets-normalizes-live-grouped-outcome-questions-test
   (let [outcome-markets (markets/build-outcome-markets outcome-fixtures/live-outcome-meta
                                                         outcome-fixtures/live-outcome-ctxs)
