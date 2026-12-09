@@ -105,10 +105,12 @@
                :else
                (let [market (assoc (get-in live [:input :market]) :bbo
                                    (when (:complete? book) (select-keys book [:bid :ask :observed-at-ms])))
+                     account (snapshots/account-snapshot-from-read (:scope grid) (reads/with-book-mid read book) live)
                      proposal (repair-plan/propose
                                {:grid grid :market market
-                                :account (snapshots/account-snapshot-from-read (:scope grid) (reads/with-book-mid read book) live)
-                                :pending (jr/competing-reservations (:records journal) (:scope grid))
+                                :account account
+                                :pending (jr/competing-reservations (:records journal) (:scope grid)
+                                                                    {:raw-account-mode (:raw-account-mode account)})
                                 :fees (get-in live [:input :fees]) :now-ms (ex/now deps)})
                      proposal-id ((:random-id! deps) "rp")]
                  (write-repair! store grid-id

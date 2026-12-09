@@ -118,7 +118,9 @@
                            (not (:ok? journal)) (refuse [:journal/unavailable])
                            (:cancel-requested-at-ms stored) (refuse [:grid/cancel-requested])
                            :else
-                           (let [pending (jr/competing-reservations (:records journal) scope operation-id)
+                           (let [pending (jr/competing-reservations (:records journal) scope
+                                                                      {:exclude-operation-id operation-id
+                                                                       :raw-account-mode (:raw-account-mode account)})
                                  {:keys [ok? errors]} (check {:input input :account account
                                                               :pending pending :now-ms (ex/now deps)})]
                              (if-not ok?
@@ -229,7 +231,7 @@
               (fn [{:keys [read account input]}]
                 (let [found (ex/discovered-orders (:open-orders read) scope (jr/grids records nil))
                       {:keys [ok? errors]} (check {:input input :account account
-                                                   :pending (jr/competing-reservations records scope)
+                                                   :pending (jr/competing-reservations records scope {:raw-account-mode (:raw-account-mode account)})
                                                    :now-ms (ex/now deps)})
                       plan-legs (wire/ordered-legs (:legs frozen-plan))
                       assigned (when ok? (cloid/assign-cloids plan-legs ((:cloid-suffixes! deps) (count plan-legs))))
@@ -320,7 +322,7 @@
                       found (ex/discovered-orders (:open-orders read) scope (jr/grids records nil))
                       {:keys [ok? errors reservations]}
                       (check {:input input :account account :now-ms (ex/now deps)
-                              :pending (jr/competing-reservations records scope)})
+                              :pending (jr/competing-reservations records scope {:raw-account-mode (:raw-account-mode account)})})
                       assigned (when ok? (cloid/assign-cloids legs ((:cloid-suffixes! deps) (count legs))))
                       at (ex/now deps)
                       expires (+ at ex/action-deadline-ms)

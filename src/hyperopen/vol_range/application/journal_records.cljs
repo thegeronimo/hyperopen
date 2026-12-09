@@ -200,24 +200,46 @@
 (defn- market-class [scope]
   (some-> (:market-type scope) name))
 
+(defn- perp-dex
+  "The perp dex a scope's margin sits on; a perp with no dex is on the first
+  perp dex (\"\"), as the account reads treat it."
+  [scope]
+  (when (= "perp" (market-class scope))
+    (or (some-> (:dex scope) str str/trim not-empty) "")))
+
+(def ^:private dex-separated-account-modes
+  "Raw account modes in which each perp dex holds its own USDC. Under
+  dexAbstraction a named dex can draw on the first dex's collateral, so perp
+  USDC stays pooled there, as it does for an unknown mode."
+  #{"default" "disabled"})
+
+(defn- dex-separated? [raw-account-mode]
+  (contains? dex-separated-account-modes (some-> raw-account-mode str str/trim)))
+
 (defn- competes-for-base? [scope intent]
   (same-or-unknown? (:base-token-id scope) (get-in intent [:scope :base-token-id])))
 
-(defn- competes-for-usdc? [scope intent]
-  (same-or-unknown? (market-class scope) (market-class (:scope intent))))
+(defn- competes-for-usdc? [scope intent separated?]
+  (and (same-or-unknown? (market-class scope) (market-class (:scope intent)))
+       (or (not separated?)
+           (same-or-unknown? (perp-dex scope) (perp-dex (:scope intent))))))
 
 (defn competing-reservations
   "The `pending-reservations` of `scope`'s account that draw on the balances a
   placement in `scope` spends (spec 3.3, match by scope): base only from
-  intents on the same base token, USDC only from intents on the same side of
+  intents on the same base token; USDC only from intents on the same side of
   the spot/perp divide, since spot cash and perp margin are separate balances
   in the supported account modes. Spot intents of every pair share the USDC.
-  An intent or scope without that identity still counts."
-  ([records scope] (competing-reservations records scope nil))
-  ([records scope exclude-operation-id]
-   (let [pending (pending-intents records (:account-address scope) exclude-operation-id)
+  Perp intents share it within one dex when `:raw-account-mode` is a mode
+  that keeps each dex's USDC apart, and across dexes otherwise. An intent or
+  scope without that identity still counts. `:exclude-operation-id` leaves
+  the caller's own intent out."
+  ([records scope] (competing-reservations records scope {}))
+  ([records scope {:keys [exclude-operation-id raw-account-mode]}]
+   (let [separated? (dex-separated? raw-account-mode)
+         pending (pending-intents records (:account-address scope) exclude-operation-id)
          base-pending (filter #(competes-for-base? scope %) pending)
-         usdc-pending (filter #(competes-for-usdc? scope %) pending)]
+         usdc-pending (filter #(competes-for-usdc? scope % separated?) pending)]
      {:usdc (reservation-sum usdc-pending :usdc)
       :base (reservation-sum base-pending :base)
       :operation-ids (mapv :operation-id (filter (set (concat base-pending usdc-pending)) pending))})))
