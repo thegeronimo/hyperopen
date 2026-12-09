@@ -4,13 +4,24 @@ Durable context: direct maintainer request on 2026-12-08, after the 43 high-seve
 
 ## Method
 
-The archived counterexample tests predate the high-severity fixes, so a failing archived test was not taken as proof. Each finding was re-checked against `3fcc42d46` in nine batches with disjoint files. Each batch ran in its own worktree and was classified as fixed, stale, or an owner decision. The fixes were then re-read, applied, and committed batch by batch here. Each fix has a regression test in the normal test tree that fails with the batch's source change reversed.
+The archived counterexample tests predate the high-severity fixes, so a failing archived test was not taken as proof. Each finding was re-checked against `3fcc42d46` in nine batches with disjoint files. Each batch ran in its own worktree and was classified as fixed, stale, or an owner decision. The fixes were then re-read, applied, and committed batch by batch here. Each fix has a regression test in the normal test tree.
+
+Red checks:
+- Each batch's subagent red-checked its own tests.
+- One combined pass ran on the final tree: every modified src file since 3fcc42d46 was reversed and `npm test` run, giving 169 failures and 14 errors. Every batch's new tests appear among them.
+- Two things could not be red-checked because the functions are new: the Vol Range base-token rule, which only its simulator scenario covers, and the direct `signed-gross-return/max-return` assertions. The Vol Range repair call sites have no test of their own.
 
 ## Outcome
 
 - trading-core-7 already passed: an earlier high-severity fix had covered it.
 - funding-transfers-7 was stale. cd5b38983 already reads the Unit spot coin (UBTC) for withdraw availability.
-- Every other finding was fixed. Some fixes are partial; see the owner decisions below.
+- 39 were live. 34 are fixed as stated. Five are only partly addressed:
+  - trading-core-3: the displayed max now matches what is sent; the default and the estimate are left as decisions.
+  - trading-core-9: only float slack is fixed. The finding's own case, size x the slippage-raised IOC price (and margin + fee) exceeding the balance, is not addressed.
+  - portfolio-metrics-6: the screener is fixed; the tear sheet is not.
+  - account-equity-9: daily rows are fixed; the tolerance shadow is not.
+  - fills-ledger-12: the misleading copy is fixed, but the mixed-market grouping the finding objected to is kept.
+- Four are left untouched as owner decisions: vaults-9 and portfolio-metrics-5, -8 and -9.
 
 | Commit | Findings |
 |---|---|
@@ -33,6 +44,8 @@ The archived counterexample tests predate the high-severity fixes, so a failing 
 - The order ticket's max slippage shows the bound actually sent, 5% by default, where it used to show a fixed 8%.
 - The position TP/SL modal refuses a TP or SL price at or below zero.
 - Position ROE in vault activity is always 100 × returnOnEquity.
+- The TP/SL modal shows its error on a typed "0", including briefly while typing "0.05".
+- Send and Hyperunit-withdraw payloads now carry the token's spotMeta `weiDecimals` precision. This is not verified against the venue.
 
 ## Owner decisions left open
 
@@ -59,4 +72,9 @@ The archived counterexample tests predate the high-severity fixes, so a failing 
 ## Validation
 
 - `npm run gates` and `npm run test:vol-range` were run on the final tree.
-- No browser QA was run for the view-level changes: the vault deposit modal, fill toasts, the margin-rec batch panel, the TP/SL modal and the funding modals.
+- `npm run gates`: 34/34 pass (9,629 tests). `npm run test:vol-range`: 1,663 tests, 0 failures.
+- Browser, read-only spectate on the dev build:
+  - The market ticket shows "Est 0.0035% / Max 5.00%".
+  - A HYPE/USDC spot ticket on an account with a HYPE perp short shows "Current position 0.0000 @107"; before the fix it showed the perp short.
+- Not browser-checked: fill toasts, funding modals, the vault deposit modal, the margin-rec batch panel, the TP/SL modal and Earn ledger signs. Unit tests only.
+- Playwright was not run. A stray `node_modules/node_modules` symlink in the main checkout, pointing at another worktree, makes Playwright load a second copy. Removing it needs the maintainer.
