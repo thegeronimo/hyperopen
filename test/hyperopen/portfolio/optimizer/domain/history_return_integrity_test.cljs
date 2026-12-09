@@ -60,6 +60,21 @@
     (is (= [(- (/ 102 101) 1)]
            (history-series/simple-return-series
             (day-rows [[0 100] [1 101] [2 40000] [3 40400] [4 40000] [5 101] [6 102]])))))
+  (testing "a run after an earlier print at the same bad level still drops its exit leg"
+    (is (= [0]
+           (history-series/simple-return-series
+            (day-rows [[0 100] [1 100] [2 40000] [3 100] [4 100] [5 40000]
+                       [6 40000] [7 40000] [8 40000] [9 100] [10 100]])))))
+  (testing "two collapses several bars apart keep the clean returns between them"
+    (is (= [(- (/ 101 100) 1) (- (/ 104 103) 1) (- (/ 105 104) 1)]
+           (history-series/simple-return-series
+            (day-rows [[0 100] [1 101] [2 0.25] [3 102] [4 103] [5 104] [6 105]
+                       [7 0.26] [8 106] [9 107]]))))
+    (is (= [(- (/ 101 100) 1) (- (/ 104 103) 1) (- (/ 105 104) 1)]
+           (history-series/simple-return-series
+            (day-rows [[0 100] [1 101] [2 0.25] [3 102] [4 103] [5 104] [6 105]
+                       [7 0.26] [8 0.27] [9 0.26] [10 106] [11 107]])))
+        "the second collapse lasting several bars"))
   (testing "the point path drops the collapse leg before a rejected return"
     (let [points (mapv (fn [idx r] {:time-ms (inc idx) :return r}) (range) [0.01 -0.9999 9999.0 0.02 0.01])]
       (is (= {1 0.01 5 0.01} (calendar/point-return-map points)))))

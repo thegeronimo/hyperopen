@@ -124,17 +124,48 @@
   level is followed forward (a spike) and backward (a collapse) until it comes
   back within the bound of the level on the other side of the jump, and every
   return in between goes too. Nil, non-finite and total-loss values end a
-  chain."
+  chain.
+
+  One rejected return is one corrupt run, on one side of it. When the level
+  comes back in both directions, a run whose closing step belongs to ANOTHER
+  corrupt print is clean data that merely ends at that print, and is kept: two
+  collapses ten bars apart must not take the nine clean bars between them. A
+  closing step belongs to another print when it sits in another rejected
+  return's i-1, i, i+1 sweep, or - for a print lasting several bars - inside
+  the run that print keeps once the sweep has settled its own sides. When
+  neither or both runs close that way the evidence does not pick a side, and
+  both go."
   [returns]
-  (let [returns (vec returns)]
+  (let [returns (vec returns)
+        rejected (filterv #(implausible-return? (nth returns %)) (range (count returns)))
+        runs-by-idx (into {}
+                          (keep (fn [idx]
+                                  (when (chainable? (nth returns idx))
+                                    [idx {:forward (run-indices returns idx 1)
+                                          :backward (run-indices returns idx -1)}])))
+                          rejected)
+        kept-runs (fn [stray?]
+                    (into {}
+                          (map (fn [[idx {:keys [forward backward]}]]
+                                 (let [forward-stray? (and forward backward (stray? idx (peek forward)))
+                                       backward-stray? (and forward backward (stray? idx (peek backward)))]
+                                   [idx (cond
+                                          (and forward-stray? (not backward-stray?)) backward
+                                          (and backward-stray? (not forward-stray?)) forward
+                                          :else (concat forward backward))])))
+                          runs-by-idx))
+        in-other-sweep? (fn [idx closing]
+                          (and (some? closing)
+                               (some #(and (not= % idx) (<= (dec %) closing (inc %))) rejected)))
+        settled (kept-runs in-other-sweep?)
+        in-other-print? (fn [idx closing]
+                          (or (in-other-sweep? idx closing)
+                              (some (fn [[other run]]
+                                      (and (not= other idx) (some #{closing} run)))
+                                    settled)))]
     (into #{}
-          (mapcat (fn [idx]
-                    (when (implausible-return? (nth returns idx))
-                      (concat [(dec idx) idx (inc idx)]
-                              (when (chainable? (nth returns idx))
-                                (concat (run-indices returns idx 1)
-                                        (run-indices returns idx -1)))))))
-          (range (count returns)))))
+          (concat (mapcat (fn [idx] [(dec idx) idx (inc idx)]) rejected)
+                  (mapcat val (kept-runs in-other-print?))))))
 
 (defn contaminated-return-indices
   "Indices to discard from a sequential return series in which the return at
