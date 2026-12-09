@@ -87,9 +87,9 @@ Held after the first follow-up, then applied at the maintainer's request on 2026
 Open until 2026-12-09, then completed (see "Partial findings completed on 2026-12-09"):
 - trading-core-9: checking whether a 100% spot market buy is held at the slippage-raised price would mean placing an order on the venue. It is now sized so that it is placeable either way.
 
-Left from the first pass, then completed on 2026-12-09 except opt-history-13:
+Left from the first pass, then completed on 2026-12-09:
 - account-equity-9 tolerance shadow, trading-core-3's estimate reference and fills-ledger-12's mixed-market consolidation: see "Partial findings completed on 2026-12-09".
-- opt-history-13: the shock is in equity-weight units with gross preserved. A cash-funded or gross-scaled shock are the alternatives, if the maintainer prefers one.
+- opt-history-13: the shock is in equity-weight units with gross preserved. A cash-funded or gross-scaled shock were the alternatives. On 2026-12-09 the maintainer kept gross preserved, so Weight Stability tests a reallocation without changing leverage. No code change.
 
 ## Follow-ups noted, then done on 2026-12-09
 
