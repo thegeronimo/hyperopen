@@ -19,6 +19,13 @@ async function selectAccountTab(page, tabValue) {
   await expect(tab).toHaveAttribute("aria-pressed", "true");
 }
 
+async function waitForChartLibrary(page) {
+  await expect(
+    page.locator('[data-parity-id="chart-canvas"] .tv-lightweight-charts'),
+    "the chart mounts once its candle request answers"
+  ).toBeVisible({ timeout: 15_000 });
+}
+
 async function readTradeShellGeometry(page) {
   return page.evaluate(() => {
     const byParity = (id) => document.querySelector(`[data-parity-id="${id}"]`);
@@ -2257,6 +2264,7 @@ test("desktop trade shell keeps the chart dominant while account tabs stay geome
   for (const viewport of reviewViewports) {
     await page.setViewportSize(viewport);
     await visitRoute(page, "/trade");
+    await waitForChartLibrary(page);
 
     let baselineGeometry = null;
     for (const tab of standardTabs) {
@@ -2307,7 +2315,9 @@ test("desktop trade chart does not clip under zoom-equivalent viewports @regress
     const chartLibrary = chartCanvas.locator(".tv-lightweight-charts");
 
     await expect(chartCanvas, `${viewportLabel} should render the trade chart canvas`).toBeVisible();
-    await expect(chartLibrary, `${viewportLabel} should mount the chart library host`).toBeVisible();
+    await expect(chartLibrary, `${viewportLabel} should mount the chart library host`).toBeVisible({
+      timeout: 15_000
+    });
     await waitForIdle(page, { quietMs: 250, timeoutMs: 7_000, pollMs: 50 });
 
     let baselineGeometry = null;

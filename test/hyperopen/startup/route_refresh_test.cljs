@@ -36,6 +36,12 @@
            (route-refresh/current-route-refresh-effects
             {:router {:path "/staking"}}
             "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))))
+  (testing "strategies route loads only strategies"
+    (is (= [[:actions/load-strategies-route "/strategies/weekend-reversal"]
+            [:effects/api-load-subaccounts]]
+           (route-refresh/current-route-refresh-effects
+            {:router {:path "/strategies/weekend-reversal"}}
+            "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))))
   (testing "referrals route refreshes only referrals"
     (is (= [[:actions/load-referrals-route "/join/ABC123"]
             [:effects/api-load-subaccounts]]

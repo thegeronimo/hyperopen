@@ -3,7 +3,9 @@
 (ns dev.check-namespace-boundaries
   (:require [clojure.edn :as edn]
             [clojure.java.io :as io]
-            [clojure.string :as str]))
+            [clojure.string :as str]
+            [clojure.walk :as walk]
+            [edamame.core :as edamame]))
 
 (def default-exceptions-path
   "dev/namespace_boundary_exceptions.edn")
@@ -64,196 +66,99 @@
     (java.time.LocalDate/parse s)
     (catch Exception _ nil)))
 
-(defn extract-balanced-form
-  [text start-idx]
-  (let [length (count text)]
-    (loop [idx start-idx
-           depth 0
-           in-string? false
-           escaped? false
-           in-comment? false]
-      (cond
-        (>= idx length)
-        nil
 
-        in-comment?
-        (let [ch (.charAt text idx)]
-          (recur (inc idx)
-                 depth
-                 false
-                 false
-                 (not= ch \newline)))
+(def parse-opts
+  {:all true
+   :read-cond :allow
+   :features #{:cljs}
+   :auto-resolve (fn [alias]
+                   (if (= :current alias)
+                     'boundary-check.current
+                     (symbol (name alias))))
+   :readers (fn [_tag] identity)})
 
-        in-string?
-        (let [ch (.charAt text idx)]
-          (cond
-            escaped?
-            (recur (inc idx) depth true false false)
+(def require-clause-keys
+  #{:require :require-macros :use})
 
-            (= ch \\)
-            (recur (inc idx) depth true true false)
-
-            (= ch \")
-            (recur (inc idx) depth false false false)
-
-            :else
-            (recur (inc idx) depth true false false)))
-
-        :else
-        (let [ch (.charAt text idx)]
-          (cond
-            (= ch \;)
-            (recur (inc idx) depth false false true)
-
-            (= ch \")
-            (recur (inc idx) depth true false false)
-
-            (= ch \()
-            (recur (inc idx) (inc depth) false false false)
-
-            (= ch \))
-            (let [next-depth (dec depth)]
-              (if (zero? next-depth)
-                (subs text start-idx (inc idx))
-                (recur (inc idx) next-depth false false false)))
-
-            :else
-            (recur (inc idx) depth false false false)))))))
-
-(defn extract-first-form
+(defn parse-forms
   [text]
-  (let [length (count text)]
-    (loop [idx 0
-           in-string? false
-           escaped? false
-           in-comment? false]
-      (cond
-        (>= idx length)
-        nil
+  (edamame/parse-string-all text parse-opts))
 
-        in-comment?
-        (let [ch (.charAt text idx)]
-          (recur (inc idx) false false (not= ch \newline)))
+(defn ns-form?
+  [form]
+  (and (seq? form)
+       (= 'ns (first form))))
 
-        in-string?
-        (let [ch (.charAt text idx)]
-          (cond
-            escaped?
-            (recur (inc idx) true false false)
+(defn libspec-names
+  [spec]
+  (cond
+    (symbol? spec)
+    [(str spec)]
 
-            (= ch \\)
-            (recur (inc idx) true true false)
+    (string? spec)
+    [spec]
 
-            (= ch \")
-            (recur (inc idx) false false false)
+    (vector? spec)
+    (let [lib (first spec)]
+      (if (or (symbol? lib) (string? lib))
+        [(str lib)]
+        []))
 
-            :else
-            (recur (inc idx) true false false)))
+    (and (seq? spec) (symbol? (first spec)))
+    (for [suffix (rest spec)
+          :let [lib (if (sequential? suffix) (first suffix) suffix)]
+          :when (symbol? lib)]
+      (str (first spec) "." lib))
 
-        :else
-        (let [ch (.charAt text idx)]
-          (cond
-            (= ch \;)
-            (recur (inc idx) false false true)
+    :else
+    []))
 
-            (= ch \")
-            (recur (inc idx) true false false)
-
-            (= ch \()
-            (extract-balanced-form text idx)
-
-            :else
-            (recur (inc idx) false false false)))))))
-
-(defn find-require-start
+(defn ns-form-requires
   [ns-form]
-  (let [matcher (re-matcher #"\(\s*:require\b" ns-form)]
-    (when (.find matcher)
-      (.start matcher))))
-
-(defn top-level-vectors
-  [text]
-  (let [length (count text)]
-    (loop [idx 0
-           start nil
-           depth 0
-           in-string? false
-           escaped? false
-           in-comment? false
-           acc []]
-      (cond
-        (>= idx length)
-        acc
-
-        in-comment?
-        (let [ch (.charAt text idx)]
-          (recur (inc idx)
-                 start
-                 depth
-                 false
-                 false
-                 (not= ch \newline)
-                 acc))
-
-        in-string?
-        (let [ch (.charAt text idx)]
-          (cond
-            escaped?
-            (recur (inc idx) start depth true false false acc)
-
-            (= ch \\)
-            (recur (inc idx) start depth true true false acc)
-
-            (= ch \")
-            (recur (inc idx) start depth false false false acc)
-
-            :else
-            (recur (inc idx) start depth true false false acc)))
-
-        :else
-        (let [ch (.charAt text idx)]
-          (cond
-            (= ch \;)
-            (recur (inc idx) start depth false false true acc)
-
-            (= ch \")
-            (recur (inc idx) start depth true false false acc)
-
-            (= ch \[)
-            (if (zero? depth)
-              (recur (inc idx) (inc idx) 1 false false false acc)
-              (recur (inc idx) start (inc depth) false false false acc))
-
-            (= ch \])
-            (if (= depth 1)
-              (recur (inc idx)
-                     nil
-                     0
-                     false
-                     false
-                     false
-                     (conj acc (subs text start idx)))
-              (recur (inc idx) start (max 0 (dec depth)) false false false acc))
-
-            :else
-            (recur (inc idx) start depth false false false acc)))))))
-
-(defn parse-require-vector
-  [vector-text]
-  (when-let [[_ import-ns] (re-find #"^\s*([^ \t\r\n\[\]\{\}\(\)]+)" vector-text)]
-    import-ns))
+  (->> (drop 2 ns-form)
+       (filter #(and (seq? %)
+                     (contains? require-clause-keys (first %))))
+       (mapcat rest)
+       (mapcat libspec-names)
+       distinct
+       vec))
 
 (defn required-namespaces
   [text]
-  (if-let [ns-form (extract-first-form text)]
-    (if-let [require-start (find-require-start ns-form)]
-      (->> (extract-balanced-form ns-form require-start)
-           top-level-vectors
-           (keep parse-require-vector)
-           distinct
-           vec)
-      [])
+  (if-let [ns-form (first (filter ns-form? (parse-forms text)))]
+    (ns-form-requires ns-form)
     []))
+
+(defn collect-symbols
+  [forms]
+  (let [acc (volatile! (transient #{}))]
+    (walk/postwalk (fn [x]
+                     (when (symbol? x)
+                       (vswap! acc conj! x))
+                     x)
+                   forms)
+    (persistent! @acc)))
+
+(defn namespace-info
+  [path text]
+  (let [forms (parse-forms text)
+        ns-form (first (filter ns-form? forms))]
+    {:path path
+     :ns-name (some-> ns-form second str)
+     :requires (if ns-form (ns-form-requires ns-form) [])
+     :symbols (collect-symbols forms)}))
+
+(defn read-namespace-infos
+  [root config]
+  (reduce (fn [acc path]
+            (try
+              (update acc :infos conj (namespace-info path (slurp (io/file root path))))
+              (catch Exception ex
+                (update acc :errors conj (err :unparseable-namespace
+                                              path
+                                              (str "could not parse namespace: " (.getMessage ex)))))))
+          {:infos [] :errors []}
+          (scan-cljs-paths root config)))
 
 (defn read-exceptions
   [root rel-path]
@@ -292,15 +197,14 @@
   [path import-ns])
 
 (defn boundary-violations
-  [root config]
-  (->> (scan-cljs-paths root config)
-       (mapcat (fn [path]
-                 (let [imports (required-namespaces (slurp (io/file root path)))]
-                   (for [import-ns imports
-                         :when (and (not (view-path? path))
-                                    (view-import? import-ns))]
-                     {:path path
-                      :import-ns import-ns}))))
+  [infos]
+  (->> infos
+       (mapcat (fn [{:keys [path requires]}]
+                 (for [import-ns requires
+                       :when (and (not (view-path? path))
+                                  (view-import? import-ns))]
+                   {:path path
+                    :import-ns import-ns})))
        distinct
        vec))
 
@@ -399,25 +303,169 @@
                                   (str "multiple boundary exception entries target " import-ns)))
                            (sort duplicate-keys))))})))
 
+
+(defn ns-or-child?
+  [prefix ns-name]
+  (and (string? ns-name)
+       (or (= prefix ns-name)
+           (str/starts-with? ns-name (str prefix ".")))))
+
+(defn workbench-import?
+  [import-ns]
+  (ns-or-child? "hyperopen.workbench" import-ns))
+
+(def core-entrypoint-ns
+  "hyperopen.core")
+
+(def core-entrypoint-requirers
+  #{})
+
+(def solver-dependencies
+  #{"osqp"
+    "quadprog"
+    "hyperopen.portfolio.optimizer.infrastructure.osqp"
+    "hyperopen.portfolio.optimizer.infrastructure.quadprog"
+    "hyperopen.portfolio.optimizer.infrastructure.solver-adapter"})
+
+(def solver-hosts
+  #{"hyperopen.portfolio.optimizer.worker"
+    "hyperopen.portfolio.optimizer.infrastructure.osqp"
+    "hyperopen.portfolio.optimizer.infrastructure.quadprog"
+    "hyperopen.portfolio.optimizer.infrastructure.solver-adapter"
+    "hyperopen.portfolio.optimizer.infrastructure.fallback"
+    "hyperopen.portfolio.optimizer.infrastructure.problem-adapter"})
+
+(defn solver-host?
+  [ns-name]
+  (contains? solver-hosts ns-name))
+
+(defn npm-package-root
+  [import-ns]
+  (if (str/starts-with? import-ns "@")
+    (str/join "/" (take 2 (str/split import-ns #"/")))
+    (first (str/split import-ns #"/"))))
+
+(defn solver-dependency?
+  [import-ns]
+  (and (string? import-ns)
+       (or (contains? solver-dependencies import-ns)
+           (contains? solver-dependencies (npm-package-root import-ns)))))
+
+(defn domain-forbidden-import?
+  [import-ns]
+  (boolean
+   (or (some #{"infrastructure"} (str/split import-ns #"\."))
+       (ns-or-child? "hyperopen.platform" import-ns)
+       (= "hyperopen.websocket.client" import-ns)
+       (ns-or-child? "hyperopen.api" import-ns)
+       (ns-or-child? "hyperopen.app" import-ns))))
+
+(def domain-forbidden-js-globals
+  #{"fetch" "localStorage" "sessionStorage" "indexedDB"
+    "setTimeout" "setInterval" "document" "window"})
+
+(defn js-segments
+  [sym]
+  (when (= "js" (namespace sym))
+    (str/split (name sym) #"\.")))
+
+(def browser-storage-globals
+  #{"localStorage" "sessionStorage" "indexedDB"})
+
+(defn js-global-symbol?
+  [globals sym]
+  (boolean
+   (or (some globals (js-segments sym))
+       (and (nil? (namespace sym))
+            (when-let [[_ property] (re-matches #"(?:\.-?|-)(.+)" (name sym))]
+              (contains? globals property))))))
+
+(defn domain-forbidden-js-global?
+  [sym]
+  (js-global-symbol? domain-forbidden-js-globals sym))
+
+(def browser-storage-allowlist
+  #{"hyperopen.wallet.agent-session"
+    "hyperopen.views.trading-chart.utils.chart-options"})
+
+(defn browser-storage-symbol?
+  [sym]
+  (js-global-symbol? browser-storage-globals sym))
+
+(defn browser-storage-host?
+  [ns-name]
+  (or (ns-or-child? "hyperopen.platform" ns-name)
+      (contains? browser-storage-allowlist ns-name)))
+
+(defn namespace-rule-errors
+  [{:keys [path ns-name requires symbols]}]
+  (let [sorted-symbols (sort-by str symbols)]
+    (concat
+     (for [import-ns requires
+           :when (workbench-import? import-ns)]
+       (err :forbidden-workbench-import
+            path
+            (str "production namespace cannot require " import-ns
+                 "; workbench code stays out of the src require path")))
+     (for [import-ns requires
+           :when (and (= core-entrypoint-ns import-ns)
+                      (not (contains? core-entrypoint-requirers ns-name)))]
+       (err :forbidden-core-import
+            path
+            "only entrypoint namespaces may require hyperopen.core; require hyperopen.core.compat for legacy aliases (ADR 0001)"))
+     (for [import-ns requires
+           :when (and (solver-dependency? import-ns)
+                      (not (solver-host? ns-name)))]
+       (err :forbidden-solver-import
+            path
+            (str "solver dependency " import-ns
+                 " may be required only by hyperopen.portfolio.optimizer.worker or the optimizer solver infrastructure namespaces (ADR 0027)")))
+     (when (domain-path? path)
+       (concat
+        (for [import-ns requires
+              :when (domain-forbidden-import? import-ns)]
+          (err :forbidden-domain-effect-import
+               path
+               (str "domain namespace cannot require " import-ns
+                    "; domain decision logic stays pure")))
+        (for [sym sorted-symbols
+              :when (domain-forbidden-js-global? sym)]
+          (err :forbidden-domain-js-global
+               path
+               (str "domain namespace cannot reference " sym
+                    "; inject the side effect from infrastructure")))))
+     (when-not (browser-storage-host? ns-name)
+       (for [sym sorted-symbols
+             :when (browser-storage-symbol? sym)]
+         (err :forbidden-browser-storage
+              path
+              (str "browser storage access " sym
+                   " belongs in hyperopen.platform* or an allowlisted storage boundary")))))))
+
+(defn namespace-rules-errors
+  [infos]
+  (->> infos
+       (mapcat namespace-rule-errors)
+       distinct
+       vec))
+
 (defn check-repo
   ([root]
    (check-repo root (default-config)))
   ([root config]
    (let [scan-paths (set (scan-cljs-paths root config))
-         violations (boundary-violations root config)
+         {:keys [infos] parse-errors :errors} (read-namespace-infos root config)
+         violations (boundary-violations infos)
          violation-set (set (map violation-key violations))
-         {:keys [entries errors]} (read-exceptions root (:exceptions-path config))
-         raw-entries entries
-         {:keys [entries validated-errors]} (let [{:keys [entries errors]} (validate-exceptions (:exceptions-path config)
-                                                                                               raw-entries
-                                                                                               config
-                                                                                               scan-paths)]
-                                              {:entries entries
-                                               :validated-errors errors})
-         validated-entries entries
+         {raw-entries :entries read-errors :errors} (read-exceptions root (:exceptions-path config))
+         {validated-entries :entries validated-errors :errors} (validate-exceptions (:exceptions-path config)
+                                                                                    raw-entries
+                                                                                    config
+                                                                                    scan-paths)
          exception-keys (set (map violation-key validated-entries))]
      (-> []
-         (into errors)
+         (into parse-errors)
+         (into read-errors)
          (into validated-errors)
          (into (for [{:keys [path import-ns]} violations
                      :when (domain-path? path)]
@@ -435,7 +483,8 @@
                      :when (not (contains? violation-set [path import-ns]))]
                  (err :stale-boundary-exception
                       path
-                      (str "remove stale boundary exception for " import-ns))))))))
+                      (str "remove stale boundary exception for " import-ns))))
+         (into (namespace-rules-errors infos))))))
 
 (defn print-errors!
   [errors]

@@ -284,7 +284,12 @@
                             (map? entry) (assoc (or entry {}) :data updated)
                             :else updated)))]
         (when (seq relevant)
-          (swap! store update-in [:candles active-asset selected-timeframe] update-fn))))))
+          (swap! store
+                 (fn [state*]
+                   (let [path [:candles active-asset selected-timeframe]]
+                     (if (some? (get-in state* path))
+                       (update-in state* path update-fn)
+                       state*)))))))))
 
 (defn- update-candles-from-trades! [store trades]
   (let [ordered (-> trades

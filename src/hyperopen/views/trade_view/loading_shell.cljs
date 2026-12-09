@@ -7,6 +7,7 @@
         route (get-in state [:router :path] "/trade")
         selected-timeframe (get-in state [:chart-options :selected-timeframe] :1d)]
     [:div {:class ["w-full" "h-full" "min-h-0" "min-w-0" "overflow-hidden"]
+           :replicant/key "trade-chart-module-shell"
            :data-parity-id "trade-chart-module-shell"}
      [:div {:class ["w-full" "h-full" "flex" "flex-col" "min-h-0" "min-w-0" "overflow-hidden"]}
       [:div {:class ["flex"

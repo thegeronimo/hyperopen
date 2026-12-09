@@ -92,3 +92,29 @@
           (set! (.-queueMicrotask js/globalThis) orig-queue-microtask)
           (set! (.-requestAnimationFrame js/globalThis) orig-request-animation-frame)
           (done))))))
+
+(deftest yield-to-main-resolves-after-pending-microtasks-test
+  (async done
+    (let [order (atom [])]
+      (-> (platform/yield-to-main!)
+          (.then (fn [_]
+                   (swap! order conj :yielded)
+                   (is (= [:microtask :yielded] @order))
+                   (is (number? (platform/monotonic-now-ms)))
+                   (done))))
+      (js/queueMicrotask #(swap! order conj :microtask)))))
+
+(deftest yield-to-main-uses-scheduler-yield-when-present-test
+  (async done
+    (let [original (.-scheduler js/globalThis)
+          calls (atom 0)]
+      (set! (.-scheduler js/globalThis)
+            #js {:yield (fn []
+                          (swap! calls inc)
+                          (js/Promise.resolve :scheduled))})
+      (-> (platform/yield-to-main!)
+          (.then (fn [value]
+                   (set! (.-scheduler js/globalThis) original)
+                   (is (= :scheduled value))
+                   (is (= 1 @calls))
+                   (done)))))))

@@ -1,7 +1,7 @@
 (ns hyperopen.app.bootstrap-test
   (:require [cljs.test :refer-macros [deftest is]]
             [hyperopen.app.bootstrap :as app-bootstrap]
-            [hyperopen.funding.actions :as funding-actions]
+            [hyperopen.funding-modules.runtime :as funding-runtime]
             [hyperopen.hyperevm.infrastructure.balance-poller :as hyperevm-balance-poller]
             [hyperopen.runtime.bootstrap :as runtime-bootstrap]
             [hyperopen.runtime.wiring :as runtime-wiring]
@@ -59,7 +59,7 @@
                         (:install-hyperevm-balance-poller! deps)))
         (is (= #{:store :dispatch! :capacity-refresh-index-fn}
                (set (keys (:hyperevm-balance-poller-deps deps)))))
-        (is (identical? funding-actions/transfer-capacity-refresh-index
+        (is (identical? funding-runtime/transfer-capacity-refresh-index
                         (get-in deps [:hyperevm-balance-poller-deps :capacity-refresh-index-fn]))
             "the poller keeps an open HyperEVM -> Core draft's HyperCore reads current")))))
 

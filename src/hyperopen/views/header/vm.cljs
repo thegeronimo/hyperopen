@@ -1,5 +1,6 @@
 (ns hyperopen.views.header.vm
-  (:require [hyperopen.account.context :as account-context]
+  (:require [hyperopen.strategies.application.inbox-model :as inbox-model]
+            [hyperopen.account.context :as account-context]
             [hyperopen.account.spectate-mode-links :as spectate-mode-links]
             [hyperopen.trading-settings :as trading-settings]
             [hyperopen.ui.theme :as ui-theme]
@@ -425,4 +426,5 @@
      :spectate (spectate-vm spectate-active?)
      :account-selector (account-selector/vm state)
      :wallet (wallet-vm state)
-     :settings (settings-vm state)}))
+     :settings (settings-vm state)
+     :inbox (inbox-model/inbox-model state)}))

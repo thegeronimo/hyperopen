@@ -4,7 +4,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadRoleConfig, validateProjectConfig } from "../src/codex_roles.mjs";
+import * as TOML from "smol-toml";
+import { loadRoleConfig, readProjectConfig, validateProjectConfig } from "../src/codex_roles.mjs";
 
 const realRepoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
@@ -221,4 +222,46 @@ test("checked-in debugger prompt diagnoses and hands production implementation t
   assert.match(debuggerToml, /(suspected|likely) fix surface/i);
   assert.match(debuggerToml, /verification plan/i);
   assert.match(debuggerToml, /hand .*worker/i);
+});
+
+const requiredSandboxModeByRole = {
+  spec_writer: "workspace-write",
+  acceptance_test_writer: "workspace-write",
+  edge_case_test_writer: "workspace-write",
+  tdd_test_writer: "workspace-write",
+  worker: "workspace-write",
+  browser_debugger: "workspace-write",
+  reviewer: "read-only",
+  architect_review: "read-only",
+  ui_visual_validator: "read-only",
+  debugger: undefined,
+  ui_designer: undefined
+};
+
+async function readCheckedInRoles() {
+  const config = await readProjectConfig(realRepoRoot);
+  const roles = Object.entries(config.agents).filter(([, value]) => value && typeof value === "object");
+  return Promise.all(
+    roles.map(async ([roleName, entry]) => {
+      const toml = TOML.parse(await fs.readFile(path.join(realRepoRoot, entry.config_file), "utf8"));
+      return { roleName, entry, toml };
+    })
+  );
+}
+
+test("checked-in roles declare the sandbox_mode their write authority requires", async () => {
+  const roles = await readCheckedInRoles();
+  assert.deepEqual(
+    roles.map(({ roleName }) => roleName).sort(),
+    Object.keys(requiredSandboxModeByRole).sort()
+  );
+  for (const { roleName, toml } of roles) {
+    assert.equal(toml.sandbox_mode, requiredSandboxModeByRole[roleName], `${roleName} sandbox_mode`);
+  }
+});
+
+test("checked-in role descriptions match between config.toml and the role file", async () => {
+  for (const { roleName, entry, toml } of await readCheckedInRoles()) {
+    assert.equal(entry.description, toml.description, `${roleName} description`);
+  }
 });

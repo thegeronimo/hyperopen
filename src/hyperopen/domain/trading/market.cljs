@@ -492,6 +492,7 @@
       (seq quantized-size) (assoc normalized-form
                                   :size quantized-size
                                   :size-display (or display-notional ""))
+      (number? computed-size) (assoc normalized-form :size "" :size-display "")
       :else normalized-form)))
 
 (defn sync-size-from-percent [context form]

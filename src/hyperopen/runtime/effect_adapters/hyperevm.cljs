@@ -3,14 +3,12 @@
    `hyperopen.hyperevm.effects` to the public HyperEVM RPC client, the
    rate-limited HyperCore info client, the clock and the logger, and the
    Transfer follow-ups (background receipt resolution, add to wallet) to
-   the funding effect facade, dispatch and toasts."
-  (:require [nexus.registry :as nxr]
-            [hyperopen.api.default :as api]
-            [hyperopen.funding.effects :as funding-effects]
+   the lazy funding module."
+  (:require [hyperopen.api.default :as api]
+            [hyperopen.funding-modules.runtime :as funding-runtime]
             [hyperopen.hyperevm.effects :as hyperevm-effects]
             [hyperopen.hyperevm.infrastructure.rpc :as rpc]
             [hyperopen.platform :as platform]
-            [hyperopen.runtime.effect-adapters.order :as order-adapters]
             [hyperopen.telemetry :as telemetry]))
 
 (defn fetch-hyperevm-balances-effect
@@ -41,20 +39,8 @@
     :request-user-role! api/request-user-role!
     :log-fn telemetry/log!}))
 
-(defn fetch-hyperevm-in-flight-receipt-effect
-  [_ store owner tx-hash]
-  (funding-effects/resolve-hyperevm-in-flight-receipt!
-   {:store store
-    :owner owner
-    :tx-hash tx-hash
-    :dispatch! nxr/dispatch
-    :set-timeout-fn platform/set-timeout!
-    :now-ms-fn platform/now-ms
-    :show-toast! order-adapters/show-order-feedback-toast!}))
+(def fetch-hyperevm-in-flight-receipt-effect
+  (funding-runtime/lazy-effect-handler :fetch-hyperevm-in-flight-receipt))
 
-(defn wallet-watch-asset-effect
-  [_ store request]
-  (funding-effects/wallet-watch-asset!
-   {:store store
-    :request request
-    :show-toast! order-adapters/show-order-feedback-toast!}))
+(def wallet-watch-asset-effect
+  (funding-runtime/lazy-effect-handler :wallet-watch-asset))

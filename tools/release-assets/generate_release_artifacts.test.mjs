@@ -41,6 +41,7 @@ import {
   generateReleaseArtifacts,
   hashContent,
   normalizeModuleUriToRelativeJsPath,
+  resolveBootModuleChain,
   resolveReleaseBuildInfo,
   resolveReleaseBuildId,
   rewriteMainModuleLoaderRuntime,
@@ -48,6 +49,11 @@ import {
   routePathToOutputHtmlPath,
 } from "./generate_release_artifacts.mjs";
 import { writeBuildIdFile } from "./write_build_id_file.mjs";
+import {
+  MAIN_SCRIPT_BOOT_LOADER_SOURCE,
+  MAIN_SCRIPT_SRC_ATTRIBUTE,
+  extractMainScriptBootHrefs,
+} from "./main_script_boot_loader.mjs";
 
 const SAMPLE_CANONICAL_ORIGIN = "https://app.hyperopen.example";
 const SAMPLE_ROUTE_TITLE = "Trade perpetuals on Hyperliquid with an open-source client";
@@ -64,6 +70,20 @@ const SAMPLE_RELEASE_APP_SHELL_MARKUP = [
   "</div>",
 ].join("\n");
 const SAMPLE_RELEASE_METADATA_SCRIPT_HREF = "/js/release-route-metadata.js";
+const SAMPLE_BOOT_LOADER_SCRIPT_HREF = "/js/boot.BOOTHASH.js";
+
+function extractExternalScriptTags(documentHtml) {
+  return [...documentHtml.matchAll(/<script\b[^>]*>/gi)]
+    .map((match) => match[0])
+    .filter((tag) => /\bsrc=/.test(tag));
+}
+
+function assertBootsMainAfterRouteMetadata(documentHtml, { bootLoaderHref, mainScriptHref }) {
+  assert.deepEqual(extractExternalScriptTags(documentHtml), [
+    `<script defer src="${SAMPLE_RELEASE_METADATA_SCRIPT_HREF}">`,
+    `<script defer src="${bootLoaderHref}" ${MAIN_SCRIPT_SRC_ATTRIBUTE}="${mainScriptHref}">`,
+  ]);
+}
 const STATIC_ROUTE_PATHS = [
   "/",
   "/trade",
@@ -206,7 +226,11 @@ async function writeFixtureFile(root, relativePath, content, missingRelativePath
 
 async function writeReleaseFixture(
   sourceRoot,
-  { mainReleaseBundle = SAMPLE_MAIN_RELEASE_BUNDLE, missingRelativePaths = [] } = {}
+  {
+    mainReleaseBundle = SAMPLE_MAIN_RELEASE_BUNDLE,
+    missingRelativePaths = [],
+    bootLibraryModule = false,
+  } = {}
 ) {
   const missing = new Set(missingRelativePaths);
 
@@ -222,16 +246,32 @@ async function writeReleaseFixture(
     sourceRoot,
     path.join("js", "manifest.json"),
     JSON.stringify([
-      { "module-id": "main", "output-name": "main.HASH.js" },
+      ...(bootLibraryModule
+        ? [{ "module-id": "boot_lib", "output-name": "boot_lib.ROOT.js" }]
+        : []),
+      {
+        "module-id": "main",
+        "output-name": "main.HASH.js",
+        ...(bootLibraryModule ? { "depends-on": ["boot_lib"] } : {}),
+      },
       { "module-id": "trade_chart", "output-name": "trade_chart.CHUNK.js" },
     ]),
     missing
   );
+  if (bootLibraryModule) {
+    await writeFixtureFile(
+      sourceRoot,
+      path.join("js", "boot_lib.ROOT.js"),
+      mainReleaseBundle,
+      missing
+    );
+  }
   const lazyRouteModuleNames = [
     "account_surfaces",
     "account_orders",
     "account_positions_outcomes",
     "charts_shared",
+    "vol_range",
     "portfolio_route",
     "leaderboard_route",
     "vaults_route",
@@ -260,7 +300,7 @@ async function writeReleaseFixture(
   await writeFixtureFile(
     sourceRoot,
     path.join("js", "main.HASH.js"),
-    mainReleaseBundle,
+    bootLibraryModule ? "console.log('main');\n" : mainReleaseBundle,
     missing
   );
   await writeFixtureFile(
@@ -334,6 +374,7 @@ test("rewriteAppIndexHtml replaces the default stylesheet href and injects route
   const rewritten = rewriteAppIndexHtml(buildSampleIndexHtml(), {
     cssHref: "/css/main.ABC123.css",
     releaseMetadataScriptHref: SAMPLE_RELEASE_METADATA_SCRIPT_HREF,
+    bootLoaderScriptHref: SAMPLE_BOOT_LOADER_SCRIPT_HREF,
     mainScriptHref: "/js/main.HASH.js",
     title: SAMPLE_ROUTE_TITLE,
     description: SAMPLE_ROUTE_DESCRIPTION,
@@ -352,11 +393,10 @@ test("rewriteAppIndexHtml replaces the default stylesheet href and injects route
   );
   assert.match(rewritten, /href="\/css\/main\.ABC123\.css"/);
   assert.doesNotMatch(rewritten, /href="\/css\/main\.css"/);
-  assert.match(
-    rewritten,
-    /<script defer src="\/js\/release-route-metadata\.js"><\/script>/
-  );
-  assert.match(rewritten, /<script defer src="\/js\/main\.HASH\.js"><\/script>/);
+  assertBootsMainAfterRouteMetadata(rewritten, {
+    bootLoaderHref: SAMPLE_BOOT_LOADER_SCRIPT_HREF,
+    mainScriptHref: "/js/main.HASH.js",
+  });
   assert.doesNotMatch(rewritten, /manifestUrl/);
   assert.doesNotMatch(rewritten, /hyperopen-site-metadata/);
   assert.deepEqual(extractInlineScriptBodies(rewritten), [THEME_PRELOAD_INLINE_SOURCE]);
@@ -684,13 +724,33 @@ test("generateReleaseArtifacts assembles deterministic route-specific release pa
   assert.ok(!result.generatedRouteHtmlFiles.includes(path.join("portfolio", "index.html")));
 
   assert.match(generatedTrade, new RegExp(`href="${result.cssHref.replace(".", "\\.")}"`));
-  assert.match(
-    generatedTrade,
-    new RegExp(
-      `<script defer src="${escapeRegex(result.releaseMetadataScriptHref)}"><\\/script>`
-    )
+  assert.equal(result.releaseMetadataScriptHref, SAMPLE_RELEASE_METADATA_SCRIPT_HREF);
+  assert.equal(
+    result.bootLoaderScriptHref,
+    `/js/${fingerprintFileName("boot.js", hashContent(MAIN_SCRIPT_BOOT_LOADER_SOURCE))}`
   );
-  assert.match(generatedTrade, /<script defer src="\/js\/main\.HASH\.js"><\/script>/);
+  assert.equal(
+    await fs.readFile(path.join(outputRoot, result.bootLoaderScriptHref), "utf8"),
+    MAIN_SCRIPT_BOOT_LOADER_SOURCE
+  );
+  for (const generatedHtml of [generatedRootIndex, generatedTrade, generatedPortfolio, generatedApi]) {
+    assertBootsMainAfterRouteMetadata(generatedHtml, {
+      bootLoaderHref: result.bootLoaderScriptHref,
+      mainScriptHref: "/js/main.HASH.js",
+    });
+    assert.match(
+      generatedHtml,
+      /<link rel="preload" as="script" href="\/js\/main\.HASH\.js" data-hyperopen-perf="main-preload" \/>/
+    );
+  }
+  assert.ok(
+    generatedTrade.indexOf('data-hyperopen-perf="main-preload"') <
+      generatedTrade.indexOf('data-hyperopen-perf="font-preload"')
+  );
+  assert.ok(
+    generatedTrade.indexOf('data-hyperopen-perf="main-preload"') <
+      generatedTrade.indexOf('data-hyperopen-perf="module-preload"')
+  );
   assert.doesNotMatch(generatedTrade, /manifestUrl/);
   assert.doesNotMatch(generatedTrade, /hyperopen-site-metadata/);
   assert.deepEqual(extractInlineScriptBodies(generatedTrade), [THEME_PRELOAD_INLINE_SOURCE]);
@@ -708,11 +768,24 @@ test("generateReleaseArtifacts assembles deterministic route-specific release pa
   );
   assert.match(
     generatedTrade,
-    /<link rel="preload" as="font" type="font\/woff2" href="\/fonts\/InterVariable\.woff2" crossorigin data-hyperopen-perf="font-preload" \/>/
+    /<link rel="preload" as="font" type="font\/woff2" href="\/fonts\/InterVariable-latin\.woff2" crossorigin data-hyperopen-perf="font-preload" \/>/
+  );
+  assert.equal(
+    generatedTrade.match(/data-hyperopen-perf="font-preload"/g).length,
+    1,
+    "only the Latin Inter subset is preloaded; the full font and JetBrains Mono load on demand"
   );
   assert.match(
     generatedPortfolio,
     /<link rel="preload" as="script" href="\/js\/portfolio_route\.CHUNK\.js" data-hyperopen-perf="module-preload" \/>/
+  );
+  assert.match(
+    generatedPortfolio,
+    /<link rel="preload" as="script" href="\/js\/vol_range\.CHUNK\.js" data-hyperopen-perf="module-preload" \/>/
+  );
+  assert.doesNotMatch(
+    generatedTrade,
+    /<link rel="preload" as="script" href="\/js\/vol_range\.CHUNK\.js"/
   );
   assert.doesNotMatch(
     generatedPortfolio,
@@ -845,6 +918,7 @@ test("generateReleaseArtifacts assembles deterministic route-specific release pa
     "/js/account_positions_outcomes.CHUNK.js",
     "/js/account_surfaces.CHUNK.js",
     "/js/api_wallets_route.CHUNK.js",
+    result.bootLoaderScriptHref,
     "/js/charts_shared.CHUNK.js",
     "/js/earn_route.CHUNK.js",
     "/js/funding_comparison_route.CHUNK.js",
@@ -854,6 +928,7 @@ test("generateReleaseArtifacts assembles deterministic route-specific release pa
     "/js/staking_route.CHUNK.js",
     "/js/trade_chart.CHUNK.js",
     "/js/vaults_route.CHUNK.js",
+    "/js/vol_range.CHUNK.js",
   ]);
   assert.deepEqual(result.releaseJavaScriptFiles, [
     "account_orders.CHUNK.js",
@@ -873,6 +948,7 @@ test("generateReleaseArtifacts assembles deterministic route-specific release pa
     "trade_chart.CHUNK.js",
     "vault_detail_worker.js",
     "vaults_route.CHUNK.js",
+    "vol_range.CHUNK.js",
   ]);
   assert.equal(result.releaseMetadataScriptHref, `/${RELEASE_ROUTE_METADATA_SCRIPT_PATH}`);
   assert.equal(result.securityHeadersPath, path.join(outputRoot, "_headers"));
@@ -935,6 +1011,13 @@ test("generateReleaseArtifacts assembles deterministic route-specific release pa
   );
   assert.doesNotMatch(generatedHeaders, /\/js\/module-loader\.json\n  ! Cache-Control/);
   assert.doesNotMatch(generatedHeaders, /\/js\/release-route-metadata\.js\n  ! Cache-Control/);
+  assert.match(
+    generatedHeaders,
+    new RegExp(
+      `^${escapeRegex(result.bootLoaderScriptHref)}\\n  ! Cache-Control\\n  Cache-Control: ${escapeRegex(IMMUTABLE_CACHE_CONTROL)}`,
+      "m"
+    )
+  );
 
   await assert.rejects(fs.access(path.join(outputRoot, "css", "main.css")));
   await assert.rejects(fs.access(path.join(outputRoot, "js", "manifest.json")));
@@ -1013,7 +1096,7 @@ test("generateReleaseArtifacts fails closed when the main module loader runtime 
 
   await assert.rejects(
     generateReleaseArtifacts({ sourceRoot, outputRoot }),
-    /Expected the main module to contain the shadow-cljs eval-based loader runtime/
+    /Expected the root boot module to contain the shadow-cljs eval-based loader runtime/
   );
 });
 
@@ -1042,6 +1125,7 @@ test("rewriteAppIndexHtml works against the real tracked app entry", async () =>
   const rewritten = rewriteAppIndexHtml(realIndexHtml, {
     cssHref: "/css/main.TEST.css",
     releaseMetadataScriptHref: SAMPLE_RELEASE_METADATA_SCRIPT_HREF,
+    bootLoaderScriptHref: SAMPLE_BOOT_LOADER_SCRIPT_HREF,
     mainScriptHref: "/js/main.TEST.js",
     title: SAMPLE_ROUTE_TITLE,
     description: SAMPLE_ROUTE_DESCRIPTION,
@@ -1055,11 +1139,10 @@ test("rewriteAppIndexHtml works against the real tracked app entry", async () =>
     SAMPLE_ROUTE_DESCRIPTION
   );
   assert.match(rewritten, /href="\/css\/main\.TEST\.css"/);
-  assert.match(
-    rewritten,
-    /<script defer src="\/js\/release-route-metadata\.js"><\/script>/
-  );
-  assert.match(rewritten, /<script defer src="\/js\/main\.TEST\.js"><\/script>/);
+  assertBootsMainAfterRouteMetadata(rewritten, {
+    bootLoaderHref: SAMPLE_BOOT_LOADER_SCRIPT_HREF,
+    mainScriptHref: "/js/main.TEST.js",
+  });
   assert.match(rewritten, /rel="canonical"/);
   assert.match(rewritten, /data-hyperopen-route-shell="trade"/);
   assert.doesNotMatch(rewritten, /manifestUrl/);
@@ -1067,4 +1150,75 @@ test("rewriteAppIndexHtml works against the real tracked app entry", async () =>
   assert.doesNotMatch(rewritten, /<script\b[^>]*src=["']\/theme-preload\.js["']/i);
   assert.doesNotMatch(rewritten, new RegExp(RELEASE_SEO_PLACEHOLDER));
   assert.doesNotMatch(rewritten, new RegExp(RELEASE_APP_SHELL_PLACEHOLDER));
+});
+
+test("resolveBootModuleChain orders main's transitive dependencies before main", () => {
+  const chain = resolveBootModuleChain([
+    { "module-id": "trade_chart", "output-name": "trade_chart.C.js", "depends-on": ["main"] },
+    { "module-id": "main", "output-name": "main.M.js", "depends-on": ["boot_domain"] },
+    { "module-id": "boot_domain", "output-name": "boot_domain.D.js", "depends-on": [":boot_lib"] },
+    { "module-id": "boot_lib", "output-name": "boot_lib.L.js", "depends-on": null },
+  ]);
+
+  assert.deepEqual(
+    chain.map((moduleInfo) => moduleInfo["output-name"]),
+    ["boot_lib.L.js", "boot_domain.D.js", "main.M.js"]
+  );
+});
+
+test("resolveBootModuleChain is just main when main is the root module", () => {
+  assert.deepEqual(
+    resolveBootModuleChain([{ "module-id": "main", "output-name": "main.M.js" }]).map(
+      (moduleInfo) => moduleInfo["module-id"]
+    ),
+    ["main"]
+  );
+});
+
+test("resolveBootModuleChain rejects missing modules and dependency cycles", () => {
+  assert.throws(() => resolveBootModuleChain([]), /main module output/);
+  assert.throws(
+    () => resolveBootModuleChain([{ "module-id": "main", "output-name": "main.M.js", "depends-on": ["gone"] }]),
+    /no output for module "gone"/
+  );
+  assert.throws(
+    () =>
+      resolveBootModuleChain([
+        { "module-id": "main", "output-name": "main.M.js", "depends-on": ["a"] },
+        { "module-id": "a", "output-name": "a.A.js", "depends-on": ["main"] },
+      ]),
+    /dependency cycle/
+  );
+});
+
+test("generateReleaseArtifacts boots main's dependency modules in order and patches the root module's loader", async () => {
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "hyperopen-release-chain-"));
+  const sourceRoot = path.join(tempRoot, "source");
+  const outputRoot = path.join(tempRoot, "output");
+  await writeReleaseFixture(sourceRoot, { bootLibraryModule: true });
+
+  const result = await generateReleaseArtifacts({
+    sourceRoot,
+    outputRoot,
+    canonicalOrigin: SAMPLE_CANONICAL_ORIGIN,
+  });
+  const trade = await fs.readFile(path.join(outputRoot, "trade.html"), "utf8");
+
+  assert.equal(result.mainScriptHref, "/js/main.HASH.js");
+  assert.deepEqual(extractMainScriptBootHrefs(trade).scriptHrefs, [
+    "/js/boot_lib.ROOT.js",
+    "/js/main.HASH.js",
+  ]);
+  assert.ok(
+    trade.indexOf('href="/js/boot_lib.ROOT.js" data-hyperopen-perf="main-preload"') <
+      trade.indexOf('href="/js/main.HASH.js" data-hyperopen-perf="main-preload"')
+  );
+  assert.match(
+    await fs.readFile(path.join(outputRoot, "js", "boot_lib.ROOT.js"), "utf8"),
+    /var loaderManager=new Tca;loaderManager\.tk=!0;/
+  );
+  assert.equal(
+    await fs.readFile(path.join(outputRoot, "js", "main.HASH.js"), "utf8"),
+    "console.log('main');\n"
+  );
 });

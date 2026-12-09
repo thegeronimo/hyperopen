@@ -90,14 +90,15 @@
     (let [from-8 (atom {:version 8 :stores pre-ledger-stores})
           at-9 (atom {:version 9 :stores (conj pre-ledger-stores "other-branch-store")})
           fail! (async-support/unexpected-error done)]
-      (is (= 9 indexed-db/app-db-version))
+      (is (= 10 indexed-db/app-db-version))
       (-> (with-indexed-db-api
             (versioned-indexed-db from-8)
             (fn []
               (.then (indexed-db/open-db!)
                      (fn [db]
-                       (is (= 9 (.-version db)) "a version 8 database upgrades to 9")
+                       (is (= 10 (.-version db)) "a version 8 database upgrades to 10")
                        (is (contains? (:stores @from-8) indexed-db/vol-range-ledger-store))
+                       (is (contains? (:stores @from-8) indexed-db/strategies-journal-store) "the strategies stores are created")
                        (is (contains? (:stores @from-8) indexed-db/vol-range-journal-store) "the journal is kept")))))
           (.then (fn [_]
                    (with-indexed-db-api
@@ -106,7 +107,8 @@
                        (.then (indexed-db/open-db!)
                               (fn [db]
                                 (is (= 10 (.-version db))
-                                    "a version 9 database without the ledger store is upgraded past it")
+                                    "a version 9 database without the ledger store is upgraded to the app version")
+                                (is (contains? (:stores @at-9) indexed-db/strategies-sleeves-store))
                                 (is (contains? (:stores @at-9) indexed-db/vol-range-ledger-store))
                                 (is (contains? (:stores @at-9) "other-branch-store"))))))))
           (.then (fn [_] (done)))

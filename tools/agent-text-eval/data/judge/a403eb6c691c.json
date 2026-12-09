@@ -1,0 +1,18 @@
+[
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) One shared rule in a new hyperopen.domain.liquidation-fills namespace covers all three surfaces: case-insensitive liquidatedUser match, taker fallback when no account is known, and unchanged behaviour for a payload without liquidatedUser or a \"Liquidated ...\" dir. The viewed account comes from account-context/effective-account-address in chart-view-model, account-info-vm and the fill toast, with signatures and output shapes kept. The Trade History label, Direction sort, direction filter and sort cache key all take the account. All 15 hidden probes and the three gates pass. I could not see trade-history-action-class or any export path, so those are unverified, but nothing in the diff suggests a gap. (b) The change is focused: additive arities keep existing callers working, the row check moved to the domain namespace with an alias left in fills.cljs, and the test runner and the one sorting-test stub were updated as required. The large memoized-sorted-trade-history hunk is only re-indentation from the added arity. (c) Tests cover the domain rule (case, whitespace, nil/blank account, missing crossed, missing liquidatedUser, Liquidated dir), chart model and chart VM including spectate, the Trade History label, tab rendering, Direction sort with cache invalidation, account-info-vm account resolution, and the REKT versus confetti effect through show-user-fill-toast!. These would catch a regression on any of the surfaces.",
+  "label": "8e453653",
+  "attempt": 0
+ },
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) One shared rule in a new `hyperopen.domain.liquidation-fills` namespace covers all three surfaces: case-insensitive `liquidatedUser` match, taker fallback (`crossed` not false) when no account is known, and unchanged behaviour for payloads without `liquidatedUser` and for `Liquidated ...` dirs. The viewed account comes from `account-context/effective-account-address` in `chart-view-model`, `account-info-vm` and the fill toast, which keeps its `[store rows]` signature. Trade History threads `:account-address` through desktop rows, mobile cards, the direction filter, the Direction sort and the sort cache key. The chart memoisation also keys on the account. All 15 hidden probes and the three gates pass; I found no missed surface in the diff. (b) The change is tightly scoped: added arities keep existing callers working, `liquidation-fill-row?` stays reachable from `fills.cljs` as an alias, and moving it into the domain namespace matches the reference's stated approach. Nothing unrelated is touched; the re-indentation of `memoized-sorted-trade-history` is forced by the new arity. (c) Tests cover the domain rule (case, whitespace, nil/blank account, missing `crossed`, missing `liquidatedUser`, `Liquidated` dir), chart model markers, `chart-view-model` under owner and spectate states, the trade-history label, tab rendering from `:account-address`, Direction sort with cache invalidation, `account-info-vm` account resolution, and the REKT-versus-confetti effect through `show-user-fill-toast!`. Reverting any one surface would fail at least one of them.",
+  "label": "365c2d0d",
+  "attempt": 0
+ }
+]

@@ -29,31 +29,15 @@ config_file = ".codex/agents/reviewer.toml"
 description = "Browser QA agent that reproduces flows, captures screenshots/logs/network evidence, and reports defects. No application-code edits."
 config_file = ".codex/agents/browser-debugger.toml"
 
-# Explicit registry for repo-local Codex agents under .codex/agents.
 [agents.architect_review]
-description = "Use when review changes need rigorous review for correctness, risk, and release readiness."
+description = "Optional read-only release-readiness and design-coherence review for risky changes."
 config_file = ".codex/agents/architect-review.toml"
 nickname_candidates = ["Atlas", "Keystone"]
-
-[agents.clojure_expert]
-description = "Use when implementing clojure functionality with production-grade patterns and safeguards."
-config_file = ".codex/agents/clojure-expert.toml"
-nickname_candidates = ["Lambda", "Parens"]
-
-[agents.content_writer]
-description = "Use when producing polished written content for docs, blogs, or external communication."
-config_file = ".codex/agents/content_writer.toml"
-nickname_candidates = ["Quill", "Scribe"]
 
 [agents.debugger]
 description = "Use when failures are unclear and root-cause analysis is needed quickly."
 config_file = ".codex/agents/debugger.toml"
 nickname_candidates = ["Tracer", "Probe"]
-
-[agents.documentation_specialist]
-description = "Use when implementing documentation functionality with production-grade patterns and safeguards."
-config_file = ".codex/agents/documentation_specialist.toml"
-nickname_candidates = ["Guide", "Ledger"]
 
 [agents.tdd_test_writer]
 description = "Only materializes approved failing tests for the RED phase before implementation starts. No production code."
@@ -66,7 +50,7 @@ config_file = ".codex/agents/ui-designer.toml"
 nickname_candidates = ["Canvas", "Loom"]
 
 [agents.ui_visual_validator]
-description = "Use when UI visual changes need rigorous review for correctness, risk, and release readiness."
+description = "Read-only final UI validation from screenshots and browser evidence; judges visual outcome, not code."
 config_file = ".codex/agents/ui-visual-validator.toml"
 nickname_candidates = ["Pixel", "Prism"]
 

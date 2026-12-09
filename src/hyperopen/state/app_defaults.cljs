@@ -1,12 +1,13 @@
 (ns hyperopen.state.app-defaults
-  (:require [hyperopen.borrow-lend.defaults :as borrow-lend-defaults]
+  (:require [hyperopen.strategies.defaults :as strategies-defaults]
+            [hyperopen.borrow-lend.defaults :as borrow-lend-defaults]
             [hyperopen.account.history.position-margin :as position-margin]
             [hyperopen.account.history.position-reduce :as position-reduce]
             [hyperopen.account.history.position-tpsl :as position-tpsl]
             [hyperopen.account-tab-modules :as account-tab-modules]
             [hyperopen.account.context :as account-context]
             [hyperopen.api-wallets.application.ui-state :as api-wallets-ui-state]
-            [hyperopen.funding.actions :as funding-actions]
+            [hyperopen.funding.domain.modal-defaults :as funding-modal-defaults]
             [hyperopen.hyperevm.domain.balances :as hyperevm-balances]
             [hyperopen.i18n.locale :as i18n-locale]
             [hyperopen.order.cancel-visible-confirmation :as cancel-visible-confirmation]
@@ -494,7 +495,7 @@
    :margin-rec (margin-rec-state/default-state)
    :pnl-share (pnl-share-actions/default-pnl-share-state)
    :hyperevm (hyperevm-balances/default-state)
-   :funding-ui {:modal (funding-actions/default-funding-modal-state)
+   :funding-ui {:modal (funding-modal-defaults/default-funding-modal-state)
                 :tooltip {:visible-id nil
                           :pinned-id nil}
                 :hypothetical-position-by-coin {}}
@@ -504,6 +505,7 @@
    :funding-comparison (default-funding-comparison-state)
    :staking-ui (default-staking-ui-state)
    :staking (default-staking-state)
+   :strategies (strategies-defaults/state)
    :borrow-lend-ui (borrow-lend-defaults/ui-state)
    :borrow-lend (borrow-lend-defaults/state)
    :api-wallets-ui (default-api-wallets-ui-state)

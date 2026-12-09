@@ -20,6 +20,13 @@
 - `hyperopen.funding.predictability`
   Funding predictability calculations consumed by funding UI and related projections.
 
+## Lazy Loading
+
+- `hyperopen.funding.actions`, `hyperopen.funding.effects` and everything they require ship in the lazy `:funding_modal` shadow module, with the modal views. `hyperopen.runtime.funding-module` exports the module's action handlers, workflow effect handlers and Transfer capacity index.
+- `:main` reaches them only through `hyperopen.funding-modules.runtime`: an action dispatched before the module loads emits `:effects/load-funding-module-then-dispatch`, which loads the module and dispatches the same action once. The module loader retries a failed fetch on its own, and dispatches queue on the pending load. If the load finally rejects, the queued action shows an error toast, and the next dispatch starts a new load.
+- What stays eager: `hyperopen.funding.domain.modal-defaults` (the app default state), `hyperopen.funding.repay` (Balances-tab repay action and effect), `history-cache` and `predictability` (trade-route funding tooltip), plus the domain namespaces that eager views require directly.
+- Never require `hyperopen.funding.actions`, `hyperopen.funding.effects` or `funding.application.*` from a `:main` namespace. That pulls the workflow back into the boot bundle.
+
 ## Dependency Rules
 
 - Allowed:

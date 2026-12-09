@@ -1,7 +1,8 @@
 (ns hyperopen.vol-range.application.plan-margin
   "Perp margin for the Vol Range planning core: the margin refusals and the
   sell room the percent shortcuts size from. Pure; split from `plan-core`."
-  (:require [hyperopen.domain.trading.precision :as precision]
+  (:require [clojure.string :as str]
+            [hyperopen.domain.trading.precision :as precision]
             [hyperopen.vol-range.application.display :as display]
             [hyperopen.vol-range.contracts :as contracts]))
 
@@ -23,7 +24,7 @@
                     (str "These sells are larger than your " (:closing flip)
                          (when base-symbol (str " " base-symbol)) " long: they would close it and open a "
                          (:opening flip) (when base-symbol (str " " base-symbol)) " short. "))
-        account (if (seq dex) (str "your " dex " perps account") "your perps account")
+        account (if (str/blank? dex) "your perps account" (str "your " (str/trim dex) " perps account"))
         lev (d leverage)
         avail (d available)]
     (if (precision/zero-dec? avail)

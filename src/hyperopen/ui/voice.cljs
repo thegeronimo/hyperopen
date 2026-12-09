@@ -1,7 +1,7 @@
 (ns hyperopen.ui.voice
   "Theme-keyed UI copy (the app's voice).
 
-   Tokens restyle pixels (docs/THEMING.md); this catalog restyles words.
+   Tokens restyle pixels; this catalog restyles words.
    `:default` holds the canonical copy — sync-tested against the surfaces
    that own those strings (header nav, account-info tab registry) so the
    two can never drift. Other voices override per label key and fall back
@@ -27,6 +27,7 @@
    :nav/vaults {:default "Vaults" :degen "Vaults (LOL)"}
    :nav/earn {:default "Earn" :degen "Earn (Yield Farm)"}
    :nav/staking {:default "Staking" :degen "Staking (Zzz)"}
+   :nav/strategies {:default "Strategies" :degen "Strategies (Autopilot)"}
    :nav/referrals {:default "Referrals" :degen "Referrals (Spam)"}
    :nav/leaderboard {:default "Leaderboard" :degen "Leaderboard (Flex)"}
    :nav/api {:default "API" :degen "API (Nerds)"}

@@ -10,6 +10,8 @@
             [hyperopen.platform :as platform]
             [hyperopen.runtime.effect-adapters :as effect-adapters]
             [hyperopen.runtime.effect-adapters.funding :as funding-adapters]
+            [hyperopen.runtime.effect-adapters.funding-workflow :as funding-workflow]
+            [hyperopen.runtime.funding-module :as funding-module]
             [hyperopen.runtime.effect-adapters.common :as common]
             [hyperopen.test-support.async :as async-support]))
 
@@ -18,12 +20,10 @@
                   effect-adapters/sync-active-asset-funding-predictability))
   (is (identical? funding-adapters/api-fetch-predicted-fundings-effect
                   effect-adapters/api-fetch-predicted-fundings-effect))
-  (is (identical? funding-adapters/api-fetch-hyperunit-fee-estimate-effect
-                  effect-adapters/api-fetch-hyperunit-fee-estimate-effect))
-  (is (identical? funding-adapters/api-fetch-hyperunit-withdrawal-queue-effect
-                  effect-adapters/api-fetch-hyperunit-withdrawal-queue-effect)))
+  (is (fn? effect-adapters/api-fetch-hyperunit-fee-estimate-effect))
+  (is (fn? effect-adapters/api-fetch-hyperunit-withdrawal-queue-effect)))
 
-(deftest funding-submit-wrappers-inject-order-toast-seam-test
+(deftest funding-module-submit-effects-inject-order-toast-seam-test
   (let [runtime-store (atom {})
         request {:coin "BTC"}
         send-call (atom nil)
@@ -54,14 +54,15 @@
                                     :store store*
                                     :request request*
                                     :opts opts}))]
-      (with-redefs [funding-adapters/api-submit-funding-send-effect capture-send-call!
-                    funding-adapters/api-submit-funding-transfer-effect capture-transfer-call!
-                    funding-adapters/api-submit-funding-withdraw-effect capture-withdraw-call!
-                    funding-adapters/api-submit-funding-deposit-effect capture-deposit-call!]
-        (effect-adapters/api-submit-funding-send-effect nil runtime-store request)
-        (effect-adapters/api-submit-funding-transfer-effect nil runtime-store request)
-        (effect-adapters/api-submit-funding-withdraw-effect nil runtime-store request)
-        (effect-adapters/api-submit-funding-deposit-effect nil runtime-store request)))
+      (with-redefs [funding-workflow/api-submit-funding-send-effect capture-send-call!
+                    funding-workflow/api-submit-funding-transfer-effect capture-transfer-call!
+                    funding-workflow/api-submit-funding-withdraw-effect capture-withdraw-call!
+                    funding-workflow/api-submit-funding-deposit-effect capture-deposit-call!]
+        (let [module-effects (funding-module/effect-deps)]
+          ((:api-submit-funding-send module-effects) nil runtime-store request)
+          ((:api-submit-funding-transfer module-effects) nil runtime-store request)
+          ((:api-submit-funding-withdraw module-effects) nil runtime-store request)
+          ((:api-submit-funding-deposit module-effects) nil runtime-store request))))
     (doseq [{:keys [ctx store request opts]} [@send-call
                                               @transfer-call
                                               @withdraw-call
@@ -158,9 +159,9 @@
       (is (= :predicted-result
              (funding-adapters/api-fetch-predicted-fundings-effect nil store)))
       (is (= :fee-estimate-result
-             (funding-adapters/api-fetch-hyperunit-fee-estimate-effect nil store)))
+             (funding-workflow/api-fetch-hyperunit-fee-estimate-effect nil store)))
       (is (= :withdrawal-queue-result
-             (funding-adapters/api-fetch-hyperunit-withdrawal-queue-effect nil store))))
+             (funding-workflow/api-fetch-hyperunit-withdrawal-queue-effect nil store))))
     (let [captured (into {} (map (juxt first second) @calls))]
       (is (= store (get-in captured [:predicted :store])))
       (is (identical? api/request-predicted-fundings!
@@ -298,13 +299,13 @@
                     (swap! calls conj [:deposit-default deps])
                     :deposit-result)]
       (is (= :transfer-result
-             (funding-adapters/api-submit-funding-transfer-effect nil store {:id :transfer-default})))
+             (funding-workflow/api-submit-funding-transfer-effect nil store {:id :transfer-default})))
       (is (= :send-result
-             (funding-adapters/api-submit-funding-send-effect nil store {:id :send-default})))
+             (funding-workflow/api-submit-funding-send-effect nil store {:id :send-default})))
       (is (= :withdraw-result
-             (funding-adapters/api-submit-funding-withdraw-effect nil store {:id :withdraw-default})))
+             (funding-workflow/api-submit-funding-withdraw-effect nil store {:id :withdraw-default})))
       (is (= :deposit-result
-             (funding-adapters/api-submit-funding-deposit-effect nil store {:id :deposit-default}))))
+             (funding-workflow/api-submit-funding-deposit-effect nil store {:id :deposit-default}))))
     (with-redefs [funding-workflow-effects/api-submit-funding-transfer!
                   (fn [deps]
                     (swap! calls conj [:transfer-custom deps])
@@ -322,25 +323,25 @@
                     (swap! calls conj [:deposit-custom deps])
                     :deposit-result)]
       (is (= :transfer-result
-             (funding-adapters/api-submit-funding-transfer-effect
+             (funding-workflow/api-submit-funding-transfer-effect
               nil
               store
               {:id :transfer-custom}
               {:show-toast! custom-show-toast!})))
       (is (= :send-result
-             (funding-adapters/api-submit-funding-send-effect
+             (funding-workflow/api-submit-funding-send-effect
               nil
               store
               {:id :send-custom}
               {:show-toast! custom-show-toast!})))
       (is (= :withdraw-result
-             (funding-adapters/api-submit-funding-withdraw-effect
+             (funding-workflow/api-submit-funding-withdraw-effect
               nil
               store
               {:id :withdraw-custom}
               {:show-toast! custom-show-toast!})))
       (is (= :deposit-result
-             (funding-adapters/api-submit-funding-deposit-effect
+             (funding-workflow/api-submit-funding-deposit-effect
               nil
               store
               {:id :deposit-custom}

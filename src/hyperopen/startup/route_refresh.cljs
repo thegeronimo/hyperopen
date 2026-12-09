@@ -9,6 +9,7 @@
             [hyperopen.referrals.actions :as referrals-actions]
             [hyperopen.router :as router]
             [hyperopen.staking.actions :as staking-actions]
+            [hyperopen.strategies.actions :as strategies-actions]
             [hyperopen.subaccounts.actions :as subaccounts-actions]
             [hyperopen.vaults.infrastructure.routes :as vault-routes]))
 
@@ -75,6 +76,9 @@
 
                      (staking-actions/staking-route? route)
                      [[:actions/load-staking-route route]]
+
+                     (strategies-actions/strategies-route? route)
+                     [[:actions/load-strategies-route route]]
 
                      (borrow-lend-actions/earn-route? route)
                      [[:actions/load-borrow-lend-route route]]

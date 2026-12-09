@@ -125,6 +125,35 @@
                     (is false (str "Unexpected error: " err))
                     (done)))))))
 
+(deftest request-asset-selector-markets-prefers-the-task-sliced-builder-test
+  (async done
+    (let [sync-calls (atom 0)
+          sliced-calls (atom [])
+          market {:key "perp:xyz:HO" :coin "xyz:HO" :symbol "HO-USDC"
+                  :quote "USDC" :market-type :perp :hip3? true}
+          deps (assoc (full-phase-deps (fn [_opts]
+                                         (js/Promise.resolve {"xyz:HO" {:display-name "DIESEL"}})))
+                      :build-market-state (fn [& _]
+                                            (swap! sync-calls inc)
+                                            {})
+                      :build-market-state! (fn [& args]
+                                             (swap! sliced-calls conj (vec args))
+                                             (js/Promise.resolve {:markets [market]
+                                                                  :market-by-key {"perp:xyz:HO" market}
+                                                                  :active-market market})))]
+      (-> (market-loader/request-asset-selector-markets! deps)
+          (.then (fn [{:keys [phase market-state]}]
+                   (is (= :full phase))
+                   (is (= 0 @sync-calls))
+                   (is (= 1 (count @sliced-calls)))
+                   (is (= ["xyz:HO" :full ["xyz"]] (subvec (first @sliced-calls) 0 3)))
+                   (is (= "DIESEL-USDC" (get-in market-state [:markets 0 :display-symbol])))
+                   (is (= "DIESEL-USDC" (get-in market-state [:active-market :display-symbol])))
+                   (done)))
+          (.catch (fn [err]
+                    (is false (str "Unexpected error: " err))
+                    (done)))))))
+
 (deftest request-asset-selector-markets-annotation-failure-keeps-catalog-test
   (async done
     (-> (market-loader/request-asset-selector-markets!

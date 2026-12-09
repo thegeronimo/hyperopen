@@ -1,0 +1,18 @@
+[
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) All four expected behaviours are covered. A perp long without a protected core now sizes from the long minus resting sells and can never flip. Short room (flat, short, core below zero) is fitted by a lot-quantised search against the real sell-rung notionals plus the quote fee, so 100% passes the margin check. The sell-side refusal names both quantities (\"close the 8 long and open a 30 short\"), including in the zero-margin branch. The nothing-to-sell hint mentions the long when resting sells cover it. Error code, side and hint code are unchanged, and spot is untouched. The margin check now treats only the long not already covered by resting sells as free to close, which is consistent with the new sizing. Probes pass 11/11 and all three gates pass. (b) The change is focused. Moving the perp margin code into a new namespace mirrors what the reference commit message describes for the namespace size limit. It reuses the existing precision helpers and error contracts, and registers the new test in the generated runner. The `cond->`/`as->` wiring with an inline `legs-for` closure is slightly dense but acceptable. (c) Tests cover both the planner and the action on app state: 8 \u2192 8, 8 with 3 resting \u2192 5, the 50% shortcut, the fully-covered hint and no-op, the typed-38 refusal message, and short-room cases (flat, short, negative core, with resting sells) asserting both that 100% passes and that one more lot fails. These would catch a regression in any of the fixed behaviours.",
+  "label": "0bf3a505",
+  "attempt": 0
+ },
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) All four expected behaviours are covered, with 11/11 probes and all three gates passing. A perp long with no core now sizes from min(available base, long minus resting sells), so the shortcut cannot flip the position. Short room (flat, short, core below zero) is fitted by a lot-quantised binary search against the same margin-need function the check uses, at actual rung prices plus the fee reserve, so 100% passes its own check. The typed-38 refusal stays `:plan/insufficient-margin` with side `:sell` and names both quantities; it also handles the partial case (\"5 of the 8 long\") and the zero-margin branch. The nothing-to-sell hint mentions the long when resting sells cover it. The margin check now also subtracts resting sells from the closable long, consistent with the shortcut. Minor: the binary search assumes monotonic fit, which is reasonable here.\n(b) The change is focused. Moving the perp margin code into a new namespace mirrors what the reference did for the namespace size limit, and the moved code is otherwise unchanged apart from the needed extensions. It reuses the existing precision helpers and error contracts, and spot paths are untouched. The inline `legs-for` and `sell-split` wiring in plan_core is a little dense but in keeping with the surrounding style.\n(c) The tests work at both planner and action level: 8 \u2192 8, 8 with 3 resting \u2192 5, 50% \u2192 4, and the fully covered long giving zero plus the hint text. The typed-38 test asserts the message regex, error count and side. Short-room cases (flat, short, negative core, negative core with resting sells) assert that 100% passes the margin check and that one more lot fails, and that flat 100% is under 30. The new namespace is registered in the generated runner. These would catch a regression of each behaviour in the issue.",
+  "label": "1849d22f",
+  "attempt": 0
+ }
+]

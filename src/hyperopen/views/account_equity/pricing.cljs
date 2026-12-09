@@ -11,8 +11,8 @@
    The nil discipline here is deliberate and load-bearing: a figure that cannot
    be converted contributes nothing rather than a zero, and a sum with no
    contributors is nil. A panel row with no derivable value must render \"--\";
-   a confident $0.00 over an account we failed to read is the failure
-   `docs/agent-guides/trading-ui-policy.md` forbids."
+   a confident $0.00 over an account we failed to read is a
+   fake zero shown as real data."
   (:require [clojure.string :as str]
             [hyperopen.asset-selector.markets :as asset-selector-markets]
             [hyperopen.domain.token-pricing :as token-pricing]

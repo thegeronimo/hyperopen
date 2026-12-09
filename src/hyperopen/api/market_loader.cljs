@@ -19,6 +19,7 @@
            request-perp-annotations!
            request-meta-and-asset-ctxs!
            build-market-state
+           build-market-state!
            log-fn]}]
   (let [phase (if (= :bootstrap (:phase opts)) :bootstrap :full)
         priority (if (= phase :bootstrap) :high :low)
@@ -65,17 +66,19 @@
                                         (meta-and-asset-ctxs-request-opts phase priority dex))))
                                 (into-array))
              spot-asset-ctxs (:spotAssetCtxs webdata2)]
-         (.then
-          (js/Promise.all perp-promises)
-          (fn [perp-results]
-            (let [market-state (-> (build-market-state active-asset
-                                                       phase
-                                                       dexs*
-                                                       spot-meta-loaded
-                                                       spot-asset-ctxs
-                                                       (array-seq perp-results)
-                                                       outcome-meta)
-                                   (perp-annotations/apply-perp-annotations annotations))]
-              {:phase phase
-               :spot-meta spot-meta-loaded
-               :market-state market-state}))))))))
+         (-> (js/Promise.all perp-promises)
+             (.then (fn [perp-results]
+                      ((or build-market-state! build-market-state)
+                       active-asset
+                       phase
+                       dexs*
+                       spot-meta-loaded
+                       spot-asset-ctxs
+                       (array-seq perp-results)
+                       outcome-meta)))
+             (.then (fn [market-state]
+                      {:phase phase
+                       :spot-meta spot-meta-loaded
+                       :market-state (perp-annotations/apply-perp-annotations
+                                      market-state
+                                      annotations)}))))))))

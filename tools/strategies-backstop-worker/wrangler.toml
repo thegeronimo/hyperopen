@@ -1,0 +1,19 @@
+name = "strategies-backstop"
+main = "src/index.mjs"
+compatibility_date = "2026-01-01"
+
+[triggers]
+crons = ["5 0 * * 1", "5 1 * * 1"]
+
+[[kv_namespaces]]
+binding = "STATUS"
+id = "REPLACE_ME"
+
+[vars]
+DEX = "xyz"
+UNIVERSE = ""
+CAP_BPS = "50"
+MAX_PASSES = "5"
+INFO_URL = "https://api.hyperliquid.xyz/info"
+EXCHANGE_URL = "https://api.hyperliquid.xyz/exchange"
+ALLOWED_ORIGIN = "https://hyperopen.xyz"

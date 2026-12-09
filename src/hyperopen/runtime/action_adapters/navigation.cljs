@@ -6,13 +6,15 @@
             [hyperopen.funding-comparison.actions :as funding-comparison-actions]
             [hyperopen.leaderboard.actions :as leaderboard-actions]
             [hyperopen.portfolio.actions :as portfolio-actions]
-            [hyperopen.portfolio.optimizer.actions :as portfolio-optimizer-actions]
+            [hyperopen.portfolio.optimizer.actions.draft-persistence :as optimizer-draft-persistence]
+            [hyperopen.portfolio.optimizer.actions.route :as optimizer-route-actions]
             [hyperopen.portfolio.routes :as portfolio-routes]
             [hyperopen.portfolio.vault-scope-load :as vault-scope-load]
             [hyperopen.referrals.actions :as referrals-actions]
             [hyperopen.route-modules :as route-modules]
             [hyperopen.router :as router]
             [hyperopen.staking.actions :as staking-actions]
+            [hyperopen.strategies.actions :as strategies-actions]
             [hyperopen.subaccounts.actions :as subaccounts-actions]
             [hyperopen.surface-modules :as surface-modules]
             [hyperopen.trade-modules :as trade-modules]
@@ -93,13 +95,13 @@
   [state normalized-path]
   (into []
         (concat (leaderboard-actions/load-leaderboard-route state normalized-path)
-                (portfolio-optimizer-actions/load-portfolio-optimizer-route state
-                                                                            normalized-path)
-                (portfolio-optimizer-actions/restore-or-preseed-portfolio-optimizer-draft
+                (optimizer-route-actions/load-portfolio-optimizer-route state normalized-path)
+                (optimizer-draft-persistence/restore-or-preseed-portfolio-optimizer-draft
                  state normalized-path)
                 (vault-actions/load-vault-route state normalized-path)
                 (funding-comparison-actions/load-funding-comparison-route state normalized-path)
                 (staking-actions/load-staking-route state normalized-path)
+                (strategies-actions/load-strategies-route state normalized-path)
                 (borrow-lend-actions/load-borrow-lend-route state normalized-path)
                 (referrals-actions/load-referrals-route state normalized-path)
                 (api-wallets-actions/load-api-wallet-route state normalized-path)

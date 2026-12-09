@@ -6,7 +6,7 @@
   (worst risks funded first when collateral runs short).
 
   Like the single-position recommendation panel this is a page-local,
-  recoverable control, so per docs/FRONTEND.md it is an anchored popover — not
+  recoverable control, so it is an anchored popover — not
   a full-screen modal."
   (:require [hyperopen.views.account-info.margin-rec-copy :as copy]
             [hyperopen.views.account-info.shared :as shared]

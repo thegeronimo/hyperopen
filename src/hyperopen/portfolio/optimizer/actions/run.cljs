@@ -2,16 +2,14 @@
   (:require [clojure.string :as str]
             [hyperopen.portfolio.optimizer.actions.common :as action-common]
             [hyperopen.portfolio.optimizer.actions.default-assumptions :as default-assumptions-actions]
+            [hyperopen.portfolio.optimizer.actions.route :as route-actions]
             [hyperopen.portfolio.optimizer.application.run-identity :as run-identity]
             [hyperopen.portfolio.optimizer.application.setup-readiness :as setup-readiness]
-            [hyperopen.portfolio.optimizer.application.tear-sheet.model :as tear-sheet-model]
-            [hyperopen.portfolio.optimizer.application.tear-sheet.sources :as tear-sheet-sources]
             [hyperopen.portfolio.optimizer.black-litterman-actions.common :as bl-common]
             [hyperopen.portfolio.optimizer.black-litterman-actions.editor-model :as bl-editor-model]
             [hyperopen.portfolio.optimizer.contracts :as contracts]
             [hyperopen.portfolio.optimizer.defaults :as optimizer-defaults]
-            [hyperopen.portfolio.optimizer.query-state :as optimizer-query-state]
-            [hyperopen.portfolio.routes :as portfolio-routes]))
+            [hyperopen.portfolio.optimizer.query-state :as optimizer-query-state]))
 
 (defn set-portfolio-optimizer-results-tab
   [_state tab]
@@ -171,46 +169,8 @@
       [[:effects/save contracts/scenario-save-modal-error-path nil]
        [:effects/save-portfolio-optimizer-scenario {:name scenario-name}]])))
 
-(defn- asset-selector-market-fetch-effects
-  [state]
-  (if (= :full (get-in state [:asset-selector :phase]))
-    []
-    [[:effects/fetch-asset-selector-markets {:phase :full}]]))
-
-(defn- history-discovery-effects
-  [route]
-  (if (contains? #{:optimize-new :optimize-scenario}
-                 (:kind route))
-    [[:effects/load-portfolio-optimizer-history-discovery]]
-    []))
-
-(defn load-portfolio-optimizer-route
-  [state path]
-  (let [route (portfolio-routes/parse-portfolio-route path)
-        optimizer-route? (contains? #{:optimize-new :optimize-scenario}
-                                    (:kind route))]
-    (cond-> (into
-             (case (:kind route)
-               :optimize-new [[:effects/load-portfolio-optimizer-scenario-index]]
-               :optimize-scenario [[:effects/load-portfolio-optimizer-scenario
-                                    (:scenario-id route)]]
-               [])
-             (if optimizer-route?
-               (into (history-discovery-effects route)
-                     (into (asset-selector-market-fetch-effects state)
-                           (action-common/vault-list-metadata-fetch-effects state)))
-               []))
-      optimizer-route?
-      (conj [:effects/load-portfolio-optimizer-constraint-profiles]
-            [:effects/load-portfolio-optimizer-view-library]
-            [:effects/load-portfolio-optimizer-assumption-library])
-
-      (= :optimize-scenario (:kind route))
-      (into (tear-sheet-sources/benchmark-fetch-effects
-             state
-             (if (= :tear-sheet (:view route))
-               (:compare (tear-sheet-model/options state))
-               [(tear-sheet-sources/hlp-value)]))))))
+(def load-portfolio-optimizer-route
+  route-actions/load-portfolio-optimizer-route)
 
 (defn archive-portfolio-optimizer-scenario
   [_state scenario-id]

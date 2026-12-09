@@ -17,6 +17,13 @@
 (s/def ::vol-range-report-args
   (s/tuple #{:load :backfill :start-tracking :marks :export} map?))
 
+(s/def ::strategies-io-args
+  (s/tuple #{:load-persisted :persist-sleeves :persist-documents
+             :execute-entry :execute-exit :read-fills :flatten
+             :read-step :commit-run :commit-runs :replay :download-text
+             :pick-document-file}
+           map?))
+
 (defn- confirm-api-submit-order-args?
   [args]
   (and (= 1 (count args))
@@ -76,6 +83,16 @@
               (<= 0 decimals 36)))))
 
 (s/def ::wallet-watch-asset-args wallet-watch-asset-args?)
+
+(defn- funding-redispatch-action?
+  "`[:actions/<id> & args]`: the funding action to dispatch once its lazy
+   module is loaded."
+  [action]
+  (and (vector? action)
+       (keyword? (first action))
+       (= "actions" (namespace (first action)))))
+
+(s/def ::load-funding-module-then-dispatch-args (s/tuple funding-redispatch-action?))
 (s/def ::vault-screener-run-args (s/tuple ::common/non-negative-int))
 (s/def ::api-submit-vault-transfer-args (s/tuple ::api-submit-request))
 (s/def ::api-submit-funding-transfer-args (s/tuple ::api-submit-request))
@@ -309,7 +326,8 @@
                   #(contains? % :coin)
                   #(contains? % :side)
                   #(or (nil? (:coin %)) (string? (:coin %)))
-                  #(contains? #{:long :short} (:side %)))))
+                  #(contains? #{:long :short} (:side %))
+                  #(or (nil? (:stamp-ms %)) (number? (:stamp-ms %))))))
 (s/def ::copy-pnl-share-link-args (s/tuple (s/nilable string?)))
 (s/def ::resolve-pnl-share-icon-args (s/tuple ::common/non-empty-string))
 
@@ -386,6 +404,7 @@
    :effects/api-submit-order ::api-submit-order-args
    :effects/vol-range-execute ::vol-range-execute-args
    :effects/vol-range-report ::vol-range-report-args
+   :effects/strategies-io ::strategies-io-args
    :effects/confirm-api-submit-order ::confirm-api-submit-order-args
    :effects/api-cancel-order ::api-cancel-order-args
    :effects/api-submit-position-tpsl ::api-submit-position-tpsl-args
@@ -397,6 +416,7 @@
    :effects/fetch-hyperevm-core-account-status ::common/address-args
    :effects/fetch-hyperevm-in-flight-receipt ::fetch-hyperevm-in-flight-receipt-args
    :effects/wallet-watch-asset ::wallet-watch-asset-args
+   :effects/load-funding-module-then-dispatch ::load-funding-module-then-dispatch-args
    :effects/clear-order-feedback-toast-timeout ::common/optional-string-args
    :effects/api-load-user-data ::common/address-args
    :effects/api-fetch-trader-portfolio-benchmark ::common/address-args

@@ -1,7 +1,8 @@
 (ns hyperopen.app.actions
   (:require [clojure.string :as str]
             [hyperopen.api-wallets.actions :as api-wallets-actions]
-            [hyperopen.portfolio.optimizer.actions :as portfolio-optimizer-actions]
+            [hyperopen.portfolio.optimizer.actions.draft-persistence :as optimizer-draft-persistence]
+            [hyperopen.portfolio.optimizer.actions.route :as optimizer-route-actions]
             [hyperopen.portfolio.vault-attribution-actions :as vault-attribution-actions]
             [hyperopen.pnl-share.actions :as pnl-share-actions]
             [hyperopen.referrals.actions :as referrals-actions]
@@ -144,9 +145,9 @@
               :set-funding-modal action-adapters/set-funding-modal}
      :portfolio-optimizer
      (merge {:load-portfolio-optimizer-route
-             portfolio-optimizer-actions/load-portfolio-optimizer-route
+             optimizer-route-actions/load-portfolio-optimizer-route
              :restore-or-preseed-portfolio-optimizer-draft
-             portfolio-optimizer-actions/restore-or-preseed-portfolio-optimizer-draft}
+             optimizer-draft-persistence/restore-or-preseed-portfolio-optimizer-draft}
             lazy-portfolio-optimizer-action-deps)}))
 
 (defn runtime-action-deps

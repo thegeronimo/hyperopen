@@ -15,6 +15,8 @@
       (is (some? shell-node))
       (is (contains? (support/node-class-set shell-node) "w-full"))
       (is (contains? (support/node-class-set shell-node) "h-full"))
+      (is (= "trade-chart-module-shell" (get-in shell-node [1 :replicant/key]))
+          "the loaded chart replaces the shell instead of reusing and sliding its nodes")
       (is (some? host-node))
       (is (contains? (support/node-class-set host-node) "min-h-[360px]"))
       (is (contains? (support/node-class-set host-node) "lg:min-h-[12rem]"))

@@ -1,0 +1,18 @@
+[
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) All 11 hidden probes and all three gates pass, and the diff covers every point in the issue. A long with no protected core (or a core at or above zero) sizes from the long minus resting sells with zero short room, so it cannot flip. Short room (flat, short, or core below zero) is priced at the top sell rung plus the quote maker fee and capped at the mid-priced capacity, which is conservative against the prorated margin check. The margin check now nets resting sells out of the closing quantity and carries `:closes`/`:opens` into the message, including the zero-margin variant. The nothing-to-sell hint names the long when resting sells cover it. Spot keeps its original path. (b) The change is confined to the planner. Moving the perp margin code into a new `perp-sizing` namespace mirrors the reference's move to keep `plan-core` under the size limit, and the code follows the surrounding decimal-helper and docstring conventions. The test runner registration is updated. (c) The new test file asserts exact values for 8, 5 with resting sells, and protected-core cases; that 100% passes the margin check when flat, short, and with a negative core; the exact refusal message and `:closes`/`:opens` data; the hint text and path; the `set-vol-range-sell-quantity-percent` action at 100/50/25; and the mid-capacity cap. These would catch a regression of the reported behaviour.",
+  "label": "26daa347",
+  "attempt": 0
+ },
+ {
+  "a": 2,
+  "b": 2,
+  "c": 2,
+  "reason": "(a) All four expected behaviours are implemented. With a long and no protected core, the shortcut sizes from the long minus resting sells and adds no short room, so it cannot flip the position. Short room (flat, already short, or core below zero) is priced at the highest sell rung plus the quote fee bound and capped at the mid-priced base capacity, so 100% passes both margin checks. The typed-38 refusal stays `:plan/insufficient-margin` with side `:sell` and names the closed long and opened short, including in the zero-margin message. The nothing-to-sell hint mentions the long when resting sells cover it. The margin check now also nets resting sells out of the closing quantity, which is consistent with the sizing. Spot path is unchanged. Probes 11/11 and all three gates pass. (b) The change is focused: perp margin code moves out of plan-core into a new pure namespace, which matches the reference's stated reason (namespace size limit), and the remaining plan-core edits are small. Naming, docstrings and decimal helpers follow the surrounding code. (c) The new tests go through `prepare-plan` and the `set-vol-range-sell-quantity-percent` action. They cover 8\u21928, 8 with 3 resting\u21925, protected-core variants, flat/short/negative-core short room passing the margin check at exact values, the exact refusal message with `:closes`/`:opens` data, the hint text, and the mid-capacity cap. They are registered in the test runner and would catch a regression.",
+  "label": "ea3ce815",
+  "attempt": 0
+ }
+]

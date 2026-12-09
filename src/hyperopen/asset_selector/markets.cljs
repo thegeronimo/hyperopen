@@ -515,7 +515,7 @@
       category (assoc :outcome-category category)
       subcategory (assoc :outcome-subcategory subcategory))))
 
-(defn- outcome-ctx-by-coin
+(defn outcome-ctx-by-coin
   [spot-asset-ctxs]
   (into {}
         (keep (fn [{:keys [coin] :as ctx}]
@@ -652,7 +652,7 @@
                 (outcome-book/contract-quotes sides* nil))
            (str/join "  *  ")))))
 
-(defn- build-outcome-spec
+(defn build-outcome-spec
   [ctx-by-coin idx entry]
   (let [outcome-id (outcome-entry-id idx entry)
         parsed (parse-outcome-description (outcome-entry-description entry))
@@ -678,7 +678,7 @@
             :display-description (:display-description metadata)
             :sides sides})))
 
-(defn- build-binary-outcome-market-entry
+(defn build-binary-outcome-market-entry
   [spec]
   (let [outcome-id (:outcome-id spec)
         parsed spec
@@ -818,7 +818,7 @@
   [selected-option]
   (vec (or (:sides selected-option) [])))
 
-(defn- build-question-market-entry
+(defn build-question-market-entry
   [question-spec outcome-specs]
   (let [question-id (:question-id question-spec)
         question-key (str "question:" question-id)
@@ -967,7 +967,7 @@
           (assoc :display-name (str (when-let [option (:outcome-option-label selected-side)] (str option " "))
                                     (or (:side-label selected-side) (:side-name selected-side)))))))))
 
-(defn- build-question-spec
+(defn build-question-spec
   [idx entry]
   (let [question-id (question-entry-id idx entry)
         parsed (parse-outcome-description (outcome-entry-description entry))
@@ -984,16 +984,12 @@
             :fallback-outcome-id (question-fallback-outcome-id entry)
             :named-outcome-ids (question-named-outcome-ids entry)})))
 
-(defn- outcome-meta-graph
-  [outcome-meta ctx-by-coin]
-  (let [outcome-specs (->> (:outcomes outcome-meta)
-                           (map-indexed #(build-outcome-spec ctx-by-coin %1 %2))
-                           (map (juxt :outcome-id identity))
-                           (into {}))
-        question-specs (->> (:questions outcome-meta)
-                            (map-indexed build-question-spec)
-                            (map (juxt :question-id identity))
-                            (into {}))
+(defn outcome-meta-graph-from-specs
+  "Lookups over built outcome and question specs (feed order): specs by id,
+   the question owning each named or fallback outcome, and fallback ids."
+  [outcome-specs question-specs]
+  (let [outcome-spec-by-id (into {} (map (juxt :outcome-id identity)) outcome-specs)
+        question-spec-by-id (into {} (map (juxt :question-id identity)) question-specs)
         outcome-id->question-id (reduce-kv
                                  (fn [lookup question-id question-spec]
                                    (reduce (fn [lookup* outcome-id]
@@ -1002,30 +998,43 @@
                                            (conj (:named-outcome-ids question-spec)
                                                  (:fallback-outcome-id question-spec))))
                                  {}
-                                 question-specs)
-        fallback-outcome-ids (->> (vals question-specs)
+                                 question-spec-by-id)
+        fallback-outcome-ids (->> (vals question-spec-by-id)
                                   (keep :fallback-outcome-id)
                                   set)]
-    {:outcome-spec-by-id outcome-specs
-     :question-spec-by-id question-specs
+    {:outcome-spec-by-id outcome-spec-by-id
+     :question-spec-by-id question-spec-by-id
      :outcome-id->question-id outcome-id->question-id
      :fallback-outcome-ids fallback-outcome-ids}))
+
+(defn binary-outcome-specs
+  "Outcome specs that stand alone: neither a named nor a fallback outcome of a
+   question."
+  [{:keys [outcome-spec-by-id outcome-id->question-id fallback-outcome-ids]}]
+  (remove (fn [{:keys [outcome-id]}]
+            (or (contains? fallback-outcome-ids outcome-id)
+                (contains? outcome-id->question-id outcome-id)))
+          (vals outcome-spec-by-id)))
+
+(defn outcome-markets-from-entries
+  "Question markets followed by the standalone contracts (ladders grouped).
+   Markets do not carry the catalog-wide lookup graph: nothing reads it from a
+   market, and serializing the market list would copy it into every one."
+  [question-markets binary-entries]
+  (vec (concat question-markets
+               (outcome-events/group-ladders binary-entries))))
 
 (defn build-outcome-markets
   "Build normalized outcome question markets from outcomeMeta and webData2 spot asset contexts."
   [outcome-meta spot-asset-ctxs]
   (let [ctx-by-coin (outcome-ctx-by-coin spot-asset-ctxs)
-        {:keys [outcome-spec-by-id question-spec-by-id outcome-id->question-id fallback-outcome-ids]}
-        (outcome-meta-graph outcome-meta ctx-by-coin)
-        question-markets (->> (vals question-spec-by-id)
-                              (keep #(build-question-market-entry % outcome-spec-by-id)))
-        binary-markets (->> (vals outcome-spec-by-id)
-                            (remove (fn [{:keys [outcome-id]}]
-                                      (or (contains? fallback-outcome-ids outcome-id)
-                                          (contains? outcome-id->question-id outcome-id))))
-                            (map build-binary-outcome-market-entry)
-                            outcome-events/group-ladders)]
-    (vec (concat question-markets binary-markets))))
+        graph (outcome-meta-graph-from-specs
+               (map-indexed #(build-outcome-spec ctx-by-coin %1 %2) (:outcomes outcome-meta))
+               (map-indexed build-question-spec (:questions outcome-meta)))]
+    (outcome-markets-from-entries
+     (keep #(build-question-market-entry % (:outcome-spec-by-id graph))
+           (vals (:question-spec-by-id graph)))
+     (map build-binary-outcome-market-entry (binary-outcome-specs graph)))))
 
 (defn classify-market
   "Assign :category and :hip3? based on market type and dex." 
@@ -1180,8 +1189,10 @@
      :change-pct (pct-change mark prev)
      :volume (safe-num (:dayNtlVlm ctx))}))
 
-(defn- build-spot-market-entry
-  [ctxs tokens-list token-info-by-key entry]
+(defn build-spot-market
+  "One normalized spot market for a spotMeta universe entry and a
+   `spot-market-context`, or nil without a name or asset context."
+  [{:keys [ctxs tokens-list token-info-by-key]} entry]
   (let [coin (:name entry)
         idx (:index entry)
         tokens (:tokens entry)
@@ -1220,12 +1231,18 @@
           :fundingRate nil
           :maxLeverage nil})))))
 
+(defn spot-market-context
+  "Token and asset-context lookups `build-spot-market` reads."
+  [spot-meta spot-asset-ctxs]
+  (let [tokens-list (vec (:tokens spot-meta))]
+    {:tokens-list tokens-list
+     :token-info-by-key (build-spot-token-info-by-key tokens-list)
+     :ctxs (vec (or spot-asset-ctxs []))}))
+
 (defn build-spot-markets
   "Build normalized spot market entries from spotMeta and spotAssetCtxs." 
   [spot-meta spot-asset-ctxs]
-  (let [tokens-list (vec (:tokens spot-meta))
-        token-info-by-key (build-spot-token-info-by-key tokens-list)
-        ctxs (vec (or spot-asset-ctxs []))]
+  (let [context (spot-market-context spot-meta spot-asset-ctxs)]
     (->> (or (:universe spot-meta) [])
-         (keep #(build-spot-market-entry ctxs tokens-list token-info-by-key %))
+         (keep #(build-spot-market context %))
          vec)))

@@ -407,17 +407,18 @@
                                                                        :dex dex
                                                                        :perp-dex-index perp-dex-index})
                                                [{:key [:perp dex] :coin (or dex "DEFAULT")}])
-                  markets/build-spot-markets (fn [_spot-meta _spot-asset-ctxs]
-                                               [{:key [:spot "HYPE"] :coin "HYPE"}])
-                  markets/build-outcome-markets (fn [_outcome-meta _spot-asset-ctxs]
-                                                  [{:key [:outcome 0] :coin "#0"}])
+                  markets/build-spot-market (fn [_context entry]
+                                              {:key [:spot (:name entry)] :coin (:name entry)})
+                  markets/outcome-markets-from-entries (fn [_question-markets _binary-entries]
+                                                         [{:key [:outcome 0] :coin "#0"}])
                   markets/resolve-market-by-coin (fn [& _]
                                                    (throw (js/Error. "unexpected active-market lookup")))]
       (let [result (market/build-market-state now-ms-fn
                                               nil
                                               :bootstrap
                                               ["vault"]
-                                              {:tokens [{:index 0 :name "HYPE"}]}
+                                              {:tokens [{:index 0 :name "HYPE"}]
+                                               :universe [{:name "HYPE"}]}
                                               {:spot true}
                                               [[{:meta "m0"} {:ctx "c0"}]]
                                               {:outcomes []})]
@@ -442,10 +443,10 @@
                                                (swap! perp-calls conj {:dex dex
                                                                        :perp-dex-index perp-dex-index})
                                                [{:key [:perp dex] :coin (or dex "DEFAULT")}])
-                  markets/build-spot-markets (fn [_spot-meta _spot-asset-ctxs]
-                                               [{:key [:spot "SOL"] :coin "SOL"}])
-                  markets/build-outcome-markets (fn [_outcome-meta _spot-asset-ctxs]
-                                                  [{:key [:outcome 0] :coin "#0"}])
+                  markets/build-spot-market (fn [_context entry]
+                                              {:key [:spot (:name entry)] :coin (:name entry)})
+                  markets/outcome-markets-from-entries (fn [_question-markets _binary-entries]
+                                                         [{:key [:outcome 0] :coin "#0"}])
                   markets/resolve-market-by-coin (fn [market-by-key active-asset]
                                                    (swap! resolve-calls conj [market-by-key active-asset])
                                                    (get market-by-key [:perp "vault"]))]
@@ -453,7 +454,8 @@
                                               "BTC"
                                               :live
                                               ["vault" "partner"]
-                                              {:tokens []}
+                                              {:tokens []
+                                               :universe [{:name "SOL"}]}
                                               {}
                                               [[{:meta :m0} {:ctx :c0}]
                                                [{:meta :m1} {:ctx :c1}]

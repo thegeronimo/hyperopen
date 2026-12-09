@@ -1,5 +1,6 @@
 (ns hyperopen.views.account-info.vm
   (:require [clojure.string :as str]
+            [hyperopen.account.chart-fill-history :as chart-fill-history]
             [hyperopen.account.context :as account-context]
             [hyperopen.asset-selector.markets :as markets]
             [hyperopen.margin-rec.batch-plan :as margin-rec-batch-plan]
@@ -100,6 +101,15 @@
   (if (contains? orders k)
     (get orders k)
     (get webdata2 k)))
+
+(defn- pnl-share-history-fills
+  "The chart's longer fill history, when it belongs to the account on screen.
+   The Trade History list is trimmed to 200 rows on the first live fill, which
+   would hide the opening fill of most older round trips."
+  [state read-only?]
+  (when-not read-only?
+    (:fills (chart-fill-history/history-for state
+                                            (account-context/effective-account-address state)))))
 
 (def ^:private tp-side-markers
   #{"tp" "takeprofit" "take-profit" "take profit"})
@@ -348,13 +358,15 @@
                                   twap-slice-fills-source
                                   market-by-key
                                   outcome-options)
+        read-only? (account-context/inspected-account-read-only? state)
         trade-history-state (-> (merge {:direction-filter :all
                                         :coin-search ""
                                         :filter-open? false}
                                        (get-in state [:account-info :trade-history] {}))
                                 (assoc :market-by-key market-by-key
-                                       :account-address (account-context/effective-account-address state)))
-        read-only? (account-context/inspected-account-read-only? state)
+                                       :account-address (account-context/effective-account-address state)
+                                       :pnl-share? (not read-only?)
+                                       :pnl-share-history-fills (pnl-share-history-fills state read-only?)))
         read-only-message (account-context/mutations-blocked-message state)
         balance-rows* (balances-tab-rows selected-tab balance-rows state)
         twap-state (cond-> (merge {:selected-subtab :active}

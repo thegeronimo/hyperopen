@@ -11,7 +11,8 @@
    [:effects/api-submit-funding-repay :api-submit-funding-repay]
    [:effects/api-submit-funding-withdraw :api-submit-funding-withdraw]
    [:effects/api-submit-funding-deposit :api-submit-funding-deposit]
-   [:effects/wallet-watch-asset :wallet-watch-asset]])
+   [:effects/wallet-watch-asset :wallet-watch-asset]
+   [:effects/load-funding-module-then-dispatch :load-funding-module-then-dispatch]])
 
 (def effect-order-policy-required-action-ids
   #{:actions/apply-funding-history-filters
