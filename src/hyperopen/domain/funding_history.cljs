@@ -145,14 +145,17 @@
          default-start (max 0 (- default-end (or window-ms default-window-ms)))
          start-candidate (parse-ms (:start-time-ms filters))
          end-candidate (parse-ms (:end-time-ms filters))
+         end-open? (or (true? (:end-time-open? filters))
+                       (nil? end-candidate))
          start-time-ms (or start-candidate default-start)
-         end-time-ms (or end-candidate default-end)
+         end-time-ms (if end-open? default-end end-candidate)
          [start-ms end-ms] (if (> start-time-ms end-time-ms)
                              [end-time-ms start-time-ms]
                              [start-time-ms end-time-ms])]
-     {:coin-set coin-set
-      :start-time-ms start-ms
-      :end-time-ms end-ms})))
+     (cond-> {:coin-set coin-set
+              :start-time-ms start-ms
+              :end-time-ms end-ms}
+       end-open? (assoc :end-time-open? true)))))
 
 (defn filter-funding-history-rows
   [rows filters]

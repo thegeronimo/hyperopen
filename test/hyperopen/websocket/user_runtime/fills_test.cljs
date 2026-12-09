@@ -424,3 +424,19 @@
               :ui {:toast nil
                    :toasts []}}
              @disabled-store)))))
+
+(defn- same-time-buy [tid coin px]
+  {:tid tid :coin coin :side "B" :sz "1" :px (str px) :time 1700000000000})
+
+(deftest consolidated-payload-names-no-single-market-for-a-mixed-burst-test
+  (let [mixed (first (fill-runtime/fill-toast-payloads
+                      [(same-time-buy 1 "HYPE" 40) (same-time-buy 2 "BTC" 100000)
+                       (same-time-buy 3 "ETH" 3000) (same-time-buy 4 "SOL" 200)]))
+        single (first (fill-runtime/fill-toast-payloads
+                       [(same-time-buy 1 "HYPE" 40) (same-time-buy 2 "HYPE" 42)
+                        (same-time-buy 3 "HYPE" 44) (same-time-buy 4 "HYPE" 46)]))]
+    (is (= :consolidated (:variant mixed)))
+    (is (= "4 fills · Bought 4 markets" (:headline mixed)))
+    (is (nil? (:subline mixed)))
+    (is (= "4 fills · Bought 4 HYPE" (:headline single)))
+    (is (some? (:subline single)))))

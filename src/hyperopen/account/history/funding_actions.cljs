@@ -8,7 +8,7 @@
   (let [now (platform/now-ms)]
     (funding-history/normalize-funding-history-filters
      {:start-time-ms 0
-      :end-time-ms now}
+      :end-time-open? true}
      now)))
 
 (defn default-funding-history-state []
@@ -81,6 +81,9 @@
                           [[:orders :fundings] projected]]]
      [:effects/api-fetch-user-funding-history request-id]]))
 
+(def ^:private end-time-paths
+  #{[:draft-filters :end-time-ms] [:filters :end-time-ms]})
+
 (defn set-funding-history-filters [_state path value]
   (let [path* (if (vector? path) path [path])
         full-path (into [:account-info :funding-history] path*)
@@ -92,7 +95,10 @@
                  [:coin-search] (history-shared/normalize-coin-search-value value)
                  [:coin-suggestions-open?] (boolean value)
                  value)]
-    [[:effects/save full-path value*]]))
+    (if (contains? end-time-paths path*)
+      [[:effects/save-many [[full-path value*]
+                            [(conj (pop full-path) :end-time-open?) (nil? value*)]]]]
+      [[:effects/save full-path value*]])))
 
 (defn toggle-funding-history-filter-open [state]
   (let [open? (boolean (get-in state [:account-info :funding-history :filter-open?]))
@@ -155,8 +161,8 @@
   (let [current-filters (funding-history-filters state)
         draft-filters (funding-history-draft-filters state)
         time-range-changed?
-        (not= (select-keys current-filters [:start-time-ms :end-time-ms])
-              (select-keys draft-filters [:start-time-ms :end-time-ms]))
+        (not= (select-keys current-filters [:start-time-ms :end-time-ms :end-time-open?])
+              (select-keys draft-filters [:start-time-ms :end-time-ms :end-time-open?]))
         projected (filtered-funding-rows state draft-filters)
         request-id (inc (funding-history-request-id state))
         base-effects [[:effects/save-many [[[:account-info :funding-history :filters] draft-filters]
@@ -179,7 +185,8 @@
   (let [current-filters (funding-history-filters state)
         next-filters (assoc current-filters
                             :start-time-ms 0
-                            :end-time-ms (platform/now-ms))
+                            :end-time-ms (platform/now-ms)
+                            :end-time-open? true)
         projected (filtered-funding-rows state next-filters)
         request-id (inc (funding-history-request-id state))]
     [[:effects/save-many [[[:account-info :funding-history :filters] next-filters]

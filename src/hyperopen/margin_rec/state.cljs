@@ -323,7 +323,7 @@
              :rows (->> rows
                         (keep (fn [row]
                                 (when (map? row)
-                                  (select-keys row [:coin :time :side :sz :startPosition]))))
+                                  (select-keys row [:coin :time :side :sz :startPosition :oid]))))
                         vec)
              :fetched-at fetched-at}))
 

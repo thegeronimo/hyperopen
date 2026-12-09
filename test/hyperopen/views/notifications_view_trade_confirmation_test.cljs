@@ -2,7 +2,8 @@
   (:require [clojure.string :as str]
             [cljs.test :refer-macros [deftest is]]
             [hyperopen.test-support.hiccup :as hiccup]
-            [hyperopen.views.notifications-view :as notifications-view]))
+            [hyperopen.views.notifications-view :as notifications-view]
+            [hyperopen.views.trade-confirmation-toasts :as trade-toasts]))
 
 (defn- fill-prop
   ([id side symbol qty price ts]
@@ -268,3 +269,19 @@
         history-link (hiccup/find-by-data-role view-node "trade-toast-view-full-history")]
     (is (= "/portfolio?spectate=0xabcdefabcdefabcdefabcdefabcdefabcdefabcd&tab=order-history"
            (get-in history-link [1 :href])))))
+
+(deftest consolidated-toast-shows-an-average-price-only-for-one-market-test
+  (let [ts 1800000000000
+        mixed (trade-toasts/ConsolidatedToast
+               [(fill-prop "1" :buy "HYPE" 1 40 ts)
+                (fill-prop "2" :buy "BTC" 1 100000 ts)
+                (fill-prop "3" :buy "ETH" 1 3000 ts)
+                (fill-prop "4" :buy "SOL" 1 200 ts)])
+        single (trade-toasts/ConsolidatedToast
+                [(fill-prop "1" :buy "HYPE" 1 40 ts)
+                 (fill-prop "2" :buy "HYPE" 1 42 ts)
+                 (fill-prop "3" :buy "HYPE" 1 44 ts)
+                 (fill-prop "4" :buy "HYPE" 1 46 ts)])]
+    (is (not (str/includes? (hiccup/node-text mixed) "Avg")))
+    (is (str/includes? (hiccup/node-text mixed) "4 markets"))
+    (is (re-find #"Avg\s+\$43" (hiccup/node-text single)))))

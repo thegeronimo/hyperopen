@@ -276,3 +276,35 @@
     (is (= 2 (count rows)))
     (is (= [-50 50] (mapv :signed-amount rows))
         "newest first: the outgoing websocket row, then the incoming REST row")))
+
+(deftest borrow-lend-sign-follows-the-spot-balance-test
+  (testing "supply and repay take funds out of spot"
+    (let [supply (row-for {:type "borrowLend" :token "USDC" :operation "supply"
+                           :amount "1000.0" :interestAmount "0.0"})]
+      (is (= -1000 (:signed-amount supply)))
+      (is (= "-1000 USDC" (:amount-text supply))))
+    (is (= -1000 (:signed-amount (row-for {:type "borrowLend" :token "USDC" :operation "repay"
+                                           :amount "1000.0" :interestAmount "0.0"})))))
+  (testing "withdraw and borrow put funds into spot"
+    (is (= 1000 (:signed-amount (row-for {:type "borrowLend" :token "USDC" :operation "withdraw"
+                                          :amount "1000.0" :interestAmount "0.0"}))))
+    (is (= 1000 (:signed-amount (row-for {:type "borrowLend" :token "USDC" :operation "borrow"
+                                          :amount "1000.0" :interestAmount "0.0"}))))))
+
+(deftest self-send-venues-come-from-its-dexes-test
+  (let [self-send (fn [source-dex destination-dex]
+                    (row-for {:type "send" :user viewer :destination viewer
+                              :sourceDex source-dex :destinationDex destination-dex
+                              :token "USDC" :amount "10"}))
+        labels (juxt :from-label :to-label)]
+    (testing "spot to the base perps dex"
+      (is (= "account-class-transfer" (:type-key (self-send "spot" ""))))
+      (is (= ["Spot" "Perps"] (labels (self-send "spot" "")))))
+    (testing "the base perps dex to spot"
+      (is (= ["Perps" "Spot"] (labels (self-send "" "spot")))))
+    (testing "the base perps dex to a named HIP-3 dex"
+      (is (= ["Perps" "xyz Perps"] (labels (self-send "" "xyz")))))
+    (testing "a self-send without dex fields keeps the class-transfer default"
+      (is (= ["Perps" "Spot"]
+             (labels (row-for {:type "send" :user viewer :destination viewer
+                               :token "USDC" :amount "10"})))))))

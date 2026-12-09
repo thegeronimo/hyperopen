@@ -1,5 +1,6 @@
 (ns hyperopen.websocket.user-runtime.handlers-test
   (:require [cljs.test :refer-macros [deftest is testing]]
+            [hyperopen.api.projections :as api-projections]
             [hyperopen.platform :as platform]
             [hyperopen.telemetry :as telemetry]
             [hyperopen.websocket.user-runtime.fills :as fill-runtime]
@@ -150,6 +151,50 @@
       (is (= "fill-1" (get-in @store [:orders :fills 0 :fillId])))
       (is (= 1 (count @refresh-calls)))
       (is (empty? @toast-calls)))))
+
+(defn- oid-size [rows oid]
+  (reduce + 0 (keep (fn [row]
+                      (when (= oid (:oid row))
+                        (js/Math.abs (js/parseFloat (:sz row)))))
+                    rows)))
+
+(defn- rest-then-live-fills [rest-rows live-rows]
+  (let [store (atom (api-projections/apply-user-fills-success
+                     {:wallet {:address address}
+                      :orders {:fills []}
+                      :trading-settings {:fill-alerts-enabled? false}}
+                     rest-rows))]
+    (with-redefs [fill-runtime/show-user-fill-toast! (fn [& _] nil)
+                  refresh-runtime/schedule-account-surface-refresh-after-fill! (fn [_] nil)]
+      ((handlers/user-fills-handler store)
+       {:channel "userFills" :data {:user address :fills live-rows}}))
+    (get-in @store [:orders :fills])))
+
+(deftest user-fills-handler-does-not-recount-trades-an-aggregated-rest-row-covers-test
+  (let [per-trade [{:tid 100 :oid 7 :coin "BTC" :side "B" :sz "1.0" :px "100.0" :time 1000}
+                   {:tid 101 :oid 7 :coin "BTC" :side "B" :sz "1.0" :px "100.0" :time 1000}]]
+    (doseq [aggregate-tid [100 101 999]]
+      (testing (str "aggregated REST row with tid " aggregate-tid)
+        (is (= 2 (oid-size (rest-then-live-fills
+                            [{:tid aggregate-tid :oid 7 :coin "BTC" :side "B"
+                              :sz "2.0" :px "100.0" :time 1000}]
+                            per-trade)
+                           7)))))
+    (testing "a later trade of the same order is still admitted"
+      (let [fills (rest-then-live-fills
+                   [{:tid 99 :oid 7 :coin "BTC" :side "B" :sz "2.0" :px "100.0" :time 1000}]
+                   [{:tid 102 :oid 7 :coin "BTC" :side "B" :sz "0.5" :px "100.0" :time 2000}])]
+        (is (= 2.5 (oid-size fills 7)))))
+    (testing "per-trade websocket rows of one instant all count without a REST page"
+      (let [store (atom {:wallet {:address address}
+                         :orders {:fills []}
+                         :trading-settings {:fill-alerts-enabled? false}})]
+        (with-redefs [refresh-runtime/schedule-account-surface-refresh-after-fill! (fn [_] nil)]
+          ((handlers/user-fills-handler store)
+           {:channel "userFills" :data {:user address :fills [(first per-trade)]}})
+          ((handlers/user-fills-handler store)
+           {:channel "userFills" :data {:user address :fills [(second per-trade)]}}))
+        (is (= 2 (oid-size (get-in @store [:orders :fills]) 7)))))))
 
 (deftest clearinghouse-state-handler-routes-named-dex-payloads-to-perp-dex-bucket-test
   (let [store (atom {:wallet {:address address}

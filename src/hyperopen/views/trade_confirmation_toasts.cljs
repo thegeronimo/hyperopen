@@ -286,7 +286,9 @@
           [:span {:class ["count"]} (str (count fills))]
           " fills · " body-text]
          [:div {:class ["l2"]}
-          "Avg " (compact-price-text avg-px) " · last " (time-hh-mm (:ts first-fill))]]
+          (when same-symbol?
+            (str "Avg " (compact-price-text avg-px) " · "))
+          "last " (time-hh-mm (:ts first-fill))]]
         [:button {:type "button"
                   :class ["chev"]
                   :aria-label (str "Expand " (count fills) " fill activity blotter")

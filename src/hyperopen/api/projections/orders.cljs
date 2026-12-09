@@ -1,6 +1,7 @@
 (ns hyperopen.api.projections.orders
   (:require [hyperopen.account.chart-fill-history :as chart-fill-history]
             [hyperopen.account.context :as account-context]
+            [hyperopen.account.rest-fill-aggregates :as rest-fill-aggregates]
             [hyperopen.api.errors :as api-errors]
             [hyperopen.order.cancel-guard :as cancel-guard]))
 
@@ -51,10 +52,10 @@
   that is effective now: that history is a union of pages, so a late response
   for a previous account would otherwise stay mixed in for the session."
   ([state rows]
-   (assoc-in state [:orders :fills] rows))
+   (assoc-in state [:orders :fills] (rest-fill-aggregates/mark-rest-rows rows)))
   ([state requested-address rows]
    (let [effective (account-context/effective-account-address state)]
-     (cond-> (assoc-in state [:orders :fills] rows)
+     (cond-> (assoc-in state [:orders :fills] (rest-fill-aggregates/mark-rest-rows rows))
        (and (some? (chart-fill-history/normalize-address requested-address))
             (= (chart-fill-history/normalize-address requested-address)
                (chart-fill-history/normalize-address effective)))

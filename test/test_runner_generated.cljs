@@ -10,6 +10,7 @@
             [hyperopen.account.history.effects-funding-fetch-test]
             [hyperopen.account.history.effects-funding-merge-test]
             [hyperopen.account.history.effects-order-history-test]
+            [hyperopen.account.history.funding-open-end-test]
             [hyperopen.account.history.position-margin-pools-and-max-test]
             [hyperopen.account.history.position-margin-test]
             [hyperopen.account.history.position-modal-actions-test]
@@ -1204,6 +1205,7 @@
              'hyperopen.account.history.effects-funding-fetch-test
              'hyperopen.account.history.effects-funding-merge-test
              'hyperopen.account.history.effects-order-history-test
+             'hyperopen.account.history.funding-open-end-test
              'hyperopen.account.history.position-margin-pools-and-max-test
              'hyperopen.account.history.position-margin-test
              'hyperopen.account.history.position-modal-actions-test

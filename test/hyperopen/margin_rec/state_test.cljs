@@ -1,5 +1,6 @@
 (ns hyperopen.margin-rec.state-test
   (:require [cljs.test :refer-macros [deftest is testing]]
+            [hyperopen.margin-rec.episodes :as episodes]
             [hyperopen.margin-rec.state :as state]))
 
 (def now 1780000000000)
@@ -179,6 +180,12 @@
     (is (= :ready (get-in with-fills (conj state/fills-path :status))))
     (is (= [{:coin "TSM" :time 1 :side "B" :sz "1" :startPosition "0"}]
            (state/fills-rows with-fills)))
+    (let [kept (state/fills-rows (state/apply-fills (base-state) "0xabc"
+                                                    [{:coin "BTC" :side "A" :sz "0.5" :time 0
+                                                      :startPosition "1" :oid 7}]
+                                                    now))]
+      (is (= 7 (:order-id (episodes/normalize-fill (first kept))))
+          "the order id survives so partial fills of one order coalesce"))
     (is (= "xyz:TSM|xyz" (:key (get-in computing state/computing-path))))
     (is (nil? (get-in done state/computing-path)))
     (is (= :ok (:status (state/rec-for done "xyz:TSM|xyz"))))

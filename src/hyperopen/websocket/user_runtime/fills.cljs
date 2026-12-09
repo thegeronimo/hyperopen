@@ -315,18 +315,21 @@
         average-price (when (pos? weighted-size)
                         (/ weighted-notional weighted-size))
         {:keys [coin symbol side outcome-event]} (first fills)
+        market-count (count (distinct (map :coin fills)))
         outcome? (outcome-names/outcome-coin? coin)
         action-label (if (= :buy side) "Bought" "Sold")
-        headline (str action-label " "
-                      (format-fill-size total-size)
-                      " "
-                      (or symbol coin)
-                      (when (and outcome? (number? average-price))
-                        (str " at " (outcome-names/cents average-price)))
-                      (when (seq outcome-event)
-                        (str " · " outcome-event)))]
+        headline (if (> market-count 1)
+                   (str action-label " " market-count " markets")
+                   (str action-label " "
+                        (format-fill-size total-size)
+                        " "
+                        (or symbol coin)
+                        (when (and outcome? (number? average-price))
+                          (str " at " (outcome-names/cents average-price)))
+                        (when (seq outcome-event)
+                          (str " · " outcome-event))))]
     {:headline headline
-     :subline (when (and (not outcome?) (number? average-price))
+     :subline (when (and (not outcome?) (= 1 market-count) (number? average-price))
                 (str "At average price of " (format-fill-price average-price)))}))
 
 (defn- time-windowed?
