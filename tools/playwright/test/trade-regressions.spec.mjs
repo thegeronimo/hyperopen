@@ -521,6 +521,25 @@ async function stubAssetSelectorMarketInfo(page) {
   });
 }
 
+async function stubSeededOutcomeCandles(page) {
+  const dayMs = 24 * 60 * 60 * 1000;
+  await page.route("https://api.hyperliquid.xyz/info", async (route) => {
+    const payload = JSON.parse(route.request().postData() || "{}");
+    const req = payload?.req || {};
+    if (payload?.type !== "candleSnapshot" || !String(req.coin || "").startsWith("#")) {
+      await route.fallback();
+      return;
+    }
+    const end = Number(req.endTime) || Date.now();
+    const start = Math.max(Number(req.startTime) || end - 30 * dayMs, end - 30 * dayMs);
+    const candles = [];
+    for (let t = Math.floor(start / dayMs) * dayMs; t <= end; t += dayMs) {
+      candles.push({ t, T: t + dayMs - 1, s: req.coin, i: req.interval || "1d", o: "0.17", c: "0.171", h: "0.175", l: "0.165", v: "1000", n: 10 });
+    }
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(candles) });
+  });
+}
+
 async function seedGroupedOutcomeAssetSelectorState(page, { activeTab = null } = {}) {
   await waitForHyperopenStoreReady(page);
   await page.evaluate((nextActiveTab) => {
@@ -536,8 +555,9 @@ async function seedGroupedOutcomeAssetSelectorState(page, { activeTab = null } =
     const vector = (items) => c.PersistentVector.fromArray(items, true);
     const map = (pairs) => c.PersistentArrayMap.fromArray(pairs.flatMap(([key, value]) => [kw(key), value]), true);
     const stringMap = (pairs) => c.PersistentArrayMap.fromArray(pairs.flatMap(([key, value]) => [key, value]), true);
-    const side = ({ sideIndex, sideName, coin, assetId, outcomeId, optionLabel, mark }) =>
-      map([
+    const side = ({ sideIndex, sideName, coin, assetId, outcomeId, optionLabel, mark }) => {
+      const halfSpread = Math.min(0.005, mark / 2);
+      return map([
         ["side-index", sideIndex],
         ["side-name", sideName],
         ["side-label", sideName],
@@ -545,8 +565,11 @@ async function seedGroupedOutcomeAssetSelectorState(page, { activeTab = null } =
         ["asset-id", assetId],
         ["outcome-id", outcomeId],
         ["outcome-option-label", optionLabel],
-        ["mark", mark]
+        ["mark", mark],
+        ["bid", mark - halfSpread],
+        ["ask", mark + halfSpread]
       ]);
+    };
     const option = ({ label, outcomeId, yes, no, mark, volume24h, openInterest }) =>
       map([
         ["label", label],
@@ -743,6 +766,17 @@ async function seedGroupedOutcomeAssetSelectorState(page, { activeTab = null } =
       worldCupRows.flatMap((row) => [c.get(row.yes, kw("coin")), c.get(row.no, kw("coin"))])
     );
     const franceWorldCup = worldCupRows.find((row) => row.label === "France");
+    const worldCupAliases = stringMap(worldCupRows.flatMap((row) => {
+      const yesCoin = c.get(row.yes, kw("coin"));
+      const noCoin = c.get(row.no, kw("coin"));
+      const alias = (sideIndex) => map([
+        ["outcome-id", row.outcomeId],
+        ["side-index", sideIndex],
+        ["option-label", row.label],
+        ["sibling-coins", vector([yesCoin, noCoin])]
+      ]);
+      return [[yesCoin, alias(0)], [noCoin, alias(1)], [`outcome:${row.outcomeId}`, alias(0)]];
+    }));
 
     const questionOptions = vector([
       option({
@@ -844,7 +878,11 @@ async function seedGroupedOutcomeAssetSelectorState(page, { activeTab = null } =
       ["named-outcome-ids", vector([189, 212, 173])],
       ["question-options", worldCupOptions],
       ["outcome-sides", vector([franceWorldCup.yes, franceWorldCup.no])],
+      ["outcome-side-aliases", worldCupAliases],
       ["outcome-subscription-coins", worldCupSubscriptionCoins],
+      ["selected-outcome-id", 189],
+      ["selected-outcome-option-label", "France"],
+      ["outcome-option-id", 189],
       ["outcome-summary", "France 17%  *  Spain 17%  *  Argentina 14%"],
       ["mark", 0.17514],
       ["volume24h", 40_000],
@@ -1778,6 +1816,7 @@ test("asset selector outcome category chips render grouped events @smoke @regres
 });
 
 test("market strip uses searchable dropdown for multi-option outcome markets @smoke @regression", async ({ page }) => {
+  await stubSeededOutcomeCandles(page);
   await visitRoute(page, "/trade");
   await waitForAssetSelectorLoadSettled(page);
   await seedWorldCupOutcomeOrderForm(page);
@@ -1882,7 +1921,7 @@ test("market strip uses searchable dropdown for multi-option outcome markets @sm
     selectedAsset: "#2120",
     outcomeOptionId: 212
   });
-  await expect(page.getByRole("region", { name: "#2120 price chart, 1D timeframe" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Spain Yes price chart, 1D timeframe" })).toBeVisible();
 });
 
 test("two-sided outcome side selector switches chart and order book market @regression", async ({ page }) => {
