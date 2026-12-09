@@ -348,6 +348,15 @@
   (let [side (:side (first fills))]
     (every? #(= side (:side %)) fills)))
 
+(defn- single-market?
+  [fills]
+  (= 1 (count (distinct (map :coin fills)))))
+
+(defn- total-notional
+  [fills]
+  (when (every? #(and (number? (:qty %)) (number? (:price %))) fills)
+    (reduce + 0 (map #(* (:qty %) (:price %)) fills))))
+
 (defn- notable-fill?
   [fill]
   (let [notional (when (and (number? (:qty fill))
@@ -368,7 +377,7 @@
            (time-windowed? fills)) :stack
       (and (>= count* 4)
            (time-windowed? fills)
-           (same-side? fills)) :consolidated
+           (same-side? fills)) (if (single-market? fills) :consolidated :basket)
       (and (> count* 1)
            (time-windowed? fills)) :stack
       :else :split)))
@@ -389,6 +398,13 @@
     (let [{:keys [headline subline]} (summarize-fill-group fills)]
       {:headline (str (count fills) " fills · " headline)
        :subline subline})
+
+    :basket
+    (let [{:keys [headline]} (summarize-fill-group fills)
+          notional (total-notional fills)]
+      {:headline (str (count fills) " fills · " headline)
+       :subline (when (number? notional)
+                  (str (format-fill-price notional) " total"))})
 
     :stack
     {:headline (str (count fills) " fills")

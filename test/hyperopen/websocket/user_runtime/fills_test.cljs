@@ -1,5 +1,5 @@
 (ns hyperopen.websocket.user-runtime.fills-test
-  (:require [cljs.test :refer-macros [deftest is]]
+  (:require [cljs.test :refer-macros [deftest is testing]]
             [hyperopen.order.feedback-runtime :as feedback-runtime]
             [hyperopen.platform :as platform]
             [hyperopen.runtime.state :as runtime-state]
@@ -347,10 +347,10 @@
                                     :expanded? true
                                     :headline "4 fills · Bought 1 HYPE"
                                     :message "4 fills · Bought 1 HYPE"
-                                    :fills [{:id "1" :side :buy :symbol "HYPE" :price 44 :qty 0.25 :orderType "limit" :ts 1800000000000}
-                                            {:id "2" :side :buy :symbol "HYPE" :price 44.1 :qty 0.25 :orderType "limit" :ts 1800000001000}
-                                            {:id "3" :side :buy :symbol "HYPE" :price 44.2 :qty 0.25 :orderType "limit" :ts 1800000002000}
-                                            {:id "4" :side :buy :symbol "HYPE" :price 44.3 :qty 0.25 :orderType "limit" :ts 1800000003000}]}]}})
+                                    :fills [{:id "1" :side :buy :coin "HYPE" :symbol "HYPE" :price 44 :qty 0.25 :orderType "limit" :ts 1800000000000}
+                                            {:id "2" :side :buy :coin "HYPE" :symbol "HYPE" :price 44.1 :qty 0.25 :orderType "limit" :ts 1800000001000}
+                                            {:id "3" :side :buy :coin "HYPE" :symbol "HYPE" :price 44.2 :qty 0.25 :orderType "limit" :ts 1800000002000}
+                                            {:id "4" :side :buy :coin "HYPE" :symbol "HYPE" :price 44.3 :qty 0.25 :orderType "limit" :ts 1800000003000}]}]}})
         captured-timeouts (atom [])
         cleared (atom [])]
     (with-redefs [runtime-state/runtime runtime
@@ -428,15 +428,23 @@
 (defn- same-time-buy [tid coin px]
   {:tid tid :coin coin :side "B" :sz "1" :px (str px) :time 1700000000000})
 
-(deftest consolidated-payload-names-no-single-market-for-a-mixed-burst-test
+(deftest a-mixed-market-burst-is-a-basket-and-never-consolidated-test
   (let [mixed (first (fill-runtime/fill-toast-payloads
                       [(same-time-buy 1 "HYPE" 40) (same-time-buy 2 "BTC" 100000)
                        (same-time-buy 3 "ETH" 3000) (same-time-buy 4 "SOL" 200)]))
         single (first (fill-runtime/fill-toast-payloads
                        [(same-time-buy 1 "HYPE" 40) (same-time-buy 2 "HYPE" 42)
                         (same-time-buy 3 "HYPE" 44) (same-time-buy 4 "HYPE" 46)]))]
-    (is (= :consolidated (:variant mixed)))
-    (is (= "4 fills · Bought 4 markets" (:headline mixed)))
-    (is (nil? (:subline mixed)))
-    (is (= "4 fills · Bought 4 HYPE" (:headline single)))
-    (is (some? (:subline single)))))
+    (testing "a burst across four markets is a basket with its total notional"
+      (is (= :basket (:variant mixed)))
+      (is (= "4 fills · Bought 4 markets" (:headline mixed)))
+      (is (= "$103,240 total" (:subline mixed))))
+    (testing "a burst in one market stays consolidated, with its average price"
+      (is (= :consolidated (:variant single)))
+      (is (= "4 fills · Bought 4 HYPE" (:headline single)))
+      (is (some? (:subline single))))
+    (testing "every consolidated payload covers one coin and one side"
+      (doseq [payload [mixed single]
+              :when (= :consolidated (:variant payload))]
+        (is (= 1 (count (distinct (map :coin (:fills payload))))))
+        (is (= 1 (count (distinct (map :side (:fills payload))))))))))

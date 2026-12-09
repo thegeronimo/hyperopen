@@ -285,3 +285,22 @@
     (is (not (str/includes? (hiccup/node-text mixed) "Avg")))
     (is (str/includes? (hiccup/node-text mixed) "4 markets"))
     (is (re-find #"Avg\s+\$43" (hiccup/node-text single)))))
+
+(deftest basket-toast-shows-markets-and-total-notional-test
+  (let [ts 1800000000000
+        view-node (notifications-view/notifications-view
+                   {:ui {:toasts [{:id "basket"
+                                   :kind :success
+                                   :toast-surface :trade-confirmation
+                                   :variant :basket
+                                   :fills [(fill-prop "1" :buy "HYPE" 1 40 ts)
+                                           (fill-prop "2" :buy "BTC" 1 100000 ts)
+                                           (fill-prop "3" :buy "ETH" 1 3000 ts)
+                                           (fill-prop "4" :buy "SOL" 1 200 ts)]}]}})
+        basket-node (hiccup/find-by-data-role view-node "BasketToast")
+        text (hiccup/node-text basket-node)]
+    (is (contains? (hiccup/node-class-set basket-node) "o-consol"))
+    (is (str/includes? text "Bought 4 markets"))
+    (is (str/includes? text "$103.2k total"))
+    (is (not (str/includes? text "Avg")))
+    (is (some? (hiccup/find-by-data-role basket-node "trade-toast-expand")))))
