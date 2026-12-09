@@ -2805,7 +2805,7 @@ test("active asset icon promotes BTC into loaded-icons after probe load @regress
 test("vault detail 429 retries stop after returning to trade @regression", async ({ page }) => {
   const vaultAddress = "0x61b1cf5c2d7c4bf6d5db14f36651b2242e7cba0a";
   let vaultDetailsRequests = 0;
-  let vaultWebDataRequests = 0;
+  let vaultClearinghouseRequests = 0;
 
   await page.route("https://api.hyperliquid.xyz/info", async route => {
     const payload = JSON.parse(route.request().postData() || "{}");
@@ -2828,10 +2828,10 @@ test("vault detail 429 retries stop after returning to trade @regression", async
     }
 
     if (
-      requestType === "webData2" &&
+      requestType === "clearinghouseState" &&
       requestVaultAddress === vaultAddress
     ) {
-      vaultWebDataRequests += 1;
+      vaultClearinghouseRequests += 1;
       await route.fulfill({
         status: 429,
         contentType: "application/json",
@@ -2864,7 +2864,7 @@ test("vault detail 429 retries stop after returning to trade @regression", async
     .poll(() => vaultDetailsRequests, { timeout: 10_000 })
     .toBeGreaterThanOrEqual(1);
   await expect
-    .poll(() => vaultWebDataRequests, { timeout: 10_000 })
+    .poll(() => vaultClearinghouseRequests, { timeout: 10_000 })
     .toBeGreaterThanOrEqual(1);
 
   await dispatch(page, [":actions/navigate", "/trade", { "replace?": true }]);
@@ -2877,12 +2877,12 @@ test("vault detail 429 retries stop after returning to trade @regression", async
   );
 
   const detailsRequestsAfterLeave = vaultDetailsRequests;
-  const webDataRequestsAfterLeave = vaultWebDataRequests;
+  const clearinghouseRequestsAfterLeave = vaultClearinghouseRequests;
 
   await page.waitForTimeout(1200);
 
   await expect(vaultDetailsRequests).toBe(detailsRequestsAfterLeave);
-  await expect(vaultWebDataRequests).toBe(webDataRequestsAfterLeave);
+  await expect(vaultClearinghouseRequests).toBe(clearinghouseRequestsAfterLeave);
 });
 
 test("vault detail hero TVL bootstraps from list metadata when vaultDetails omits tvl @regression", async ({ page }) => {
@@ -2967,7 +2967,7 @@ test("vault detail hero TVL bootstraps from list metadata when vaultDetails omit
     }
 
     if (
-      requestType === "webData2" &&
+      requestType === "clearinghouseState" &&
       requestVaultAddress === vaultAddress
     ) {
       await route.fulfill({
@@ -3010,7 +3010,7 @@ test("vault startup preview row click reuses inflight list bootstrap @regression
   let vaultIndexRequests = 0;
   let vaultSummariesRequests = 0;
   let vaultDetailsRequests = 0;
-  let vaultWebDataRequests = 0;
+  let vaultClearinghouseRequests = 0;
   const indexGate = new Promise(resolve => {
     releaseIndex = resolve;
   });
@@ -3084,10 +3084,10 @@ test("vault startup preview row click reuses inflight list bootstrap @regression
     }
 
     if (
-      requestType === "webData2" &&
+      requestType === "clearinghouseState" &&
       requestVaultAddress === vaultAddress
     ) {
-      vaultWebDataRequests += 1;
+      vaultClearinghouseRequests += 1;
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -3165,13 +3165,13 @@ test("vault startup preview row click reuses inflight list bootstrap @regression
     .poll(() => vaultDetailsRequests, { timeout: 10_000 })
     .toBeGreaterThanOrEqual(1);
   await expect
-    .poll(() => vaultWebDataRequests, { timeout: 10_000 })
+    .poll(() => vaultClearinghouseRequests, { timeout: 10_000 })
     .toBeGreaterThanOrEqual(1);
 });
 
 test("vault position coin jumps to the trade route market @regression", async ({ page }) => {
   const vaultAddress = "0x61b1cf5c2d7c4bf6d5db14f36651b2242e7cba0a";
-  let vaultWebDataRequests = 0;
+  let vaultClearinghouseRequests = 0;
 
   await page.route("https://api.hyperliquid.xyz/info", async route => {
     const payload = JSON.parse(route.request().postData() || "{}");
@@ -3218,31 +3218,29 @@ test("vault position coin jumps to the trade route market @regression", async ({
     }
 
     if (
-      requestType === "webData2" &&
+      requestType === "clearinghouseState" &&
       requestVaultAddress === vaultAddress
     ) {
-      vaultWebDataRequests += 1;
+      vaultClearinghouseRequests += 1;
       await route.fulfill({
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          clearinghouseState: {
-            assetPositions: [
-              {
-                coin: "BTC",
-                szi: "1.25",
-                positionValue: "2500",
-                entryPx: "50000",
-                markPx: "50125",
-                unrealizedPnl: "125",
-                returnOnEquity: "0.05",
-                liquidationPx: "42000",
-                marginUsed: "500",
-                leverage: { value: 3 },
-                cumFunding: { sinceOpen: "-4.2" }
-              }
-            ]
-          }
+          assetPositions: [
+            {
+              coin: "BTC",
+              szi: "1.25",
+              positionValue: "2500",
+              entryPx: "50000",
+              markPx: "50125",
+              unrealizedPnl: "125",
+              returnOnEquity: "0.05",
+              liquidationPx: "42000",
+              marginUsed: "500",
+              leverage: { value: 3 },
+              cumFunding: { sinceOpen: "-4.2" }
+            }
+          ]
         })
       });
       return;
@@ -3253,7 +3251,7 @@ test("vault position coin jumps to the trade route market @regression", async ({
 
   await visitRoute(page, `/vaults/${vaultAddress}`);
   await expect
-    .poll(() => vaultWebDataRequests, { timeout: 10_000 })
+    .poll(() => vaultClearinghouseRequests, { timeout: 10_000 })
     .toBeGreaterThanOrEqual(1);
 
   await dispatch(page, [":actions/set-vault-detail-activity-tab", ":positions"]);
