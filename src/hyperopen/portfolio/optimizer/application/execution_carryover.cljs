@@ -10,7 +10,8 @@
   wholesale on staging / discard / restage / ledger-apply, exactly the moments the
   carryover must survive."
   (:require [clojure.string :as str]
-            [hyperopen.portfolio.optimizer.application.execution :as execution]))
+            [hyperopen.portfolio.optimizer.application.execution :as execution]
+            [hyperopen.portfolio.optimizer.application.execution-recovery :as execution-recovery]))
 
 (defn norm-oid
   "Exchange order id normalized to a non-empty string, for set membership across the
@@ -88,14 +89,51 @@
                   {:seen #{} :out []}
                   (concat flat snapshot by-dex wd2)))))
 
-(defn open-oids
-  "Set of oids currently live on the own-account book (across every source), or nil
-   when the book has not hydrated yet (so callers treat 'absent from book' as
-   'unknown', never as gone)."
+(defn known-open-oids
+  "Every oid any open-order source currently shows. Presence is evidence an order is
+   live; absence from this set proves nothing."
   [state]
-  (when (or (true? (get-in state [:orders :open-orders-hydrated?]))
-            (seq (open-order-rows state)))
-    (into #{} (keep order-oid) (open-order-rows state))))
+  (into #{} (keep order-oid) (open-order-rows state)))
+
+(defn coin-dex
+  "Perp dex an order's coin trades on: the prefix of a namespaced coin (\"xyz:ORCL\" ->
+   \"xyz\"), else \"\" for the default dex."
+  [coin]
+  (let [s (some-> coin str)]
+    (if (and s (str/includes? s ":"))
+      (first (str/split s #":" 2))
+      "")))
+
+(defn- default-dex-hydrated?
+  [state]
+  (boolean (or (true? (get-in state [:orders :open-orders-hydrated?]))
+               (seq (open-order-rows state)))))
+
+(defn- snapshots-by-dex
+  [state]
+  (or (get-in state [:orders :open-orders-snapshot-by-dex]) {}))
+
+(defn dex-open-oids
+  "Known open oids when the source covering `dex` has hydrated, else nil. The default
+   dex is covered by the websocket feed and the default snapshot; a named dex only by
+   its own frontendOpenOrders snapshot."
+  [state dex]
+  (when (if (seq dex)
+          (contains? (snapshots-by-dex state) dex)
+          (default-dex-hydrated? state))
+    (known-open-oids state)))
+
+(defn open-oids
+  "Complete set of oids live on the own-account book, or nil when completeness cannot be
+   vouched for: the default dex must be hydrated, the named perp dex list must be known
+   ([:perp-dexs]), and every named dex on it must have its own snapshot. nil means
+   'unknown', never 'gone'."
+  [state]
+  (let [named (filter seq (map str (get state :perp-dexs)))]
+    (when (and (default-dex-hydrated? state)
+               (sequential? (get state :perp-dexs))
+               (every? #(contains? (snapshots-by-dex state) %) named))
+      (known-open-oids state))))
 
 (defn- parse-int-value
   [value]
@@ -109,77 +147,119 @@
 
 (defn- request-asset-idx
   [row]
-  (get-in row [:request :action :orders 0 :a]))
+  (or (get-in row [:request :action :orders 0 :a])
+      (get-in row [:request :action :twap :a])))
 
 (defn carryover-entry
-  "Carryover record for a ledger row that rested on the book, capturing everything a
-   later run needs to CANCEL it: the exchange oid (from the settled response) and the
-   wire asset index (from the row's own frozen order request, so no market-metadata
-   resolution is needed at cancel time). nil for non-resting rows."
+  "Carryover record for a ledger row still working after its run, capturing everything a
+   later run needs to CANCEL it: the exchange oid of a resting order, or the twapId of a
+   running TWAP (both from the settled response), and the wire asset index (from the
+   row's own frozen request, so no market-metadata resolution is needed at cancel time).
+   nil for rows that are not working."
   [attempt-id row]
-  (when-let [oid (execution/resting-oid row)]
-    (cond-> {:oid oid
-             :coin (execution/coin-for-row row)
-             :instrument-id (:instrument-id row)
-             :side (:side row)
-             :quantity (:quantity row)
-             :attempt-id attempt-id}
-      (some? (request-asset-idx row)) (assoc :asset-id (request-asset-idx row)))))
+  (let [oid (execution/resting-oid row)
+        twap-id (when (nil? oid) (execution-recovery/running-twap-id row))]
+    (when (or (some? oid) (some? twap-id))
+      (cond-> {:coin (execution/coin-for-row row)
+               :instrument-id (:instrument-id row)
+               :side (:side row)
+               :quantity (:quantity row)
+               :attempt-id attempt-id}
+        (some? oid) (assoc :oid oid)
+        (some? twap-id) (assoc :twap-id twap-id)
+        (some? (request-asset-idx row)) (assoc :asset-id (request-asset-idx row))))))
+
+(defn entry-key
+  "Identity of a carryover or cancel entry: the normalized oid of an order, or
+   \"twap:<id>\" for a running TWAP. nil when the entry has neither."
+  [entry]
+  (or (norm-oid (:oid entry))
+      (some->> (norm-oid (:twap-id entry)) (str "twap:"))))
 
 (defn merge-resting-carryover
-  "Adds `entries` into the carryover vector, keyed by normalized oid (a newer entry for
-   an oid already present replaces the old one). Entries without a usable oid are dropped."
+  "Adds `entries` into the carryover vector, keyed by entry-key (a newer entry for a key
+   already present replaces the old one). Entries without a usable key are dropped."
   [carryover entries]
-  (let [entries* (filterv #(some? (norm-oid (:oid %))) (or entries []))
-        new-oids (into #{} (map #(norm-oid (:oid %))) entries*)]
-    (-> (vec (remove #(contains? new-oids (norm-oid (:oid %))) (or carryover [])))
+  (let [entries* (filterv #(some? (entry-key %)) (or entries []))
+        new-keys (into #{} (map entry-key) entries*)]
+    (-> (vec (remove #(contains? new-keys (entry-key %)) (or carryover [])))
         (into entries*))))
 
 (defn prune-resting-carryover
-  "Removes the entries whose oid is in `oids` (any number/string shape) — used after a
-   pre-run cancellation the exchange accepted."
-  [carryover oids]
-  (let [gone (into #{} (keep norm-oid) (or oids []))]
-    (if (seq gone)
-      (vec (remove #(contains? gone (norm-oid (:oid %))) (or carryover [])))
-      (vec (or carryover [])))))
+  "Removes the entries whose oid is in `oids`, or whose twapId is in `twap-ids` (any
+   number/string shape) — used after a pre-run cancellation the exchange accepted."
+  ([carryover oids]
+   (prune-resting-carryover carryover oids nil))
+  ([carryover oids twap-ids]
+   (let [gone (into (into #{} (keep norm-oid) (or oids []))
+                    (keep #(some->> (norm-oid %) (str "twap:")))
+                    (or twap-ids []))]
+     (if (seq gone)
+       (vec (remove #(contains? gone (entry-key %)) (or carryover [])))
+       (vec (or carryover []))))))
 
 (defn record-resting-carryover
-  "Folds a settled ledger into the carryover: prunes the oids a successful pre-run
-   cancellation removed from the book, then adds the ledger's own resting rows."
+  "Folds a settled ledger into the carryover: prunes the oids and twapIds a successful
+   pre-run cancellation removed, then adds the ledger's own working rows. Each entry
+   remembers when its ledger completed (:recorded-at-ms), so only a named-dex snapshot
+   REQUESTED after that can prove it gone."
   [carryover ledger]
-  (-> carryover
-      (cond->
-       (= :ok (get-in ledger [:cancellations :status]))
-        (prune-resting-carryover (get-in ledger [:cancellations :oids])))
-      (merge-resting-carryover
-       (keep #(carryover-entry (:attempt-id ledger) %) (:rows ledger)))))
+  (let [recorded-at-ms (:completed-at-ms ledger)
+        entries (keep #(carryover-entry (:attempt-id ledger) %) (:rows ledger))]
+    (-> carryover
+        (cond->
+         (= :ok (get-in ledger [:cancellations :status]))
+          (prune-resting-carryover (get-in ledger [:cancellations :oids])
+                                   (get-in ledger [:cancellations :twap-ids])))
+        (merge-resting-carryover
+         (if (number? recorded-at-ms)
+           (map #(assoc % :recorded-at-ms recorded-at-ms) entries)
+           entries)))))
+
+(defn- dex-snapshot-requested-after?
+  [state dex recorded-at-ms]
+  (let [requested-at-ms (get-in state [:orders :open-orders-snapshot-requested-at-ms-by-dex dex])]
+    (and (number? recorded-at-ms)
+         (number? requested-at-ms)
+         (> requested-at-ms recorded-at-ms))))
+
+(defn- confirmed-gone?
+  [state entry]
+  (let [oid (norm-oid (:oid entry))
+        dex (coin-dex (:coin entry))
+        book (when oid (dex-open-oids state dex))]
+    (and (set? book)
+         (not (contains? book oid))
+         (or (empty? dex)
+             (dex-snapshot-requested-after? state dex (:recorded-at-ms entry))))))
 
 (defn live-resting-carryover
-  "Carryover entries still (as far as we can tell) open on the live book. Once the
-   own-account open-orders feed has hydrated, entries whose oid is absent are dropped
-   (they filled or were cancelled elsewhere). Before hydration every entry is kept —
+  "Carryover entries still (as far as we can tell) working. An entry is dropped only
+   when it is confirmed gone: its oid is absent from a hydrated source covering its
+   dex, and for a named dex that source is a snapshot requested after the entry was
+   recorded. Running TWAPs are never confirmed gone here. Every other entry is kept —
    attempting to cancel an already-gone order is a tolerated per-status error, whereas
    skipping a live one recreates the double-allocation bug the carryover exists to
    prevent."
   [state carryover]
-  (let [entries (filterv #(some? (norm-oid (:oid %))) (or carryover []))
-        book (open-oids state)]
-    (if (set? book)
-      (filterv #(contains? book (norm-oid (:oid %))) entries)
-      entries)))
+  (filterv #(and (some? (entry-key %))
+                 (not (confirmed-gone? state %)))
+           (or carryover [])))
 
 (defn carryover-cancels
-  "Wire cancel entries {:a <asset-idx> :o <oid>} for the given carryover entries, split
-   into {:cancels [...] :unresolved [...]}. An entry missing its asset index or a
-   parseable oid cannot be cancelled and must halt the run — submitting new orders while
-   a stale one may still fill is the over-allocation bug this cancellation prevents."
+  "Wire cancels for the given carryover entries, split into {:cancels [{:a :o}]
+   :twap-cancels [{:a :t}] :unresolved [...]}: orders cancel by oid, running TWAPs by
+   twapId. An entry missing its asset index or a parseable id cannot be cancelled and
+   must halt the run — submitting new orders while a stale one may still fill is the
+   over-allocation bug this cancellation prevents."
   [entries]
-  (reduce (fn [acc {:keys [asset-id oid] :as entry}]
+  (reduce (fn [acc {:keys [asset-id oid twap-id] :as entry}]
             (let [a (parse-int-value asset-id)
-                  o (parse-int-value oid)]
-              (if (and (some? a) (some? o))
-                (update acc :cancels conj {:a a :o o})
-                (update acc :unresolved conj entry))))
-          {:cancels [] :unresolved []}
+                  o (parse-int-value oid)
+                  t (parse-int-value twap-id)]
+              (cond
+                (and (some? a) (some? o)) (update acc :cancels conj {:a a :o o})
+                (and (some? a) (nil? oid) (some? t)) (update acc :twap-cancels conj {:a a :t t})
+                :else (update acc :unresolved conj entry))))
+          {:cancels [] :twap-cancels [] :unresolved []}
           (or entries [])))

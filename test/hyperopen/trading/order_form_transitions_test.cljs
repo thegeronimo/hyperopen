@@ -468,11 +468,11 @@
                     :tpsl-unit-dropdown-open? false
                     :tif-dropdown-open? false)
       :pro (let [next-type (trading/normalize-pro-order-type (:type model))
-                 scale? (= :scale next-type)]
+                 tpsl-unsupported? (not (order-type-registry/supports-tpsl? next-type))]
              (assoc model
                     :entry-mode :pro
                     :type next-type
-                    :tpsl-panel-open? (if scale?
+                    :tpsl-panel-open? (if tpsl-unsupported?
                                         false
                                         (boolean (:tpsl-panel-open? model)))
                     :tpsl-unit-dropdown-open? false
@@ -480,11 +480,11 @@
 
     :select-pro-order-type
     (let [next-type (trading/normalize-pro-order-type order-type)
-          scale? (= :scale next-type)]
+          tpsl-unsupported? (not (order-type-registry/supports-tpsl? next-type))]
       (assoc model :entry-mode :pro
              :type next-type
              :pro-order-type-dropdown-open? false
-             :tpsl-panel-open? (if scale?
+             :tpsl-panel-open? (if tpsl-unsupported?
                                  false
                                  (boolean (:tpsl-panel-open? model)))
              :tpsl-unit-dropdown-open? false
@@ -522,7 +522,7 @@
     (assoc model :tif-dropdown-open? false)
 
     :toggle-tpsl
-    (if (= :scale (:type model))
+    (if (not (order-type-registry/supports-tpsl? (:type model)))
       model
       (-> model
           (update :tpsl-panel-open? not)
@@ -558,7 +558,7 @@
             (boolean (:tpsl-unit-dropdown-open? effective-ui)))
          (= (:tif-dropdown-open? model)
             (boolean (:tif-dropdown-open? effective-ui)))
-         (or (not (= :scale (:type normalized-form)))
+         (or (order-type-registry/supports-tpsl? (:type normalized-form))
              (false? (:tpsl-panel-open? effective-ui)))
          (if (number? size-percent)
            (<= 0 size-percent 100)

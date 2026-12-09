@@ -32,6 +32,12 @@
            :side :none
            :delta-notional-usd 0.5}]})
 
+(defn- filled-response
+  [total-sz]
+  {:status "ok"
+   :response {:type "order"
+              :data {:statuses [{:filled {:totalSz total-sz :avgPx "100" :oid 1}}]}}})
+
 (deftest build-execution-plan-classifies-ready-blocked-and-skipped-rows-test
   (let [plan (execution/build-execution-plan
               {:scenario-id "scn_1"
@@ -127,7 +133,7 @@
     (is (= 65.625 (js/parseFloat (:p buy))))))
 
 (deftest build-execution-attempt-floors-wire-size-to-sz-decimals-test
-  (let [attempt-for (fn [coin sz-decimals quantity]
+  (let [attempt-for (fn [coin sz-decimals quantity price]
                       (let [plan (execution/build-execution-plan
                                   {:scenario-id "scn_sz"
                                    :rebalance-preview
@@ -136,7 +142,7 @@
                                             :coin coin
                                             :status :ready
                                             :side :sell
-                                            :price 0.005
+                                            :price price
                                             :quantity quantity
                                             :delta-notional-usd -40}]}
                                    :execution-assumptions {:default-order-type :market}})]
@@ -150,9 +156,9 @@
         wire-size (fn [attempt]
                     (get-in (first (:rows attempt))
                             [:request :action :orders 0 :s]))]
-    (is (= "7968" (wire-size (attempt-for "SOPH" 0 7968.855385980289))))
-    (is (= "1.08" (wire-size (attempt-for "SILVER" 2 1.089665624397716))))
-    (is (= "0.574" (wire-size (attempt-for "BABA" 3 0.57497234024216))))))
+    (is (= "7968" (wire-size (attempt-for "SOPH" 0 7968.855385980289 0.005))))
+    (is (= "1.08" (wire-size (attempt-for "SILVER" 2 1.089665624397716 36.7))))
+    (is (= "0.574" (wire-size (attempt-for "BABA" 3 0.57497234024216 69.6))))))
 
 (deftest build-execution-attempt-blocks-row-when-size-floors-below-one-lot-test
   (let [plan (execution/build-execution-plan
@@ -187,8 +193,8 @@
                         :status :ready
                         :side :buy
                         :price 100
-                        :quantity 0.25
-                        :delta-notional-usd 25}]}
+                        :quantity 1.5
+                        :delta-notional-usd 150}]}
                :execution-assumptions {:default-order-type :market}})
         market-by-key {"perp:BTC" {:coin "BTC"
                                    :market-type :perp
@@ -485,7 +491,8 @@
 (deftest build-revert-plan-excludes-resting-rows-test
   (let [plan {:summary {} :rows []}
         ledger {:rows [{:row-id "perp:BTC" :status :submitted :side :buy :instrument-type :perp
-                        :instrument-id "perp:BTC" :price 100 :quantity 1 :delta-notional-usd 100}
+                        :instrument-id "perp:BTC" :price 100 :quantity 1 :delta-notional-usd 100
+                        :response (filled-response "1")}
                        {:row-id "perp:ETH" :status :resting :side :buy :instrument-type :perp
                         :instrument-id "perp:ETH" :price 50 :quantity 2 :delta-notional-usd 100}]}
         revert (execution/build-revert-plan plan ledger)
@@ -515,3 +522,83 @@
     (is (= 1 (get-in plan [:summary :skipped-count])))
     (is (= 0 (get-in plan [:summary :ready-count])))
     (is (= 0 (get-in plan [:summary :blocked-count])))))
+
+(def ^:private btc-market
+  {"perp:BTC" {:coin "BTC" :market-type :perp :asset-id 0 :szDecimals 2}})
+
+(defn- exit-plan-row
+  [extra]
+  (let [preview {:rows [(merge {:instrument-id "perp:BTC" :instrument-type :perp :coin "BTC"
+                                :status :ready :side :sell :quantity 10.52 :price 95
+                                :delta-notional-usd -1000 :current-weight 0.2
+                                :target-weight 0}
+                               extra)]}]
+    (first (:rows (execution/build-execution-plan {:scenario-id "s"
+                                                   :rebalance-preview preview})))))
+
+(deftest exit-leg-is-reduce-only-and-sized-from-held-position-test
+  (let [row (exit-plan-row {})
+        wire (get-in (execution/build-execution-attempt {:plan {:rows [row]}
+                                                         :market-by-key btc-market})
+                     [:rows 0 :request :action :orders 0])]
+    (is (true? (get-in row [:intent :reduce-only?])))
+    (is (= {:s "10.52" :r true} (select-keys wire [:s :r]))
+        "with no held size the venue enforces the close via reduce-only"))
+  (is (= 10 (get-in (exit-plan-row {:current-signed-size 10}) [:intent :quantity]))
+      "a full exit trades exactly the held size, never the price-derived 10.52")
+  (is (= 4 (:quantity (exit-plan-row {:current-signed-size 4 :target-weight 0.1}))))
+  (let [flip (exit-plan-row {:target-weight -0.1 :current-signed-size 10 :quantity 21})]
+    (is (= :flip (:position-effect flip)))
+    (is (false? (get-in flip [:intent :reduce-only?])))
+    (is (= 21 (:quantity flip))))
+  (is (= 3 (:quantity (exit-plan-row {:instrument-type :spot :current-available-size 3})))
+      "a spot exit never sells more than the available balance"))
+
+(deftest revert-sizes-from-fill-and-sets-reduce-only-only-for-increases-test
+  (let [base {:row-id "perp:BTC" :instrument-id "perp:BTC" :instrument-type :perp :coin "BTC"
+              :status :submitted :side :sell :quantity 2 :price 100 :delta-notional-usd -200}
+        revert-row (fn [extra]
+                     (first (:rows (execution/build-revert-plan {:rows []}
+                                                                {:rows [(merge base extra)]}))))]
+    (is (= {:side :buy :quantity 2 :reduce-only? false}
+           (select-keys (:intent (revert-row {:position-effect :reduce
+                                              :response (filled-response "2")}))
+                        [:side :quantity :reduce-only?]))
+        "undoing a reducing sell must increase the long, so it cannot be reduce-only")
+    (is (true? (get-in (revert-row {:position-effect :increase :response (filled-response "2")})
+                       [:intent :reduce-only?])))
+    (is (= [0.4 40] ((juxt #(get-in % [:intent :quantity]) :delta-notional-usd)
+                     (revert-row {:response (filled-response "0.4")})))
+        "a partial fill reverts only what filled")
+    (is (nil? (revert-row {:response {:status "ok"}}))
+        "no reported fill size: nothing is unwound")))
+
+(deftest running-twap-is-working-not-filled-test
+  (let [resp {:status "ok"
+              :response {:type "twapOrder" :data {:status {:running {:twapId 7}}}}}
+        row {:row-id "perp:BTC" :instrument-type :perp :side :buy :quantity 0.8
+             :status (execution/settled-row-status resp) :response resp}]
+    (is (execution/response-ok? resp))
+    (is (= :resting (:status row)))
+    (is (= :resting (execution/final-ledger-status [row])))
+    (is (empty? (:rows (execution/build-revert-plan {:rows []} {:rows [row]}))))))
+
+(deftest resume-never-rearms-unknown-outcome-rows-test
+  (let [ledger {:rows [{:row-id "perp:BTC" :status :failed :submit-outcome :unknown
+                        :cloid "0x0770c0de000000000000000000000001" :delta-notional-usd 10}
+                       {:row-id "perp:ETH" :status :failed :submit-outcome :unknown
+                        :delta-notional-usd 10}
+                       {:row-id "perp:SOL" :status :failed :submit-outcome :rejected
+                        :delta-notional-usd 10}]}
+        by-id (into {} (map (juxt :row-id identity))
+                    (:rows (execution/build-resume-plan {:summary {}} ledger)))]
+    (is (= [:skipped :outcome-unknown] ((juxt :status :reason) (by-id "perp:BTC"))))
+    (is (= [:skipped :outcome-unknown] ((juxt :status :reason) (by-id "perp:ETH"))))
+    (is (= :ready (:status (by-id "perp:SOL"))))
+    (is (= "0x0770c0de000000000000000000000001"
+           (get-in (execution/build-execution-attempt
+                    {:plan {:rows [(assoc (exit-plan-row {})
+                                          :cloid "0x0770c0de000000000000000000000001")]}
+                     :market-by-key btc-market
+                     :cloid-fn (constantly "0x0770c0de0000000000000000000000ff")})
+                   [:rows 0 :request :action :orders 0 :c])))))

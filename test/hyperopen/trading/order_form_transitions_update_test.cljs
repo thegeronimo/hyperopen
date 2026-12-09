@@ -1,6 +1,7 @@
 (ns hyperopen.trading.order-form-transitions-update-test
-  (:require [cljs.test :refer-macros [deftest is]]
+  (:require [cljs.test :refer-macros [deftest is testing]]
             [hyperopen.state.trading :as trading]
+            [hyperopen.trading.order-type-registry :as order-type-registry]
             [hyperopen.trading.order-form-transitions :as transitions]))
 
 (defn- base-state
@@ -135,3 +136,80 @@
     (is (= "65000" (:trigger-px twap)))
     (is (= "72000" (:stop-px twap)))
     (is (true? (:randomize twap)))))
+
+(defn- run-transitions [state steps]
+  (reduce (fn [st step] (merge st (step st))) state steps))
+
+(defn- twap-submit-policy [state]
+  (trading/submit-policy state (:order-form state) {:mode :submit :agent-ready? true}))
+
+(deftest twap-ticket-cannot-carry-tpsl-legs-test
+  (is (false? (order-type-registry/supports-tpsl? :twap)))
+  (is (false? (:supports-tpsl? (order-type-registry/order-type-entry :twap))))
+  (testing "legs set on a limit ticket are disabled when switching to TWAP"
+    (let [limit-state (run-transitions
+                       (base-state {:type :limit :side :buy :size "2" :price "100"})
+                       [#(transitions/select-entry-mode % :limit)
+                        transitions/toggle-order-tpsl-panel
+                        #(transitions/update-order-form % [:sl :trigger] "60")
+                        #(transitions/update-order-form % [:tp :trigger] "120")])
+          twap-state (run-transitions
+                      limit-state
+                      [#(transitions/select-pro-order-type % :twap)
+                       #(transitions/update-order-form % [:twap :hours] 1)
+                       #(transitions/update-order-form % [:twap :minutes] 0)])
+          policy (twap-submit-policy twap-state)]
+      (is (true? (get-in limit-state [:order-form :sl :enabled?])))
+      (is (true? (get-in limit-state [:order-form-ui :tpsl-panel-open?])))
+      (is (= :twap (get-in twap-state [:order-form :type])))
+      (is (false? (get-in twap-state [:order-form :tp :enabled?])))
+      (is (false? (get-in twap-state [:order-form :sl :enabled?])))
+      (is (false? (get-in twap-state [:order-form-ui :tpsl-panel-open?])))
+      (is (false? (get-in policy [:form :tp :enabled?])))
+      (is (false? (get-in policy [:form :sl :enabled?])))
+      (is (= [] (:errors policy)))
+      (is (= "twapOrder" (get-in policy [:request :action :type])))))
+  (testing "on a TWAP ticket the panel cannot open and typed triggers do not enable legs"
+    (let [twap-state (run-transitions
+                      (base-state {:type :limit :side :buy :size "2" :price "100"})
+                      [#(transitions/select-pro-order-type % :twap)
+                       #(transitions/update-order-form % [:twap :hours] 1)
+                       #(transitions/update-order-form % [:twap :minutes] 0)])
+          toggled (transitions/toggle-order-tpsl-panel twap-state)
+          typed-state (run-transitions
+                       twap-state
+                       [#(transitions/update-order-form % [:sl :trigger] "60")
+                        #(transitions/update-order-form % [:tp :trigger] "120")])
+          policy (twap-submit-policy typed-state)]
+      (is (nil? toggled))
+      (is (false? (get-in typed-state [:order-form :tp :enabled?])))
+      (is (false? (get-in typed-state [:order-form :sl :enabled?])))
+      (is (false? (get-in policy [:form :sl :enabled?])))
+      (is (= [] (:errors policy)))
+      (is (= "twapOrder" (get-in policy [:request :action :type]))))))
+
+(deftest typed-price-text-blocks-submit-unless-it-is-a-complete-decimal-test
+  (let [typed (fn [locale price]
+                (let [state (assoc (base-state) :ui {:locale locale})
+                      steps [#(transitions/select-entry-mode % :limit)
+                             #(transitions/update-order-form % [:side] :sell)
+                             #(transitions/set-order-size-input-mode % :base)
+                             #(transitions/set-order-size-display % "1")
+                             #(transitions/update-order-form % [:price] price)]]
+                  (run-transitions state steps)))]
+    (testing "en-US 1,50 stays as typed and cannot be submitted at the prefix"
+      (let [state (typed "en-US" "1,50")
+            policy (trading/submit-policy state (:order-form state)
+                                          {:mode :submit :agent-ready? true})]
+        (is (= "1,50" (get-in state [:order-form :price])))
+        (is (true? (:disabled? policy)))
+        (is (= :validation-errors (:reason policy)))
+        (is (= [:order/price-required] (mapv :code (:errors policy))))))
+    (testing "de-DE 1,5 is normalized to 1.5 and still submits at 1.5"
+      (let [state (typed "de-DE" "1,5")
+            policy (trading/submit-policy state (:order-form state)
+                                          {:mode :submit :agent-ready? true})]
+        (is (= "1.5" (get-in state [:order-form :price])))
+        (is (= [] (:errors policy)))
+        (is (nil? (:reason policy)))
+        (is (= "1.5" (get-in policy [:request :action :orders 0 :p])))))))

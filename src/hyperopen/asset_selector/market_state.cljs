@@ -69,9 +69,8 @@
    {:items (fn [acc] (markets/binary-outcome-specs (:outcome-graph acc)))
     :step (fn [acc outcome-spec]
             (update acc :binary-entries conj (markets/build-binary-outcome-market-entry outcome-spec)))}
-   (fn [{:keys [outcome-graph question-markets binary-entries] :as acc}]
-     (assoc acc :outcome-markets (markets/outcome-markets-from-entries outcome-graph
-                                                                       question-markets
+   (fn [{:keys [question-markets binary-entries] :as acc}]
+     (assoc acc :outcome-markets (markets/outcome-markets-from-entries question-markets
                                                                        binary-entries)))])
 
 (defn- build-market-index-by-key

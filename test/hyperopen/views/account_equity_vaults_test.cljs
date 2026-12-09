@@ -80,6 +80,8 @@
   ([rows vaults-overrides]
    (-> (classic-named-dex-state)
        (assoc :wallet {:address account-a})
+       (assoc :borrow-lend {:user-address account-a :user-state {:positions []}
+                            :total-supplied-usd 0 :total-borrowed-usd 0})
        (assoc :account-equity/hyperevm-funds {:status :ready
                                                :address account-a
                                                :usd 0

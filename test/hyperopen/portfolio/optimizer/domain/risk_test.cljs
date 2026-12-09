@@ -315,7 +315,7 @@
     (is (= 1 (:observations warning)))
     (is (= 2 (:required warning)))))
 
-(deftest mixed-frequency-ledoit-wolf-falls-back-when-native-dense-returns-are-non-rectangular-test
+(deftest mixed-frequency-ledoit-wolf-drops-a-pair-one-dense-member-cannot-use-for-all-test
   (let [{:keys [history]} (mixed-frequency-history)
         result (risk/estimate-risk-model
                 {:risk-model {:kind :ledoit-wolf-dense}
@@ -329,9 +329,10 @@
         warning (some #(when (= :dense-block-ledoit-wolf-unavailable (:code %)) %)
                       (:warnings result))]
     (is (= :mixed-frequency (:model result)))
-    (is (= :pairwise-mixed-frequency (:estimator pair-meta)))
-    (is (= :non-rectangular-dense-return-series (:reason warning)))
-    (is (= ["perp:BTC" "perp:ETH" "perp:HYPE"] (:instrument-ids warning)))))
+    (is (= :ledoit-wolf-dense (:estimator pair-meta)))
+    (is (nil? warning))
+    (is (= 26 (get-in result [:risk-estimation :dense-block-sample-count]))
+        "a zero close in one member drops its two pairs from every member, keeping the columns in step")))
 
 (deftest mixed-frequency-risk-aggregates-dense-assets-over-sparse-intervals-test
   (let [{:keys [history vault-id]} (mixed-frequency-history)

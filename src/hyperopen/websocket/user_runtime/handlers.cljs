@@ -1,6 +1,7 @@
 (ns hyperopen.websocket.user-runtime.handlers
   (:require [hyperopen.account.chart-fill-history :as chart-fill-history]
             [hyperopen.account.context :as account-context]
+            [hyperopen.account.rest-fill-aggregates :as rest-fill-aggregates]
             [hyperopen.domain.funding-history :as funding-history]
             [hyperopen.platform :as platform]
             [hyperopen.api.projections :as api-projections]
@@ -131,7 +132,9 @@
                                    (account-context/effective-account-address state)
                                    rows))))
                (let [existing (get-in @store [:orders :fills] [])
-                     new-rows (vec (fill-runtime/novel-fills existing rows))]
+                     new-rows (rest-fill-aggregates/outside-rest-aggregates
+                               existing
+                               (fill-runtime/novel-fills existing rows))]
                  (when (seq new-rows)
                    (swap! store (fn [state]
                                   (-> state

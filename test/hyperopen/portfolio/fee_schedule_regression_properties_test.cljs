@@ -25,6 +25,17 @@
 (def ^:private rebate-adjustment
   {:tier-1 -0.001 :tier-2 -0.002 :tier-3 -0.003})
 
+(def ^:private rebate-scale-by-market-type
+  {:spot 1
+   :spot-aligned-quote 1.5
+   :spot-stable-pair 0.2
+   :spot-aligned-stable-pair 0.3
+   :perps 1
+   :hip3-perps 1
+   :hip3-perps-growth-mode 0.1
+   :hip3-perps-aligned-quote 1.25
+   :hip3-perps-growth-mode-aligned-quote 0.125})
+
 (defn- run-property
   [n property]
   (let [result (tc/quick-check n property)]
@@ -49,7 +60,8 @@
                   tier (gen/elements [:tier-1 :tier-2 :tier-3])]
      (let [without (fee-schedule/fee-schedule-rows market-type (scenario referral staking :none))
            with (fee-schedule/fee-schedule-rows market-type (scenario referral staking tier))
-           adjustment (get rebate-adjustment tier)]
+           adjustment (* (get rebate-adjustment tier)
+                         (get rebate-scale-by-market-type market-type))]
        (and (= (count without) (count with))
             (every? true?
                     (map (fn [base rebated]
@@ -85,15 +97,27 @@
     (+ hip3-quarter-scale-denominator scale-quarters)
     (* 2 scale-quarters)))
 
+(defn- aligned-rebate-factor-ratio
+  [market-type scale-quarters]
+  (cond
+    (not (str/includes? (name market-type) "aligned-quote")) [1 1]
+    (< scale-quarters hip3-quarter-scale-denominator) [(+ 6 scale-quarters)
+                                                        (+ hip3-quarter-scale-denominator scale-quarters)]
+    :else [5 4]))
+
 (defn- exact-hip3-maker-rate
   [market-type scale-quarters referral staking tier base-maker]
   (let [growth-denominator (if (str/includes? (name market-type) "growth-mode") 10 1)
-        denominator (* 1000 100 hip3-quarter-scale-denominator 100 growth-denominator)
+        [aligned-numerator aligned-denominator] (aligned-rebate-factor-ratio market-type scale-quarters)
+        denominator (* 1000 100 hip3-quarter-scale-denominator 100 growth-denominator aligned-denominator)
         numerator (- (* (js/Math.round (* 1000 base-maker))
                         (keep-percent fee-schedule/staking-tier-options staking)
                         (quarter-scale-maker-factor-quarters scale-quarters)
-                        (keep-percent fee-schedule/referral-discount-options referral))
-                     (* (get rebate-thousandths tier) (/ denominator 1000)))]
+                        (keep-percent fee-schedule/referral-discount-options referral)
+                        aligned-denominator)
+                     (* (get rebate-thousandths tier)
+                        aligned-numerator
+                        (/ denominator (* 1000 growth-denominator aligned-denominator))))]
     {:numerator numerator
      :value (/ numerator denominator)}))
 

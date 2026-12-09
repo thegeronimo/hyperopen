@@ -162,11 +162,23 @@
             (= (expected-coin-by-oid (:specs scenario))
                (into {} (map (juxt row-oid-text row-coin-text)) rows)))))))
 
-(deftest open-oids-is-the-union-of-every-source-once-anything-is-known-property-test
+(def ^:private perp-dexs-gen
+  (gen/one-of [(gen/return nil)
+               (gen/fmap vec (gen/set (gen/elements ["xyz" "flx" "vntl"])))]))
+
+(defn- every-named-dex-snapshotted?
+  [{:keys [specs containers]} perp-dexs]
+  (and (sequential? perp-dexs)
+       (every? #(contains? (by-dex-value specs containers) %) perp-dexs)))
+
+(deftest open-oids-is-the-union-of-every-source-once-the-whole-book-is-known-property-test
   (quick-check-passes?
-   (prop/for-all [scenario scenario-gen]
-     (let [oids (carryover/open-oids (build-orders-state scenario))]
-       (if (book-known? scenario)
+   (prop/for-all [scenario scenario-gen
+                  perp-dexs perp-dexs-gen]
+     (let [oids (carryover/open-oids (cond-> (build-orders-state scenario)
+                                       (some? perp-dexs) (assoc :perp-dexs perp-dexs)))]
+       (if (and (book-known? scenario)
+                (every-named-dex-snapshotted? scenario perp-dexs))
          (= (into #{} (map (comp str :oid)) (:specs scenario)) oids)
          (nil? oids))))))
 

@@ -194,3 +194,10 @@
         (is (= 0 @request-dispatch-count))
         (is (= ["BTC"] (:benchmark-coins model)))
         (is (= "BTC (HL PERP)" (:benchmark-label model)))))))
+
+(deftest snapshot-value-by-range-passes-preview-percent-through-unchanged-test
+  (let [row-for (fn [v] {:snapshot-preview-by-key {:month {:last-value v}}})]
+    (is (= 0.8 (performance/snapshot-value-by-range (row-for 0.8) :month 1000000)))
+    (is (= -0.5 (performance/snapshot-value-by-range (row-for -0.5) :month 1000000)))
+    (is (= 1500 (performance/snapshot-value-by-range (row-for 1500) :month 1000)))
+    (is (= 500 (performance/snapshot-value-by-range (row-for 500) :month 1000000)))))

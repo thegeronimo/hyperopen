@@ -79,6 +79,35 @@
       (is (= 4 (:hours (first periods))))
       (is (approx= (/ (* 0.1 8760) (* 1000 4)) (:realized-apy (first periods)) 1e-9)))))
 
+(defn- one-day-at-constant-rate
+  "A daily row whose day held `before` until `change-hour`, then `before +
+  delta`, paid at the annual `rate` on the true balance path."
+  [{:keys [rate before delta change-hour]}]
+  (let [day0 (* 100 day-ms)
+        after (+ before delta)
+        interest (/ (* rate (+ (* before change-hour) (* after (- 24 change-hour)))) 8760)]
+    (returns/realized-returns
+     {:now-ms (+ day0 day-ms)
+      :current-value (+ after interest)
+      :interest-rows [{:time-ms day0 :token "USDC" :supply interest :borrow 0 :hours 24 :daily? true}]
+      :ledger-rows [{:time-ms (- day0 hour-ms) :token "USDC" :operation :supply :amount before}
+                    {:time-ms (+ day0 (* change-hour hour-ms)) :token "USDC"
+                     :operation (if (pos? delta) :supply :withdraw) :amount (js/Math.abs delta)}]})))
+
+(deftest daily-row-weighs-an-intraday-supply-or-withdraw-by-time-test
+  (testing "a top-up half way through the day"
+    (let [{:keys [status periods]} (one-day-at-constant-rate {:rate 0.1 :before 1000 :delta 1000 :change-hour 12})
+          {:keys [realized-apy avg-balance hours]} (first periods)]
+      (is (= :ok status))
+      (is (= 24 hours))
+      (is (approx= 1500 avg-balance 1e-6))
+      (is (approx= 0.1 realized-apy 1e-9))))
+  (testing "a partial withdraw six hours into the day"
+    (let [{:keys [periods]} (one-day-at-constant-rate {:rate 0.1 :before 2000 :delta -1500 :change-hour 6})
+          {:keys [realized-apy avg-balance]} (first periods)]
+      (is (approx= (/ (+ (* 2000 6) (* 500 18)) 24) avg-balance 1e-6))
+      (is (approx= 0.1 realized-apy 1e-9)))))
+
 (deftest inconsistent-history-test
   (testing "today's balance smaller than the interest it received"
     (is (= {:status :inconsistent}
@@ -114,3 +143,17 @@
     (is (= :7d (:id week)))
     (is (approx= (* 6.5 24) (:hours week) 1e-9))
     (is (approx= 6.5 (:interest week) 1e-9))))
+
+(deftest interest-on-a-dust-balance-stays-out-of-the-realized-rate-test
+  (let [rate 0.00001
+        after-three-hours (* 100 (js/Math.pow (+ 1 rate) 3))
+        sim (simulate {:rate rate :hours 5 :start 100 :deposits {3 (- 0.005 after-three-hours)}})
+        {:keys [status periods]} (run sim)
+        {:keys [realized-apy interest hours]} (last periods)]
+    (is (= :ok status))
+    (testing "the two hours on a half-cent balance add no balance-hours"
+      (is (= 3 hours)))
+    (testing "the rate is the rate paid on the supplied balance"
+      (is (approx= (* rate 8760) realized-apy 1e-12)))
+    (testing "the dust interest still counts as interest received"
+      (is (approx= (reduce + (map :supply (:interest sim))) interest 1e-12)))))

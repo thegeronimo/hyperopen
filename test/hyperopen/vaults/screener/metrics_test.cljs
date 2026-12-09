@@ -70,3 +70,25 @@
     (is (= 0 (:max-drawdown values)))
     (is (= 0 (:longest-dd-days values)))
     (is (= :ok (:max-drawdown statuses)))))
+
+(deftest an-intraday-dip-recovered-the-same-day-is-not-a-drawdown-test
+  (let [hour-ms (* 60 60 1000)
+        t0 (- end-ms (* 140 day-ms))
+        regular (mapv (fn [k] [(+ t0 (* k 12 day-ms)) (* 100000 (js/Math.pow 1.002 k))]) (range 11))
+        last-value (second (peek regular))
+        points (conj regular
+                     [(+ t0 (* 132 day-ms) (* 3 hour-ms)) (* last-value 0.999)]
+                     [(+ t0 (* 132 day-ms) (* 21 hour-ms)) (* last-value 1.003)])
+        rising-daily {:accountValueHistory (mapv (fn [[t v]] [t (str v)]) points)
+                      :pnlHistory (mapv (fn [[t v]] [t (str (- v 100000))]) points)}
+        {:keys [values statuses]} (screener-metrics/window-metrics {:portfolio {:all-time rising-daily}} :all-time)]
+    (is (= 0 (:max-drawdown values)))
+    (is (= :ok (:max-drawdown statuses)))))
+
+(deftest a-losing-day-is-still-a-drawdown-test
+  (let [t0 (- end-ms (* 100 day-ms))
+        values* (map-indexed (fn [i v] [(+ t0 (* i day-ms)) v]) [100000 101000 100500 102000 103000])
+        summary {:accountValueHistory (mapv (fn [[t v]] [t (str v)]) values*)
+                 :pnlHistory (mapv (fn [[t v]] [t (str (- v 100000))]) values*)}
+        {:keys [values]} (screener-metrics/window-metrics {:portfolio {:all-time summary}} :all-time)]
+    (is (not= 0 (:max-drawdown values)))))

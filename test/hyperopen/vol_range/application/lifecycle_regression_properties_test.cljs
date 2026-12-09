@@ -262,16 +262,16 @@
 
 (defn- stub-preview-reads! [{:keys [journal-ok? record-count legs]} proposed]
   (let [orig [reads/read-account-snapshot! reads/read-book! reads/with-book-mid ex/load!
-              snapshots/account-snapshot-from-read jr/pending-reservations repair-plan/propose]]
+              snapshots/account-snapshot-from-read jr/competing-reservations repair-plan/propose]]
     (set! reads/read-account-snapshot! (fn [_ _] (js/Promise.resolve {:complete? true})))
     (set! reads/read-book! (fn [_ _] (js/Promise.resolve {:complete? true :bid "1" :ask "2" :observed-at-ms 1})))
     (set! reads/with-book-mid (fn [r _] r))
     (set! ex/load! (fn [_] (js/Promise.resolve {:ok? journal-ok? :records (vec (repeat record-count {}))
                                                 :error (when-not journal-ok? "storage broke")})))
     (set! snapshots/account-snapshot-from-read (fn [& _] {:status :ready}))
-    (set! jr/pending-reservations (fn
-                                    ([records account] {:usdc (str (count records)) :base account})
-                                    ([records account _] {:usdc (str (count records)) :base account})))
+    (set! jr/competing-reservations (fn
+                                      ([records scope] {:usdc (str (count records)) :base (:account-address scope)})
+                                      ([records scope _] {:usdc (str (count records)) :base (:account-address scope)})))
     (set! repair-plan/propose (fn [args]
                                 (reset! proposed args)
                                 {:legs legs :unrepairable [] :selected (set (map :logical-id legs))}))
@@ -282,7 +282,7 @@
         (set! reads/with-book-mid mid)
         (set! ex/load! load)
         (set! snapshots/account-snapshot-from-read snapshot)
-        (set! jr/pending-reservations pending)
+        (set! jr/competing-reservations pending)
         (set! repair-plan/propose propose)))))
 
 (defn- preview-keeps-exclusions? [{:keys [legs excluded journal-ok? record-count] :as c}]

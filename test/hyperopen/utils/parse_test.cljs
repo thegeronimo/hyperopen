@@ -33,6 +33,12 @@
          (parse/parse-localized-decimal ",5" "fr-FR")))
   (is (nil? (parse/parse-localized-decimal "abc" "fr-FR"))))
 
+(deftest a-dot-thousands-separator-is-stripped-test
+  (is (= 1234.56 (parse/parse-localized-decimal "1.234,56" "de-DE")))
+  (is (= 1234567 (parse/parse-localized-decimal "1.234.567" "de-DE")))
+  (is (= 12.5 (parse/parse-localized-decimal "12,5" "de-DE")))
+  (is (nil? (parse/parse-localized-decimal "1.23,4" "de-DE"))))
+
 (deftest parse-localized-currency-decimal-test
   (is (= 1234.56
          (parse/parse-localized-currency-decimal "$1,234.56" "en-US")))

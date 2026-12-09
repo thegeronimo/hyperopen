@@ -32,15 +32,26 @@
 
 (defn- leg-sum [{:keys [reserves positions]} leg]
   (let [px (into {} (map (juxt :token :oracle-px)) reserves)]
-    (reduce + 0 (for [p positions
-                      :let [a (get p leg) x (get px (:token p))]
-                      :when (and a x)]
-                  (* a x)))))
+    (reduce (fn [acc p]
+              (let [a (get p leg) x (get px (:token p))]
+                (cond
+                  (not (and a (pos? a))) acc
+                  x (+ acc (* a x))
+                  :else (reduced nil))))
+            0
+            positions)))
 
 (defn- expected-net [lending same-account?]
-  (if same-account?
-    (- (leg-sum lending :supplied) (leg-sum lending :borrowed))
-    0))
+  (when same-account?
+    (let [supplied (leg-sum lending :supplied)
+          borrowed (leg-sum lending :borrowed)]
+      (when (and supplied borrowed)
+        (- supplied borrowed)))))
+
+(defn- same-value? [expected actual]
+  (if (nil? expected)
+    (nil? actual)
+    (and (number? actual) (== expected actual))))
 
 (def ^:private lending-scenario-gen
   (gen/tuple lending-gen gen/boolean))
@@ -58,10 +69,10 @@
                 200
                 (prop/for-all [lending lending-gen]
                   (let [state (with-lending (shown-state account-a) account-a lending)]
-                    (and (== (leg-sum lending :supplied)
-                             (get-in state [:borrow-lend :total-supplied-usd]))
-                         (== (leg-sum lending :borrowed)
-                             (get-in state [:borrow-lend :total-borrowed-usd]))))))]
+                    (and (same-value? (leg-sum lending :supplied)
+                                      (get-in state [:borrow-lend :total-supplied-usd]))
+                         (same-value? (leg-sum lending :borrowed)
+                                      (get-in state [:borrow-lend :total-borrowed-usd]))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (deftest net-earn-is-supplied-minus-borrowed-for-the-shown-account-property-test
@@ -69,16 +80,16 @@
                 200
                 (prop/for-all [lending lending-gen]
                   (let [state (with-lending (shown-state account-a) account-a lending)]
-                    (== (- (leg-sum lending :supplied) (leg-sum lending :borrowed))
-                        (bl-account/net-earn-usd state)))))]
+                    (same-value? (expected-net lending true)
+                                 (bl-account/net-earn-usd state)))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
-(deftest net-earn-is-zero-for-another-accounts-lending-property-test
+(deftest net-earn-is-unknown-for-another-accounts-lending-property-test
   (let [result (tc/quick-check
                 200
                 (prop/for-all [lending lending-gen]
                   (let [state (with-lending (shown-state account-a) account-b lending)]
-                    (zero? (bl-account/net-earn-usd state)))))]
+                    (nil? (bl-account/net-earn-usd state)))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (def ^:private stored-total-gen
@@ -88,10 +99,10 @@
                (gen/return js/-Infinity)
                (gen/choose 0 100000)]))
 
-(defn- finite-or-zero [x]
-  (if (and (number? x) (js/isFinite x)) x 0))
+(defn- finite? [x]
+  (and (number? x) (js/isFinite x)))
 
-(deftest net-earn-counts-non-finite-stored-totals-as-zero-property-test
+(deftest net-earn-is-unknown-while-a-stored-total-is-not-finite-property-test
   (let [result (tc/quick-check
                 200
                 (prop/for-all [supplied stored-total-gen
@@ -99,8 +110,9 @@
                   (let [state (-> (with-lending (shown-state account-a) account-a {:reserves [] :positions []})
                                   (assoc-in [:borrow-lend :total-supplied-usd] supplied)
                                   (assoc-in [:borrow-lend :total-borrowed-usd] borrowed))]
-                    (== (- (finite-or-zero supplied) (finite-or-zero borrowed))
-                        (bl-account/net-earn-usd state)))))]
+                    (same-value? (when (and (finite? supplied) (finite? borrowed))
+                                   (- supplied borrowed))
+                                 (bl-account/net-earn-usd state)))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (deftest portfolio-earn-balance-is-net-lending-of-the-shown-account-property-test
@@ -109,8 +121,8 @@
                 (prop/for-all [[lending same-account?] lending-scenario-gen]
                   (let [stored-address (if same-account? account-a account-b)
                         state (with-lending (shown-state account-a) stored-address lending)]
-                    (== (expected-net lending same-account?)
-                        (vm-equity/earn-balance state)))))]
+                    (same-value? (expected-net lending same-account?)
+                                 (vm-equity/earn-balance state)))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (defn- classic-base-state []
@@ -121,7 +133,8 @@
       (assoc :wallet {:address account-a})
       (assoc :account-equity/hyperevm-funds {:status :ready :address account-a :usd 0 :unpriced-count 0})
       (assoc :vaults {:user-equities [] :user-equities-for-address account-a
-                      :loading {:user-equities? false} :errors {:user-equities nil}})))
+                      :loading {:user-equities? false} :errors {:user-equities nil}})
+      (with-lending account-a {:reserves [] :positions []})))
 
 (defn- reset-metric-caches! []
   (derived-cache/reset-derived-cache!)
@@ -142,9 +155,10 @@
                   (let [stored-address (if same-account? account-a account-b)
                         m (metrics-for (with-lending (classic-base-state) stored-address lending))
                         net (expected-net lending same-account?)]
-                    (and (== net (:earn-equity m))
-                         (== (+ (:total-account-value-display baseline) net)
-                             (:total-account-value-display m))))))]
+                    (and (same-value? net (:earn-equity m))
+                         (same-value? (some->> net (+ (:total-account-value-display baseline)))
+                                      (:total-account-value-display m))))))]
+    (is (number? (:total-account-value-display baseline)))
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (deftest account-equity-metrics-recompute-when-only-lending-changes-property-test
@@ -158,11 +172,12 @@
                         before (view/account-equity-metrics (with-lending base account-a first-lending))
                         after (view/account-equity-metrics (with-lending base account-a second-lending))]
                     (reset-metric-caches!)
-                    (and (== (expected-net first-lending true) (:earn-equity before))
-                         (== (expected-net second-lending true) (:earn-equity after))
-                         (== (+ (:total-account-value-display baseline)
-                                (expected-net second-lending true))
-                             (:total-account-value-display after))))))]
+                    (and (number? (:total-account-value-display baseline))
+                         (same-value? (expected-net first-lending true) (:earn-equity before))
+                         (same-value? (expected-net second-lending true) (:earn-equity after))
+                         (same-value? (some->> (expected-net second-lending true)
+                                               (+ (:total-account-value-display baseline)))
+                                      (:total-account-value-display after))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (defn- trade-account-equity-slice [state]
@@ -176,8 +191,8 @@
                   (let [stored-address (if same-account? account-a account-b)
                         slice (trade-account-equity-slice (with-lending base stored-address lending))
                         net (expected-net lending same-account?)]
-                    (and (== net (bl-account/net-earn-usd slice))
-                         (== net (:earn-equity (metrics-for slice)))))))]
+                    (and (same-value? net (bl-account/net-earn-usd slice))
+                         (same-value? net (:earn-equity (metrics-for slice)))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (defn- earn-row-value [rendered]
@@ -203,7 +218,9 @@
                         _ (reset-metric-caches!)
                         rendered (view/account-equity-view state)]
                     (reset-metric-caches!)
-                    (= (fmt/format-currency (expected-net lending same-account?))
+                    (= (if-let [net (expected-net lending same-account?)]
+                         (fmt/format-currency net)
+                         "--")
                        (earn-row-value rendered)))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
@@ -221,12 +238,12 @@
 (defn- lending-kept-or-cleared? [lending-state lending same-account? store]
   (if same-account?
     (and (some? (:user-state lending-state))
-         (== (leg-sum lending :supplied) (:total-supplied-usd lending-state))
-         (== (leg-sum lending :borrowed) (:total-borrowed-usd lending-state)))
+         (same-value? (leg-sum lending :supplied) (:total-supplied-usd lending-state))
+         (same-value? (leg-sum lending :borrowed) (:total-borrowed-usd lending-state)))
     (and (nil? (:user-state lending-state))
          (zero? (:total-supplied-usd lending-state))
          (zero? (:total-borrowed-usd lending-state))
-         (zero? (bl-account/net-earn-usd @store)))))
+         (nil? (bl-account/net-earn-usd @store)))))
 
 (deftest account-bootstrap-loads-lending-for-the-bootstrapped-address-property-test
   (let [result (tc/quick-check

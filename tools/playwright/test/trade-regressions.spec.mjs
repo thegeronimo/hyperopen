@@ -528,6 +528,25 @@ async function stubAssetSelectorMarketInfo(page) {
   });
 }
 
+async function stubSeededOutcomeCandles(page) {
+  const dayMs = 24 * 60 * 60 * 1000;
+  await page.route("https://api.hyperliquid.xyz/info", async (route) => {
+    const payload = JSON.parse(route.request().postData() || "{}");
+    const req = payload?.req || {};
+    if (payload?.type !== "candleSnapshot" || !String(req.coin || "").startsWith("#")) {
+      await route.fallback();
+      return;
+    }
+    const end = Number(req.endTime) || Date.now();
+    const start = Math.max(Number(req.startTime) || end - 30 * dayMs, end - 30 * dayMs);
+    const candles = [];
+    for (let t = Math.floor(start / dayMs) * dayMs; t <= end; t += dayMs) {
+      candles.push({ t, T: t + dayMs - 1, s: req.coin, i: req.interval || "1d", o: "0.17", c: "0.171", h: "0.175", l: "0.165", v: "1000", n: 10 });
+    }
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(candles) });
+  });
+}
+
 async function seedGroupedOutcomeAssetSelectorState(page, { activeTab = null } = {}) {
   await waitForHyperopenStoreReady(page);
   await page.evaluate((nextActiveTab) => {
@@ -543,8 +562,9 @@ async function seedGroupedOutcomeAssetSelectorState(page, { activeTab = null } =
     const vector = (items) => c.PersistentVector.fromArray(items, true);
     const map = (pairs) => c.PersistentArrayMap.fromArray(pairs.flatMap(([key, value]) => [kw(key), value]), true);
     const stringMap = (pairs) => c.PersistentArrayMap.fromArray(pairs.flatMap(([key, value]) => [key, value]), true);
-    const side = ({ sideIndex, sideName, coin, assetId, outcomeId, optionLabel, mark }) =>
-      map([
+    const side = ({ sideIndex, sideName, coin, assetId, outcomeId, optionLabel, mark }) => {
+      const halfSpread = Math.min(0.005, mark / 2);
+      return map([
         ["side-index", sideIndex],
         ["side-name", sideName],
         ["side-label", sideName],
@@ -552,8 +572,11 @@ async function seedGroupedOutcomeAssetSelectorState(page, { activeTab = null } =
         ["asset-id", assetId],
         ["outcome-id", outcomeId],
         ["outcome-option-label", optionLabel],
-        ["mark", mark]
+        ["mark", mark],
+        ["bid", mark - halfSpread],
+        ["ask", mark + halfSpread]
       ]);
+    };
     const option = ({ label, outcomeId, yes, no, mark, volume24h, openInterest }) =>
       map([
         ["label", label],
@@ -750,6 +773,17 @@ async function seedGroupedOutcomeAssetSelectorState(page, { activeTab = null } =
       worldCupRows.flatMap((row) => [c.get(row.yes, kw("coin")), c.get(row.no, kw("coin"))])
     );
     const franceWorldCup = worldCupRows.find((row) => row.label === "France");
+    const worldCupAliases = stringMap(worldCupRows.flatMap((row) => {
+      const yesCoin = c.get(row.yes, kw("coin"));
+      const noCoin = c.get(row.no, kw("coin"));
+      const alias = (sideIndex) => map([
+        ["outcome-id", row.outcomeId],
+        ["side-index", sideIndex],
+        ["option-label", row.label],
+        ["sibling-coins", vector([yesCoin, noCoin])]
+      ]);
+      return [[yesCoin, alias(0)], [noCoin, alias(1)], [`outcome:${row.outcomeId}`, alias(0)]];
+    }));
 
     const questionOptions = vector([
       option({
@@ -851,7 +885,11 @@ async function seedGroupedOutcomeAssetSelectorState(page, { activeTab = null } =
       ["named-outcome-ids", vector([189, 212, 173])],
       ["question-options", worldCupOptions],
       ["outcome-sides", vector([franceWorldCup.yes, franceWorldCup.no])],
+      ["outcome-side-aliases", worldCupAliases],
       ["outcome-subscription-coins", worldCupSubscriptionCoins],
+      ["selected-outcome-id", 189],
+      ["selected-outcome-option-label", "France"],
+      ["outcome-option-id", 189],
       ["outcome-summary", "France 17%  *  Spain 17%  *  Argentina 14%"],
       ["mark", 0.17514],
       ["volume24h", 40_000],
@@ -1785,6 +1823,7 @@ test("asset selector outcome category chips render grouped events @smoke @regres
 });
 
 test("market strip uses searchable dropdown for multi-option outcome markets @smoke @regression", async ({ page }) => {
+  await stubSeededOutcomeCandles(page);
   await visitRoute(page, "/trade");
   await waitForAssetSelectorLoadSettled(page);
   await seedWorldCupOutcomeOrderForm(page);
@@ -1889,7 +1928,7 @@ test("market strip uses searchable dropdown for multi-option outcome markets @sm
     selectedAsset: "#2120",
     outcomeOptionId: 212
   });
-  await expect(page.getByRole("region", { name: "#2120 price chart, 1D timeframe" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Spain Yes price chart, 1D timeframe" })).toBeVisible();
 });
 
 test("two-sided outcome side selector switches chart and order book market @regression", async ({ page }) => {
@@ -1903,7 +1942,7 @@ test("two-sided outcome side selector switches chart and order book market @regr
   await expect(sides.filter({ hasText: "San Antonio" })).toHaveAttribute("aria-pressed", "true");
   await expect(orderForm.getByText("Pick a side", { exact: true })).toBeVisible();
   await expect(orderForm.getByRole("tab", { name: "Sell", exact: true })).toHaveCount(0);
-  await expect(page.locator('[data-parity-id="orderbook-panel"]')).toContainText("0.3724");
+  await expect(page.locator('[data-parity-id="orderbook-panel"]')).toContainText("37.240");
 
   await sides.filter({ hasText: "New York" }).click();
   await waitForIdle(page, { quietMs: 250, timeoutMs: 6_000, pollMs: 50 });
@@ -1911,8 +1950,8 @@ test("two-sided outcome side selector switches chart and order book market @regr
   await waitForIdle(page, { quietMs: 150, timeoutMs: 4_000, pollMs: 50 });
 
   await expect(sides.filter({ hasText: "New York" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator('[data-parity-id="orderbook-panel"]')).toContainText("0.6176");
-  await expect(page.locator('[data-parity-id="orderbook-panel"]')).not.toContainText("0.3724");
+  await expect(page.locator('[data-parity-id="orderbook-panel"]')).toContainText("61.760");
+  await expect(page.locator('[data-parity-id="orderbook-panel"]')).not.toContainText("37.240");
   await expect.poll(async () => {
     return page.evaluate(() => {
       const c = globalThis.cljs?.core;
@@ -2002,7 +2041,7 @@ test("outcome market tooltip uses adaptive readable width and glows on hover @re
   const summary = tooltip.locator('[data-role="outcome-tooltip-summary-scroll"]');
   await expect(summary).toContainText("If BTC settles above 78213, YES pays $1.");
   await expect(tooltip.getByText("$1.00")).toBeVisible();
-  await expect(tooltip.getByText("Payouts are in USDH. Venue: Hyperliquid.")).toBeVisible();
+  await expect(tooltip.getByText("Payouts are in USDC. Venue: Hyperliquid.")).toBeVisible();
   await expect(tooltip.getByText("Learn more")).toHaveCount(0);
 });
 
@@ -2105,7 +2144,7 @@ test("outcome market tooltip scrolls long outcome details without becoming narro
   expect(geometry.scrollOverflowY).toBe("auto");
   expect(geometry.scrollScrollHeight).toBeGreaterThan(geometry.scrollClientHeight);
   expect(geometry.footerBottom).toBeLessThanOrEqual(geometry.panelBottom);
-  await expect(scrollContainer).toContainText("Payouts are in USDH.");
+  await expect(scrollContainer).toContainText("Payouts are in USDC.");
 });
 
 test("disconnected stop spectate clears stale account surfaces @regression", async ({ page }) => {
@@ -2776,7 +2815,7 @@ test("active asset icon promotes BTC into loaded-icons after probe load @regress
 test("vault detail 429 retries stop after returning to trade @regression", async ({ page }) => {
   const vaultAddress = "0x61b1cf5c2d7c4bf6d5db14f36651b2242e7cba0a";
   let vaultDetailsRequests = 0;
-  let vaultWebDataRequests = 0;
+  let vaultClearinghouseRequests = 0;
 
   await page.route("https://api.hyperliquid.xyz/info", async route => {
     const payload = JSON.parse(route.request().postData() || "{}");
@@ -2799,10 +2838,10 @@ test("vault detail 429 retries stop after returning to trade @regression", async
     }
 
     if (
-      requestType === "webData2" &&
+      requestType === "clearinghouseState" &&
       requestVaultAddress === vaultAddress
     ) {
-      vaultWebDataRequests += 1;
+      vaultClearinghouseRequests += 1;
       await route.fulfill({
         status: 429,
         contentType: "application/json",
@@ -2835,7 +2874,7 @@ test("vault detail 429 retries stop after returning to trade @regression", async
     .poll(() => vaultDetailsRequests, { timeout: 10_000 })
     .toBeGreaterThanOrEqual(1);
   await expect
-    .poll(() => vaultWebDataRequests, { timeout: 10_000 })
+    .poll(() => vaultClearinghouseRequests, { timeout: 10_000 })
     .toBeGreaterThanOrEqual(1);
 
   await dispatch(page, [":actions/navigate", "/trade", { "replace?": true }]);
@@ -2848,12 +2887,12 @@ test("vault detail 429 retries stop after returning to trade @regression", async
   );
 
   const detailsRequestsAfterLeave = vaultDetailsRequests;
-  const webDataRequestsAfterLeave = vaultWebDataRequests;
+  const clearinghouseRequestsAfterLeave = vaultClearinghouseRequests;
 
   await page.waitForTimeout(1200);
 
   await expect(vaultDetailsRequests).toBe(detailsRequestsAfterLeave);
-  await expect(vaultWebDataRequests).toBe(webDataRequestsAfterLeave);
+  await expect(vaultClearinghouseRequests).toBe(clearinghouseRequestsAfterLeave);
 });
 
 test("vault detail hero TVL bootstraps from list metadata when vaultDetails omits tvl @regression", async ({ page }) => {
@@ -2938,7 +2977,7 @@ test("vault detail hero TVL bootstraps from list metadata when vaultDetails omit
     }
 
     if (
-      requestType === "webData2" &&
+      requestType === "clearinghouseState" &&
       requestVaultAddress === vaultAddress
     ) {
       await route.fulfill({
@@ -2981,7 +3020,7 @@ test("vault startup preview row click reuses inflight list bootstrap @regression
   let vaultIndexRequests = 0;
   let vaultSummariesRequests = 0;
   let vaultDetailsRequests = 0;
-  let vaultWebDataRequests = 0;
+  let vaultClearinghouseRequests = 0;
   const indexGate = new Promise(resolve => {
     releaseIndex = resolve;
   });
@@ -3055,10 +3094,10 @@ test("vault startup preview row click reuses inflight list bootstrap @regression
     }
 
     if (
-      requestType === "webData2" &&
+      requestType === "clearinghouseState" &&
       requestVaultAddress === vaultAddress
     ) {
-      vaultWebDataRequests += 1;
+      vaultClearinghouseRequests += 1;
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -3136,13 +3175,13 @@ test("vault startup preview row click reuses inflight list bootstrap @regression
     .poll(() => vaultDetailsRequests, { timeout: 10_000 })
     .toBeGreaterThanOrEqual(1);
   await expect
-    .poll(() => vaultWebDataRequests, { timeout: 10_000 })
+    .poll(() => vaultClearinghouseRequests, { timeout: 10_000 })
     .toBeGreaterThanOrEqual(1);
 });
 
 test("vault position coin jumps to the trade route market @regression", async ({ page }) => {
   const vaultAddress = "0x61b1cf5c2d7c4bf6d5db14f36651b2242e7cba0a";
-  let vaultWebDataRequests = 0;
+  let vaultClearinghouseRequests = 0;
 
   await page.route("https://api.hyperliquid.xyz/info", async route => {
     const payload = JSON.parse(route.request().postData() || "{}");
@@ -3189,31 +3228,29 @@ test("vault position coin jumps to the trade route market @regression", async ({
     }
 
     if (
-      requestType === "webData2" &&
+      requestType === "clearinghouseState" &&
       requestVaultAddress === vaultAddress
     ) {
-      vaultWebDataRequests += 1;
+      vaultClearinghouseRequests += 1;
       await route.fulfill({
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          clearinghouseState: {
-            assetPositions: [
-              {
-                coin: "BTC",
-                szi: "1.25",
-                positionValue: "2500",
-                entryPx: "50000",
-                markPx: "50125",
-                unrealizedPnl: "125",
-                returnOnEquity: "0.05",
-                liquidationPx: "42000",
-                marginUsed: "500",
-                leverage: { value: 3 },
-                cumFunding: { sinceOpen: "-4.2" }
-              }
-            ]
-          }
+          assetPositions: [
+            {
+              coin: "BTC",
+              szi: "1.25",
+              positionValue: "2500",
+              entryPx: "50000",
+              markPx: "50125",
+              unrealizedPnl: "125",
+              returnOnEquity: "0.05",
+              liquidationPx: "42000",
+              marginUsed: "500",
+              leverage: { value: 3 },
+              cumFunding: { sinceOpen: "-4.2" }
+            }
+          ]
         })
       });
       return;
@@ -3224,7 +3261,7 @@ test("vault position coin jumps to the trade route market @regression", async ({
 
   await visitRoute(page, `/vaults/${vaultAddress}`);
   await expect
-    .poll(() => vaultWebDataRequests, { timeout: 10_000 })
+    .poll(() => vaultClearinghouseRequests, { timeout: 10_000 })
     .toBeGreaterThanOrEqual(1);
 
   await dispatch(page, [":actions/set-vault-detail-activity-tab", ":positions"]);

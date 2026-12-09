@@ -1,7 +1,8 @@
 (ns hyperopen.funding.application.modal-commands
   (:require [clojure.string :as str]
             [hyperopen.account.context :as account-context]
-            [hyperopen.funding.application.modal-state :as modal-state]))
+            [hyperopen.funding.application.modal-state :as modal-state]
+            [hyperopen.funding.domain.amounts :as amounts]))
 
 (defn- mutation-guard-effects
   [state funding-modal-path]
@@ -16,9 +17,7 @@
         max-display (or (non-blank-text (:max-display context))
                         (when (number? max-amount)
                           (str max-amount)))
-        max-input (or (non-blank-text (:max-input context))
-                      (when (number? max-amount)
-                        (str max-amount)))]
+        max-input (amounts/max-amount-input-text (:max-input context) max-amount)]
     {:send-token (non-blank-text (:token context))
      :send-symbol (non-blank-text (:symbol context))
      :send-prefix-label (non-blank-text (:prefix-label context))
@@ -157,11 +156,12 @@
            normalize-withdraw-step
            normalize-deposit-asset-key
            normalize-withdraw-asset-key
-           withdraw-default-asset-key]}
+           withdraw-default-asset-key
+           locale]}
    path
    value]
   (case path
-    [:amount-input] (normalize-amount-input value)
+    [:amount-input] (normalize-amount-input value locale)
     [:destination-input] (str (or value ""))
     [:deposit-search-input] (str (or value ""))
     [:withdraw-search-input] (str (or value ""))
@@ -270,7 +270,8 @@
                  :normalize-withdraw-step normalize-withdraw-step
                  :normalize-deposit-asset-key normalize-deposit-asset-key
                  :normalize-withdraw-asset-key normalize-withdraw-asset-key
-                 :withdraw-default-asset-key withdraw-default-asset-key}
+                 :withdraw-default-asset-key withdraw-default-asset-key
+                 :locale (get-in state [:ui :locale])}
                 path*
                 value)
         next-modal (cond-> (-> modal
@@ -392,9 +393,7 @@
     [[:effects/save funding-modal-path
       (-> modal
           (assoc :amount-input (if (= mode :send)
-                                 (or (:send-max-input modal)
-                                     (when (number? max-amount)
-                                       (str max-amount))
+                                 (or (amounts/max-amount-input-text (:send-max-input modal) max-amount)
                                      "")
                                  (format-usdc-input max-amount))
                  :error nil))]]))

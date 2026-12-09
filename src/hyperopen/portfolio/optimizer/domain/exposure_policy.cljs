@@ -179,8 +179,11 @@
   A pinned gross keeps its floor through any pad gesture, so a preset that pins gross to stop
   Minimum risk answering all-cash does not lose that floor to a click, drag or band edit. Any pre-existing net min/max SPREAD
   (set through the advanced raw fields) is preserved around the moved target, so the pad never
-  silently collapses an advanced absolute range. Returns a full constraints map so callers
-  persist it whole."
+  silently collapses an advanced absolute range, its half-width kept on the 1e-4 grid so the
+  net target stays where it was put. A gross band wider than the target is narrowed to the
+  target, so the floor stops at 0 and the band's midpoint is still the target; a band narrowed
+  to nothing leaves a ceiling, never a new pin. Returns a full
+  constraints map so callers persist it whole."
   [constraints {:keys [gross-target gross-band net-target net-band-pct]}]
   (let [gt (max 0.0 (or gross-target 0.0))
         gb (max 0.0 (or gross-band 0.0))
@@ -190,7 +193,8 @@
         spread (if (and (finite-number? nmin) (finite-number? nmax) (> nmax nmin))
                  (- nmax nmin)
                  0.0)
-        half (/ spread 2)
+        half (/ (js/Math.floor (+ (* spread 5000) 1e-9)) 10000)
+        gb (min gb gt)
         floored? (or (> gb band-eps) (pinned-gross? constraints))]
     (cond-> (assoc constraints
                    :gross-max (round4 (+ gt gb))

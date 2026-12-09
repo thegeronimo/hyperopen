@@ -49,9 +49,11 @@
   #{:available-to-trade
     :current-position
     :liquidation-price
+    :liquidation-unprojected?
     :order-value
     :margin-required
     :slippage
+    :slippage-warning
     :fees})
 
 (def ^:private required-display-fees-keys
@@ -145,9 +147,11 @@
 (s/def :order-form-vm.display/available-to-trade string?)
 (s/def :order-form-vm.display/current-position string?)
 (s/def :order-form-vm.display/liquidation-price string?)
+(s/def :order-form-vm.display/liquidation-unprojected? boolean?)
 (s/def :order-form-vm.display/order-value string?)
 (s/def :order-form-vm.display/margin-required string?)
 (s/def :order-form-vm.display/slippage string?)
+(s/def :order-form-vm.display/slippage-warning (s/nilable string?))
 (s/def :order-form-vm.display.fees/effective string?)
 (s/def :order-form-vm.display.fees/baseline (s/nilable string?))
 (s/def :order-form-vm.display/fees
@@ -160,9 +164,11 @@
    (s/keys :req-un [:order-form-vm.display/available-to-trade
                     :order-form-vm.display/current-position
                     :order-form-vm.display/liquidation-price
+                    :order-form-vm.display/liquidation-unprojected?
                     :order-form-vm.display/order-value
                     :order-form-vm.display/margin-required
                     :order-form-vm.display/slippage
+                    :order-form-vm.display/slippage-warning
                     :order-form-vm.display/fees])
    #(exact-keys? % required-display-keys)))
 

@@ -60,7 +60,8 @@
            asset-key
            protocol-address
            destination-address
-           wallet-address]} response]
+           wallet-address
+           started-at-ms]} response]
   (let [source-address (if (= direction :withdraw)
                          wallet-address
                          nil)
@@ -71,7 +72,8 @@
                       {:asset-key asset-key
                        :protocol-address protocol-address
                        :source-address source-address
-                       :destination-address destination-address*})))
+                       :destination-address destination-address*
+                       :not-before-ms started-at-ms})))
 
 (defn- successful-poll-lifecycle
   [{:keys [direction
@@ -200,6 +202,7 @@
            now-ms!*]}]
   (let [poll-key (lifecycle-poll-key-fn store direction asset-key)
         token (str (random-uuid))
+        started-at-ms (now-ms!*)
         should-continue? (fn []
                            (and (lifecycle-poll-token-active? poll-key token)
                                 (modal-active-for-lifecycle? store direction asset-key protocol-address)))
@@ -231,6 +234,7 @@
      :asset-key asset-key
      :protocol-address protocol-address
      :destination-address destination-address
+     :started-at-ms started-at-ms
      :base-url base-url
      :base-urls base-urls
      :poll-key poll-key
@@ -259,6 +263,7 @@
    :protocol-address (:protocol-address ctx)
    :destination-address (:destination-address ctx)
    :wallet-address (:wallet-address ctx)
+   :started-at-ms (:started-at-ms ctx)
    :operation->lifecycle (:operation->lifecycle ctx)
    :awaiting-lifecycle (:awaiting-lifecycle ctx)
    :should-continue? (:should-continue? ctx)

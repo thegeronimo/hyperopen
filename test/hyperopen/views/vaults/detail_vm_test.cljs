@@ -206,7 +206,7 @@
     (is (= false (get-in vm [:vault-transfer :submit-disabled?])))
     (is (= true (get-in vm [:vault-transfer :preview-ok?])))))
 
-(deftest vault-detail-vm-uses-follower-lockup-window-for-deposit-copy-test
+(deftest vault-detail-vm-states-the-policy-lockup-for-a-repeat-depositor-test
   (let [vault-address "0x1234567890abcdef1234567890abcdef12345678"
         leader-address "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd"
         state (-> sample-state
@@ -227,8 +227,8 @@
                   (assoc-in [:vaults :details-by-address vault-address :follower-state :lockup-until-ms]
                             (+ 1000 (* 2 24 60 60 1000))))
         vm (detail-vm/vault-detail-vm state)]
-    (is (= 2 (get-in vm [:vault-transfer :deposit-lockup-days])))
-    (is (= "Deposit funds to Vault Detail. The deposit lock-up period is 2 days."
+    (is (= 1 (get-in vm [:vault-transfer :deposit-lockup-days])))
+    (is (= "Deposit funds to Vault Detail. The deposit lock-up period is 1 day."
            (get-in vm [:vault-transfer :deposit-lockup-copy])))))
 
 (deftest vault-detail-vm-flags-invalid-vault-addresses-test
@@ -296,7 +296,7 @@
         vm (detail-vm/vault-detail-vm state)]
     (is (= 88 (get-in vm [:metrics :your-deposit])))
     (is (= 13 (get-in vm [:metrics :all-time-earned])))
-    (is (= 3 (get-in vm [:vault-transfer :deposit-lockup-days])))))
+    (is (= 1 (get-in vm [:vault-transfer :deposit-lockup-days])))))
 
 (deftest vault-detail-vm-selects-account-value-series-when-user-selects-it-test
   (let [state (assoc-in sample-state [:vaults-ui :detail-chart-series] :account-value)

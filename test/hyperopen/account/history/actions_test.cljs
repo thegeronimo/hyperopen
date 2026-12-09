@@ -54,7 +54,8 @@
     (is (= [[:effects/save [:account-info :funding-history :draft-filters :start-time-ms]
              datetime-ms]]
            (history-actions/set-funding-history-filters {} [:draft-filters :start-time-ms] datetime-text)))
-    (is (= [[:effects/save [:account-info :funding-history :filters :end-time-ms] nil]]
+    (is (= [[:effects/save-many [[[:account-info :funding-history :filters :end-time-ms] nil]
+                                 [[:account-info :funding-history :filters :end-time-open?] true]]]]
            (history-actions/set-funding-history-filters {} [:filters :end-time-ms] "  ")))
     (is (= [[:effects/save [:account-info :funding-history :filter-open?] true]]
            (history-actions/set-funding-history-filters {} :filter-open? true)))

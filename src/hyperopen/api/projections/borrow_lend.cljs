@@ -4,9 +4,12 @@
   (:require [hyperopen.account.context :as account-context]
             [hyperopen.api.errors :as api-errors]))
 
+(defn- finite? [x] (and (number? x) (js/isFinite x)))
+
 (defn- total-usd
   "Sum of `leg` (:supplied or :borrowed) across the stored account's positions
-  at oracle prices."
+  at oracle prices, or nil while any non-zero leg has no oracle price: a total
+  that silently leaves a leg out reads as a confident wrong number."
   [state leg]
   (let [px-by-token (into {}
                           (map (juxt :token :oracle-px))
@@ -14,7 +17,10 @@
     (reduce (fn [acc position]
               (let [amount (get position leg)
                     px (get px-by-token (:token position))]
-                (if (and (number? amount) (number? px)) (+ acc (* amount px)) acc)))
+                (cond
+                  (not (and (finite? amount) (pos? amount))) acc
+                  (finite? px) (+ acc (* amount px))
+                  :else (reduced nil))))
             0
             (get-in state [:borrow-lend :user-state :positions]))))
 

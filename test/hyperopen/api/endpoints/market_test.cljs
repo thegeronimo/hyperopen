@@ -409,7 +409,7 @@
                                                [{:key [:perp dex] :coin (or dex "DEFAULT")}])
                   markets/build-spot-market (fn [_context entry]
                                               {:key [:spot (:name entry)] :coin (:name entry)})
-                  markets/outcome-markets-from-entries (fn [_graph _question-markets _binary-entries]
+                  markets/outcome-markets-from-entries (fn [_question-markets _binary-entries]
                                                          [{:key [:outcome 0] :coin "#0"}])
                   markets/resolve-market-by-coin (fn [& _]
                                                    (throw (js/Error. "unexpected active-market lookup")))]
@@ -445,7 +445,7 @@
                                                [{:key [:perp dex] :coin (or dex "DEFAULT")}])
                   markets/build-spot-market (fn [_context entry]
                                               {:key [:spot (:name entry)] :coin (:name entry)})
-                  markets/outcome-markets-from-entries (fn [_graph _question-markets _binary-entries]
+                  markets/outcome-markets-from-entries (fn [_question-markets _binary-entries]
                                                          [{:key [:outcome 0] :coin "#0"}])
                   markets/resolve-market-by-coin (fn [market-by-key active-asset]
                                                    (swap! resolve-calls conj [market-by-key active-asset])

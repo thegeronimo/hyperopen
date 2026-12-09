@@ -11,6 +11,7 @@
             [hyperopen.platform.locks :as locks]
             [hyperopen.runtime.effect-adapters.vol-range-execution :as vre]
             [hyperopen.vol-range.application.dock-model :as dock-model]
+            [hyperopen.vol-range.application.journal-records :as jr]
             [hyperopen.vol-range.application.ladder-settings :as ladder-settings]
             [hyperopen.vol-range.application.lifecycle :as lifecycle]
             [hyperopen.vol-range.application.repair-plan :as repair-plan]
@@ -311,3 +312,23 @@
                                        (is (= [] (repair-plan/selected-legs r)))))))))))
           (.then (fn [_] (done)))
           (.catch (fail done))))))
+
+(deftest preview-passes-the-account-mode-to-the-reservation-match-test
+  (async done
+    (let [s (sim/new-sim)
+          orig jr/competing-reservations
+          modes (atom [])]
+      (swap! s assoc :live {:raw-account-mode "disabled"})
+      (-> (place-partial! s)
+          (.then (fn [grid]
+                   (set! jr/competing-reservations
+                         (fn
+                           ([records scope] (swap! modes conj ::no-options) (orig records scope))
+                           ([records scope opts] (swap! modes conj (:raw-account-mode opts)) (orig records scope opts))))
+                   (let [store (store-for grid)]
+                     (with-runtime s {} #(preview! store grid)))))
+          (.then (fn [_]
+                   (is (seq @modes))
+                   (is (every? #{"disabled"} @modes) (pr-str @modes))))
+          (.catch (fn [e] (is false (str e))))
+          (.finally (fn [] (set! jr/competing-reservations orig) (done)))))))

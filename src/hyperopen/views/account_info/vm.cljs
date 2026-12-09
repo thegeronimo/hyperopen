@@ -3,7 +3,7 @@
             [hyperopen.account.chart-fill-history :as chart-fill-history]
             [hyperopen.account.context :as account-context]
             [hyperopen.asset-selector.markets :as markets]
-            [hyperopen.margin-rec.state :as margin-rec-state]
+            [hyperopen.margin-rec.batch-plan :as margin-rec-batch-plan]
             [hyperopen.order.cancel-visible-confirmation :as cancel-visible-confirmation]
             [hyperopen.platform :as platform]
             [hyperopen.portfolio.routes :as portfolio-routes]
@@ -409,7 +409,7 @@
                                         (portfolio-routes/portfolio-route? route)}
                                        (get-in state [:account-info :positions] {}))
                           true (assoc :read-only? read-only?)
-                          true (assoc :margin-rec (margin-rec-state/ui-slice state))
+                          true (assoc :margin-rec (margin-rec-batch-plan/ui-slice state))
                           (seq read-only-message) (assoc :read-only-message read-only-message))
         open-orders-state (cond-> (-> (merge {:direction-filter :all
                                               :coin-search ""

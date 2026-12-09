@@ -175,3 +175,21 @@
       (is (= "1970-01-01"
              (get-in daily-returns [0 :day])))
       (is (approx= 0.21 (get-in daily-returns [0 :return]) 1e-12)))))
+
+(defn- single-period-percent
+  [[prev-av prev-pnl] [cur-av cur-pnl]]
+  (second (last (metrics/returns-history-rows {}
+                                              {:accountValueHistory [[1 prev-av] [2 cur-av]]
+                                               :pnlHistory [[1 prev-pnl] [2 cur-pnl]]}
+                                              :all))))
+
+(deftest a-flow-that-swamps-a-dust-balance-is-indeterminate-test
+  (is (= 0 (single-period-percent [0.001 0] [0.399 0.4]))))
+
+(deftest a-period-that-starts-below-a-dollar-records-no-return-test
+  (is (= 0 (single-period-percent [0.001 0] [0.401 0.4])))
+  (is (= 0 (single-period-percent [0.99 0] [0.5 -0.49]))))
+
+(deftest a-balance-of-a-dollar-or-more-screens-flows-as-before-test
+  (is (approx= 10 (single-period-percent [100 0] [110 10]) 1e-9))
+  (is (= 0 (single-period-percent [1 0] [11 0.5]))))

@@ -219,6 +219,16 @@
     (is (= (:key market)
            (:key (markets/resolve-market-by-coin market-by-key "outcome:0"))))))
 
+(deftest outcome-markets-carry-no-catalog-wide-indexes-test
+  (doseq [market (markets/build-outcome-markets outcome-fixtures/live-outcome-meta
+                                                outcome-fixtures/live-outcome-ctxs)]
+    (is (empty? (select-keys market [:outcome-spec-by-id
+                                     :question-spec-by-id
+                                     :outcome-id->question-id
+                                     :fallback-outcome-ids
+                                     :outcome-meta-signature]))
+        (:key market))))
+
 (deftest build-outcome-markets-normalizes-live-grouped-outcome-questions-test
   (let [outcome-markets (markets/build-outcome-markets outcome-fixtures/live-outcome-meta
                                                         outcome-fixtures/live-outcome-ctxs)
@@ -429,3 +439,11 @@
                               :coin "BTC"
                               :base "BTC"}}
                  "BTC"))))))
+
+(deftest resolve-perp-market-by-coin-never-returns-a-spot-pair-test
+  (let [spot {:key "spot:HYPE/USDC" :coin "HYPE/USDC" :base "HYPE" :quote "USDC" :market-type :spot}
+        perp {:key "perp:HYPE" :coin "HYPE" :market-type :perp}]
+    (is (nil? (markets/resolve-perp-market-by-coin {"spot:HYPE/USDC" spot} "HYPE")))
+    (is (= "perp:HYPE"
+           (:key (markets/resolve-perp-market-by-coin {"spot:HYPE/USDC" spot "perp:HYPE" perp} "HYPE"))))
+    (is (nil? (markets/resolve-perp-market-by-coin {} "HYPE")))))

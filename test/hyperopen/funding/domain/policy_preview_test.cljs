@@ -6,8 +6,9 @@
 
 (defn- base-state
   []
-  {:spot {:clearinghouse-state {:balances [{:coin "USDC" :available "12.5" :total "12.5" :hold "0"}
-                                           {:coin "BTC" :available "1.25" :total "1.25" :hold "0"}]}}
+  {:spot {:meta {:tokens [{:name "UBTC" :index 197 :tokenId "0x8f254b963e8468305d409b33aa137c67"}]}
+          :clearinghouse-state {:balances [{:coin "USDC" :available "12.5" :total "12.5" :hold "0"}
+                                           {:coin "UBTC" :available "1.25" :total "1.25" :hold "0"}]}}
    :webdata2 {:clearinghouseState {:availableToWithdraw "8.5"
                                    :marginSummary {:accountValue "20"
                                                    :totalMarginUsed "11.5"}}}})
@@ -51,7 +52,7 @@
   (is (= {:ok? true
           :request {:action {:type "hyperunitSendAssetWithdraw"
                              :asset "btc"
-                             :token "BTC"
+                             :token "UBTC:0x8f254b963e8468305d409b33aa137c67"
                              :amount "0.25"
                              :destination "bc1qexamplexyz0p4y0p4y0p4y0p4y0p4y0p4y0p"
                              :destinationChain "bitcoin"
@@ -60,6 +61,29 @@
                                   {:withdraw-selected-asset-key :btc
                                    :destination-input "bc1qexamplexyz0p4y0p4y0p4y0p4y0p4y0p4y0p"
                                    :amount-input "0.25"}))))
+
+(deftest withdraw-preview-refuses-hyperunit-withdraw-without-a-wire-token-test
+  (is (= {:ok? false
+          :display-message "Token data for BTC is still loading. Try again in a moment."}
+         (policy/withdraw-preview (update (base-state) :spot dissoc :meta)
+                                  {:withdraw-selected-asset-key :btc
+                                   :destination-input "bc1qexamplexyz0p4y0p4y0p4y0p4y0p4y0p4y0p"
+                                   :amount-input "0.25"}))))
+
+(deftest withdraw-preview-signs-the-unit-token-not-a-same-named-spot-token-test
+  (let [state {:spot {:meta {:tokens [{:name "PUMP" :index 26 :tokenId "0xefa7e286b99ea49ce6a21d21bb41636f"}
+                                      {:name "UPUMP" :index 299 :tokenId "0x544e60f98a36d7b22c0fb5824b84f795"}]}
+                      :clearinghouse-state {:balances [{:coin "PUMP" :token 26 :total "100000" :hold "0"}
+                                                       {:coin "UPUMP" :token 299 :total "7000" :hold "0"}]}}}
+        result (policy/withdraw-preview state
+                                        {:withdraw-selected-asset-key :pump
+                                         :destination-input "11111111111111111111111111111111"
+                                         :amount-input "6000"})]
+    (is (= "UPUMP:0x544e60f98a36d7b22c0fb5824b84f795"
+           (get-in result [:request :action :token])))
+    (is (= 7000 (availability/withdraw-available-amount
+                 state
+                 (some #(when (= :pump (:key %)) %) (assets-domain/withdraw-assets state)))))))
 
 (deftest withdraw-preview-reports-no-withdrawable-balance-test
   (is (= {:ok? false
@@ -157,15 +181,37 @@
                              :destination "0x1234567890abcdef1234567890abcdef12345678"
                              :sourceDex "spot"
                              :destinationDex "spot"
-                             :token "BTC"
+                             :token "UBTC:0x8f254b963e8468305d409b33aa137c67"
                              :amount "1.5"
                              :fromSubAccount ""}}}
-         (policy/send-preview {}
-                              {:send-token "BTC"
+         (policy/send-preview {:spot {:meta {:tokens [{:name "UBTC"
+                                                      :index 197
+                                                      :tokenId "0x8f254b963e8468305d409b33aa137c67"}]}}}
+                              {:send-token "UBTC"
                                :send-symbol "Bitcoin"
                                :amount-input "1.5"
                                :destination-input "0x1234567890abcdef1234567890abcdef12345678"
                                :send-max-amount 10}))))
+
+(deftest send-preview-refuses-to-sign-a-bare-token-symbol-test
+  (is (= {:ok? false
+          :display-message "Token data for HYPE is still loading. Try again in a moment."}
+         (policy/send-preview {}
+                              {:send-token "HYPE"
+                               :send-symbol "HYPE"
+                               :amount-input "1"
+                               :destination-input "0x1234567890abcdef1234567890abcdef12345678"
+                               :send-max-amount 10})))
+  (is (= "HYPE:0x0d01dc56dcaaca66ad901c959b4011ec"
+         (get-in (policy/send-preview {:spot {:meta {:tokens [{:name "HYPE"
+                                                               :index 150
+                                                               :tokenId "0x0d01dc56dcaaca66ad901c959b4011ec"}]}}}
+                                      {:send-token "HYPE"
+                                       :send-symbol "HYPE"
+                                       :amount-input "1"
+                                       :destination-input "0x1234567890abcdef1234567890abcdef12345678"
+                                       :send-max-amount 10})
+                 [:request :action :token]))))
 
 (deftest send-preview-covers-unavailable-and-boundary-balance-branches-test
   (is (= {:ok? false
@@ -197,11 +243,11 @@
                              :destination "0x1234567890abcdef1234567890abcdef12345678"
                              :sourceDex "spot"
                              :destinationDex "spot"
-                             :token "BTC"
+                             :token "UBTC:0x8f254b963e8468305d409b33aa137c67"
                              :amount "1"
                              :fromSubAccount ""}}}
-         (policy/send-preview {}
-                              {:send-token "BTC"
+         (policy/send-preview (base-state)
+                              {:send-token "UBTC"
                                :send-symbol "Bitcoin"
                                :amount-input "1"
                                :destination-input "0x1234567890abcdef1234567890abcdef12345678"
@@ -220,6 +266,7 @@
                 (fn [_state]
                   [{:key :btc
                     :symbol "BTC"
+                    :spot-coin "UBTC"
                     :network "Bitcoin"
                     :flow-kind :hyperunit-address
                     :hyperunit-source-chain "bitcoin"

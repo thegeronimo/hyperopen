@@ -1,5 +1,6 @@
 (ns hyperopen.portfolio.fee-schedule-test
   (:require [cljs.test :refer-macros [deftest is testing]]
+            [hyperopen.domain.trading.fees :as trading-fees]
             [hyperopen.portfolio.fee-schedule :as fee-schedule]))
 
 (deftest normalize-market-type-accepts-keywords-strings-and-labels-test
@@ -159,35 +160,35 @@
               :taker "0.0102%"
               :maker "0.0073%"}
              (first rows)))))
-  (testing "maker rebate adjusts each spot schedule row after market scaling"
+  (testing "a spot aligned stable-pair rebate is scaled by 0.2 and 1.5 before it is added"
     (let [rows (fee-schedule/fee-schedule-rows
                 :spot-aligned-stable-pair
                 {:maker-rebate-tier :tier-1})]
-      (is (= ["0.007%"
-              "0.005%"
-              "0.003%"
-              "0.001%"
-              "-0.001%"
-              "-0.001%"
-              "-0.001%"]
+      (is (= ["0.0077%"
+              "0.0057%"
+              "0.0037%"
+              "0.0017%"
+              "-0.0003%"
+              "-0.0003%"
+              "-0.0003%"]
              (mapv :maker rows)))))
-  (testing "maker rebate adjusts each HIP-3 growth aligned row after market scaling"
+  (testing "a HIP-3 growth aligned rebate is scaled by growth mode and the aligned quote before it is added"
     (let [rows (fee-schedule/fee-schedule-rows
                 :hip3-perps-growth-mode-aligned-quote
                 {:maker-rebate-tier :tier-2})]
-      (is (= ["0.001%"
-              "0.0004%"
-              "-0.0004%"
-              "-0.0012%"
-              "-0.002%"
-              "-0.002%"
-              "-0.002%"]
+      (is (= ["0.0027%"
+              "0.0022%"
+              "0.0014%"
+              "0.0006%"
+              "-0.0003%"
+              "-0.0003%"
+              "-0.0003%"]
              (mapv :maker rows)))))
-  (testing "maker rebate can cross from exact positive fee to zero"
+  (testing "a scaled rebate does not cancel a growth-mode tier zero fee"
     (let [rows (fee-schedule/fee-schedule-rows
                 :hip3-perps-growth-mode-aligned-quote
                 {:maker-rebate-tier :tier-3})]
-      (is (= "0%" (:maker (first rows))))))
+      (is (= "0.0026%" (:maker (first rows))))))
   (testing "diamond staking and tier three rebate preserve core perps row shape"
     (let [rows (fee-schedule/fee-schedule-rows
                 :perps
@@ -201,3 +202,29 @@
               "-0.003%"
               "-0.003%"]
              (mapv :maker rows))))))
+
+(def ^:private ticket-modifiers-by-market-type
+  {:perps {:market-type :perp}
+   :spot {:market-type :spot}
+   :spot-stable-pair {:market-type :spot :stable-pair? true}
+   :spot-aligned-quote {:market-type :spot :extra-adjustment? true}
+   :spot-aligned-stable-pair {:market-type :spot :stable-pair? true :extra-adjustment? true}
+   :hip3-perps {:market-type :perp :deployer-fee-scale 1}
+   :hip3-perps-growth-mode {:market-type :perp :deployer-fee-scale 1 :growth-mode? true}
+   :hip3-perps-aligned-quote {:market-type :perp :deployer-fee-scale 1 :extra-adjustment? true}
+   :hip3-perps-growth-mode-aligned-quote {:market-type :perp :deployer-fee-scale 1 :growth-mode? true :extra-adjustment? true}})
+
+(deftest a-rebate-tier-row-matches-the-ticket-quote-for-the-same-maker-rate-test
+  (let [rebate-user-fees {:userCrossRate "0.00024"
+                          :userAddRate "-0.00003"
+                          :userSpotCrossRate "0.00025"
+                          :userSpotAddRate "-0.00003"}]
+    (doseq [[market-type modifiers] ticket-modifiers-by-market-type]
+      (testing (name market-type)
+        (let [ticket-maker (get-in (trading-fees/quote-fees rebate-user-fees modifiers)
+                                   [:effective :maker])
+              popover-maker (js/parseFloat
+                             (:maker (last (fee-schedule/fee-schedule-rows
+                                            market-type
+                                            {:maker-rebate-tier :tier-3}))))]
+          (is (> 0.00005 (js/Math.abs (- ticket-maker popover-maker)))))))))

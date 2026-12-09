@@ -58,6 +58,17 @@
   (str "Est " (format-percent est 4)
        " / Max " (format-percent max 2)))
 
+(defn format-slippage-warning
+  "Copy for a market order whose slippage bound cuts its fill short, or nil."
+  [fillable-size requested-size sz-decimals unit-label]
+  (when (and (number? fillable-size) (number? requested-size))
+    (let [decimals (or sz-decimals 4)
+          unit (some-> unit-label str not-empty)]
+      (str "Only " (fmt/format-fixed-number fillable-size decimals)
+           " of " (fmt/format-fixed-number requested-size decimals)
+           (when unit (str " " unit))
+           " fills within max slippage. The rest is cancelled."))))
+
 (defn summary-display
   ([summary sz-decimals]
    (summary-display summary sz-decimals nil))
@@ -65,7 +76,13 @@
    {:available-to-trade (format-usdc (:available-to-trade summary))
     :current-position (format-position-label (:current-position summary) sz-decimals position-label)
     :liquidation-price (format-trade-price-or-na (:liquidation-price summary))
+    :liquidation-unprojected? (boolean (:liquidation-unprojected? summary))
     :order-value (format-currency-or-na (:order-value summary))
     :margin-required (format-currency-or-na (:margin-required summary))
     :slippage (format-slippage (:slippage-est summary) (:slippage-max summary))
+    :slippage-warning (format-slippage-warning (:slippage-max-fillable-size summary)
+                                               (:requested-size summary)
+                                               sz-decimals
+                                               (or position-label
+                                                   (get-in summary [:current-position :coin])))
     :fees (format-fees (:fees summary))}))

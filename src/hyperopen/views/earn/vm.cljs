@@ -53,6 +53,7 @@
     :safe "Safe"
     :caution "Caution"
     :risk "At risk"
+    :unknown "Prices loading"
     "No borrows"))
 
 (defn- pool-row
@@ -164,7 +165,7 @@
         supply-legs (legs :supplied :supply-apy #(not (pos? %)))
         borrow-legs (legs :borrowed :borrow-apy any?)
         supplied-usd (reduce + 0 (map :value-usd supply-legs))
-        status (model/health-status (:health-factor health))
+        status (if (:debt-unknown? health) :unknown (model/health-status (:health-factor health)))
         primary (first (sort-by (comp - :value-usd) (:collateral health)))
         primary-prices (get (:liquidation-prices health) (:token primary))]
     {:supplied-usd (format-usd supplied-usd)
@@ -325,8 +326,10 @@
                             prices (get (:liquidation-prices after) (:token primary))]
                         [(preview-row "Health factor"
                                       (if (finite? (:health-factor health)) (format-pct (:health-factor health) 0) dash)
-                                      (if (finite? (:health-factor after)) (format-pct (:health-factor after) 0) "No debt")
-                                      (model/health-status (:health-factor after)))
+                                      (cond (:debt-unknown? after) dash
+                                            (finite? (:health-factor after)) (format-pct (:health-factor after) 0)
+                                            :else "No debt")
+                                      (if (:debt-unknown? after) :neutral (model/health-status (:health-factor after))))
                          (preview-row "Total borrowed" (format-usd (:borrowed-usd health)) (format-usd (:borrowed-usd after)) :neutral)
                          (preview-row (str "Liquidation if " (or (some->> primary :token (bl-account/token-symbol state)) "collateral") " ≤")
                                       (format-price (get-in health [:liquidation-prices (:token primary) :liquidation-px]))

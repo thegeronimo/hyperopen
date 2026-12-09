@@ -6,7 +6,7 @@
 (defn- base-state
   []
   {:wallet {:address "0x1234567890abcdef1234567890abcdef12345678"}
-   :spot {:clearinghouse-state {:balances [{:coin "USDC" :available "12.5" :total "12.5" :hold "0"}]}}
+   :spot {:meta {:tokens [{:name "UBTC" :index 197 :tokenId "0x8f254b963e8468305d409b33aa137c67"}]} :clearinghouse-state {:balances [{:coin "USDC" :available "12.5" :total "12.5" :hold "0"}]}}
    :webdata2 {:clearinghouseState {:availableToWithdraw "8.5"
                                    :marginSummary {:accountValue "20"
                                                    :totalMarginUsed "11.5"}}}
@@ -197,7 +197,7 @@
                        :destination "0x1234567890abcdef1234567890abcdef12345678"
                        :sourceDex "spot"
                        :destinationDex "spot"
-                       :token "USDC"
+                       :token "USDC:0x6d1e7cde53ba9467b783cb7c530ce054"
                        :amount "2.25"
                        :fromSubAccount ""}}]]
            (funding-actions/submit-funding-send state-valid)))))
@@ -309,7 +309,7 @@
   (let [state (-> (base-state)
                   (assoc-in [:spot :clearinghouse-state :balances]
                             [{:coin "USDC" :available "12.5" :total "12.5" :hold "0"}
-                             {:coin "BTC" :available "1.25" :total "1.25" :hold "0"}])
+                             {:coin "UBTC" :available "1.25" :total "1.25" :hold "0"}])
                   (assoc-in [:funding-ui :modal]
                             {:open? true
                              :mode :withdraw
@@ -321,7 +321,7 @@
             [:effects/api-submit-funding-withdraw
              {:action {:type "hyperunitSendAssetWithdraw"
                        :asset "btc"
-                       :token "BTC"
+                       :token "UBTC:0x8f254b963e8468305d409b33aa137c67"
                        :amount "0.25"
                        :destination "bc1qexamplexyz0p4y0p4y0p4y0p4y0p4y0p4y0p"
                        :destinationChain "bitcoin"
@@ -332,7 +332,7 @@
   (let [state (-> (base-state)
                   (assoc-in [:spot :clearinghouse-state :balances]
                             [{:coin "USDC" :available "12.5" :total "12.5" :hold "0"}
-                             {:coin "BTC" :available "1.25" :total "1.25" :hold "0"}])
+                             {:coin "UBTC" :available "1.25" :total "1.25" :hold "0"}])
                   (assoc-in [:funding-ui :modal]
                             {:open? true
                              :mode :withdraw
@@ -432,7 +432,7 @@
       (is (nil? (:deposit-generated-asset-key next-modal))))))
 
 (deftest set-funding-modal-field-amount-input-normalizes-grouping-separators-test
-  (let [state (assoc-in (base-state)
+  (let [state (assoc-in (assoc-in (base-state) [:ui :locale] "en-US")
                         [:funding-ui :modal]
                         {:open? true
                          :mode :deposit
@@ -637,13 +637,17 @@
            (get-in next-modal [:hyperunit-lifecycle :error])))))
 
 (deftest submit-funding-deposit-accepts-comma-grouped-amount-input-test
-  (let [state (assoc-in (base-state)
-                        [:funding-ui :modal]
-                        {:open? true
-                         :mode :deposit
-                         :deposit-step :amount-entry
-                         :deposit-selected-asset-key :usdc
-                         :amount-input "100,000"})]
+  (let [typed-state (-> (base-state)
+                        (assoc-in [:ui :locale] "en-US")
+                        (assoc-in [:funding-ui :modal]
+                                  {:open? true
+                                   :mode :deposit
+                                   :deposit-step :amount-entry
+                                   :deposit-selected-asset-key :usdc
+                                   :amount-input ""}))
+        [_ _ typed-modal] (first (funding-actions/set-funding-modal-field
+                                  typed-state [:amount-input] "100,000"))
+        state (assoc-in typed-state [:funding-ui :modal] typed-modal)]
     (is (= [[:effects/save-many [[[:funding-ui :modal :submitting?] true]
                                  [[:funding-ui :modal :error] nil]]]
             [:effects/api-submit-funding-deposit
@@ -946,7 +950,7 @@
   (let [state (-> (base-state)
                   (assoc-in [:spot :clearinghouse-state :balances]
                             [{:coin "USDC" :available "12.5" :total "12.5" :hold "0"}
-                             {:coin "BTC" :available "1.25" :total "1.25" :hold "0"}])
+                             {:coin "UBTC" :available "1.25" :total "1.25" :hold "0"}])
                   (assoc-in [:funding-ui :modal]
                             {:open? true
                              :mode :withdraw
@@ -1014,7 +1018,7 @@
   (let [state (-> (base-state)
                   (assoc-in [:spot :clearinghouse-state :balances]
                             [{:coin "USDC" :available "12.5" :total "12.5" :hold "0"}
-                             {:coin "BTC" :available "1.25" :total "1.25" :hold "0"}])
+                             {:coin "UBTC" :available "1.25" :total "1.25" :hold "0"}])
                   (assoc-in [:funding-ui :modal]
                             {:open? true
                              :mode :withdraw
@@ -1262,7 +1266,7 @@
   (let [state (-> (base-state)
                   (assoc-in [:spot :clearinghouse-state :balances]
                             [{:coin "USDC" :available "12.5" :total "12.5" :hold "0"}
-                             {:coin "BTC" :available "1.25" :total "1.25" :hold "0"}])
+                             {:coin "UBTC" :available "1.25" :total "1.25" :hold "0"}])
                   (assoc-in [:funding-ui :modal]
                             {:open? true
                              :mode :withdraw

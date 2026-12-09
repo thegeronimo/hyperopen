@@ -2,6 +2,7 @@
   (:require [clojure.string :as str]
             [hyperopen.account.history.position-tpsl-state :as position-tpsl-state]
             [hyperopen.domain.trading :as trading-domain]
+            [hyperopen.i18n.locale :as i18n-locale]
             [hyperopen.utils.parse :as parse-utils]))
 
 (defn- parse-num [value]
@@ -10,7 +11,10 @@
 (defn- parse-modal-input-num
   [modal value]
   (or (parse-utils/parse-localized-decimal value (:locale modal))
-      (parse-num value)))
+      (if (string? value)
+        (when (re-matches #"^\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*$" value)
+          (parse-num value))
+        (parse-num value))))
 
 (defn position-side [szi]
   (let [size-num (parse-num szi)]
@@ -132,6 +136,12 @@
   (when (> active-size position-size)
     "Reduce Too Large"))
 
+(defmethod validation-rule-error :trigger-positive
+  [_ {:keys [tp-trigger sl-trigger]}]
+  (cond
+    (and (number? tp-trigger) (not (pos? tp-trigger))) "Take Profit Price Too Low"
+    (and (number? sl-trigger) (not (pos? sl-trigger))) "Stop Loss Price Too Low"))
+
 (defmethod validation-rule-error :trigger-required
   [_ {:keys [tp-enabled? sl-enabled?]}]
   (when (and (not tp-enabled?) (not sl-enabled?))
@@ -184,6 +194,7 @@
   [:modal-open
    :active-size
    :reduce-size
+   :trigger-positive
    :trigger-required
    :tp-trigger-direction
    :sl-trigger-direction
@@ -288,7 +299,7 @@
 (defn estimated-gain-usd [modal]
   (let [entry (parse-num (:entry-price modal))
         size (or (active-size modal) 0)
-        tp (parse-num (:tp-price modal))
+        tp (:tp-trigger (parsed-inputs modal))
         side (:position-side modal)]
     (if (and (positive-number? size)
              (positive-number? entry)
@@ -302,7 +313,7 @@
 (defn estimated-loss-usd [modal]
   (let [entry (parse-num (:entry-price modal))
         size (or (active-size modal) 0)
-        sl (parse-num (:sl-price modal))
+        sl (:sl-trigger (parsed-inputs modal))
         side (:position-side modal)]
     (if (and (positive-number? size)
              (positive-number? entry)
@@ -370,15 +381,41 @@
           [:sl :short] (+ entry delta)
           nil)))))
 
+(def ^:private locale-decimal-symbol
+  (memoize
+   (fn [locale]
+     (let [formatter (js/Intl.NumberFormat. (i18n-locale/coalesce-locale locale))
+           parts (js->clj (.formatToParts formatter 1.5) :keywordize-keys true)]
+       (or (some (fn [{:keys [type value]}]
+                   (when (= type "decimal")
+                     value))
+                 parts)
+           ".")))))
+
+(defn price->input-text
+  "Format a derived trigger price as input text that the modal's localized
+   parser reads back as the same price."
+  [modal price]
+  (let [text (trading-domain/number->clean-string price 8)
+        decimal-symbol (locale-decimal-symbol (:locale modal))]
+    (if (= "." decimal-symbol)
+      text
+      (str/replace text "." decimal-symbol))))
+
+(defn pnl-value->price-text
+  [modal pnl-value mode]
+  (if-let [price (when (number? pnl-value)
+                   (pnl->price modal pnl-value mode))]
+    (price->input-text modal price)
+    ""))
+
 (defn pnl-input->price-text
   [modal raw-value mode]
   (let [raw-text (position-tpsl-state/normalize-input-text raw-value)
         pnl-value (parse-modal-input-num modal raw-text)]
     (if (and (not (str/blank? raw-text))
              (number? pnl-value))
-      (if-let [price (pnl->price modal pnl-value mode)]
-        (trading-domain/number->clean-string price 8)
-        "")
+      (pnl-value->price-text modal pnl-value mode)
       "")))
 
 (defn- pnl-percent->usd
@@ -386,6 +423,13 @@
   (when (non-negative-number? pnl-percent)
     (when-let [basis (active-percent-basis modal percent-mode)]
       (* basis (/ pnl-percent 100)))))
+
+(defn pnl-percent-value->price-text
+  [modal percent-value mode percent-mode]
+  (if-let [pnl-usd (when (number? percent-value)
+                     (pnl-percent->usd modal percent-value percent-mode))]
+    (pnl-value->price-text modal pnl-usd mode)
+    ""))
 
 (defn pnl-percent-input->price-text
   ([modal raw-value mode]
@@ -395,11 +439,7 @@
          percent-value (parse-modal-input-num modal raw-text)]
      (if (and (not (str/blank? raw-text))
               (number? percent-value))
-       (if-let [pnl-usd (pnl-percent->usd modal percent-value percent-mode)]
-         (if-let [price (pnl->price modal pnl-usd mode)]
-           (trading-domain/number->clean-string price 8)
-           "")
-         "")
+       (pnl-percent-value->price-text modal percent-value mode percent-mode)
        ""))))
 
 (defn pnl-mode-menu-label

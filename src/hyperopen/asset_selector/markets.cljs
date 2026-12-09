@@ -234,6 +234,17 @@
              (some->> (market-index/base-coin-token coin*) (get base-index) :market)
              (spot-market-by-base-token market-by-key coin*)))))))
 
+(defn resolve-perp-market-by-coin
+  "Resolve a PERP market for a coin, never a spot pair or outcome. A position's
+   close, margin and TP/SL actions must target the perp asset; when the perp is
+   missing from the catalog, `resolve-market-by-coin` falls through to a spot
+   pair with the same base token, and an action signed against that asset id
+   would trade the user's spot balance instead. Returns nil in that case."
+  [market-by-key coin]
+  (let [market (resolve-market-by-coin market-by-key coin)]
+    (when (= :perp (:market-type market))
+      market)))
+
 (defn bare-spot-token-market
   "The spot market a bare spot-token name stands for, when the name is not a
    market coin itself. Spot balances name tokens (\"KHYPE\") while the venue only
@@ -1006,22 +1017,12 @@
           (vals outcome-spec-by-id)))
 
 (defn outcome-markets-from-entries
-  "Question markets followed by the standalone contracts (ladders grouped),
-   each carrying the shared outcome lookup graph and its signature."
-  [{:keys [outcome-spec-by-id question-spec-by-id outcome-id->question-id fallback-outcome-ids]}
-   question-markets
-   binary-entries]
-  (let [outcome-meta-signature [(sort (keys outcome-spec-by-id))
-                                (sort (keys question-spec-by-id))
-                                (sort fallback-outcome-ids)]]
-    (mapv #(assoc %
-                  :outcome-spec-by-id outcome-spec-by-id
-                  :question-spec-by-id question-spec-by-id
-                  :outcome-id->question-id outcome-id->question-id
-                  :fallback-outcome-ids fallback-outcome-ids
-                  :outcome-meta-signature outcome-meta-signature)
-          (concat question-markets
-                  (outcome-events/group-ladders binary-entries)))))
+  "Question markets followed by the standalone contracts (ladders grouped).
+   Markets do not carry the catalog-wide lookup graph: nothing reads it from a
+   market, and serializing the market list would copy it into every one."
+  [question-markets binary-entries]
+  (vec (concat question-markets
+               (outcome-events/group-ladders binary-entries))))
 
 (defn build-outcome-markets
   "Build normalized outcome question markets from outcomeMeta and webData2 spot asset contexts."
@@ -1031,7 +1032,6 @@
                (map-indexed #(build-outcome-spec ctx-by-coin %1 %2) (:outcomes outcome-meta))
                (map-indexed build-question-spec (:questions outcome-meta)))]
     (outcome-markets-from-entries
-     graph
      (keep #(build-question-market-entry % (:outcome-spec-by-id graph))
            (vals (:question-spec-by-id graph)))
      (map build-binary-outcome-market-entry (binary-outcome-specs graph)))))

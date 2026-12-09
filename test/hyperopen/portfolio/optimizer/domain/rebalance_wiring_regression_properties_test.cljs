@@ -227,11 +227,13 @@
                                                                           :total-margin-used-usdc used}})
                                  (solved-result holdings))
                         margin (get-in preview [:summary :margin])
-                        perp-notional (reduce + 0 (map #(abs-num (:delta-notional-usd %))
-                                                       (filter #(= :perp (:instrument-type %))
-                                                               (ready-rows preview))))]
+                        perp-exposure-change (reduce + 0 (map (fn [{:keys [current-weight target-weight]}]
+                                                                (* capital (- (abs-num target-weight)
+                                                                              (abs-num current-weight))))
+                                                              (filter #(= :perp (:instrument-type %))
+                                                                      (ready-rows preview))))]
                     (and (near? gross-multiple (:before-gross-leverage margin))
-                         (near? (* perp-notional (/ used gross)) (:estimated-impact-usd margin))))))]
+                         (near? (* perp-exposure-change (/ used gross)) (:estimated-impact-usd margin))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (deftest refreshed-preview-holds-untargeted-holdings-unless-blocklisted-property-test

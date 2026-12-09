@@ -5,7 +5,9 @@
             [hyperopen.portfolio.optimizer.domain.encoded-rows :as rows]
             [hyperopen.portfolio.optimizer.domain.equal-risk-plan :as equal-risk-plan]
             [hyperopen.portfolio.optimizer.domain.inverse-volatility-plan
-             :as inverse-volatility-plan]))
+             :as inverse-volatility-plan]
+            [hyperopen.portfolio.optimizer.domain.signed-gross-return
+             :as signed-gross-return]))
 
 (def default-frontier-point-count
   40)
@@ -92,97 +94,11 @@
     {:min-return (greedy-return expected-returns lower-bounds upper-bounds target-net :min)
      :max-return (greedy-return expected-returns lower-bounds upper-bounds target-net :max)}))
 
-(defn- base-weight
-  [lower upper]
-  (cond
-    (and (finite-number? lower) (pos? lower)) lower
-    (and (finite-number? upper) (neg? upper)) upper
-    :else 0))
-
-(defn- return-bound-candidates
-  [expected-returns lower-bounds upper-bounds]
-  (->> (mapv (fn [idx expected-return lower upper]
-               (let [base (base-weight lower upper)]
-                 [{:idx idx
-                   :sign 1
-                   :capacity (max 0 (- upper base))
-                   :marginal-return expected-return}
-                  {:idx idx
-                   :sign -1
-                   :capacity (max 0 (- base lower))
-                   :marginal-return (- expected-return)}]))
-             (range)
-             expected-returns
-             lower-bounds
-             upper-bounds)
-       (apply concat)
-       (filter #(pos? (:capacity %)))
-       (sort-by :marginal-return >)))
-
-(defn- net-min
-  [encoded-constraints]
-  (or (get-in encoded-constraints [:net-exposure :min])
-      (:net-target encoded-constraints)
-      js/Number.NEGATIVE_INFINITY))
-
-(defn- net-max
-  [encoded-constraints gross-max]
-  (or (get-in encoded-constraints [:net-exposure :max])
-      (:net-target encoded-constraints)
-      gross-max
-      js/Number.POSITIVE_INFINITY))
-
-(defn- gross-max
-  [encoded-constraints base-gross]
-  (or (get-in encoded-constraints [:gross-exposure :max])
-      (reduce + base-gross
-              (map (fn [lower upper]
-                     (max (js/Math.abs lower)
-                          (js/Math.abs upper)))
-                   (:lower-bounds encoded-constraints)
-                   (:upper-bounds encoded-constraints)))))
-
-(defn- signed-gross-max-return
-  [{:keys [expected-returns encoded-constraints]}]
-  (let [lower-bounds (:lower-bounds encoded-constraints)
-        upper-bounds (:upper-bounds encoded-constraints)
-        base-weights (mapv base-weight lower-bounds upper-bounds)
-        base-gross (reduce + 0 (map js/Math.abs base-weights))
-        gross-limit (gross-max encoded-constraints base-gross)
-        net-lower (net-min encoded-constraints)
-        net-upper (net-max encoded-constraints gross-limit)
-        candidates (return-bound-candidates expected-returns lower-bounds upper-bounds)]
-    (when (and (seq expected-returns)
-               (finite-number? gross-limit))
-      (loop [remaining candidates
-             gross-used base-gross
-             net-used (reduce + 0 base-weights)
-             return-used (reduce + 0 (map * expected-returns base-weights))]
-        (if-let [{:keys [sign capacity marginal-return]} (first remaining)]
-          (let [needs-net? (< net-used net-lower)
-                useful? (or (pos? marginal-return) needs-net?)
-                net-room (if (pos? sign)
-                           (- net-upper net-used)
-                           (- net-used net-lower))
-                gross-room (- gross-limit gross-used)
-                allocation (min capacity gross-room net-room)]
-            (if (and useful?
-                     (> allocation 1.0e-10))
-              (recur (rest remaining)
-                     (+ gross-used allocation)
-                     (+ net-used (* sign allocation))
-                     (+ return-used (* allocation marginal-return)))
-              (recur (rest remaining)
-                     gross-used
-                     net-used
-                     return-used)))
-          return-used)))))
-
 (defn- frontier-max-return
   [opts]
   (let [range (feasible-return-range opts)]
     (or (:max-return range)
-        (signed-gross-max-return opts))))
+        (signed-gross-return/max-return opts))))
 
 (defn- direct-problem
   [{:keys [objective
@@ -289,6 +205,21 @@
   presolve code must not speak for those two."
   #{:minimum-variance :target-return :max-sharpe :target-volatility})
 
+(def net-range-violation-codes
+  "Hard presolve codes derived from the stored net RANGE alone. Without a
+  finite :net-target they say nothing about Equal Risk or Risk-weighted sizing,
+  which never encode net rows. Under Long only the net target is pinned to 1
+  and both objectives target it, so the same codes then bind them too."
+  #{:sum-upper-below-net-min :sum-lower-above-net-max :gross-below-required-net})
+
+(defn- applicable-hard-violations
+  [{:keys [objective encoded-constraints]}]
+  (let [hard (:violations encoded-constraints)]
+    (if (or (contains? net-row-objective-kinds (:kind objective))
+            (finite-number? (:net-target encoded-constraints)))
+      hard
+      (vec (remove #(contains? net-range-violation-codes (:code %)) hard)))))
+
 (defn- conditional-presolve-plan
   "Promotes `encode-constraints`' :conditional-violations to a presolve rejection
   for the objective kinds that encode net rows.
@@ -385,12 +316,14 @@
   [{:keys [objective encoded-constraints] :as opts}]
   (let [target-return-failure (target-return-infeasible opts)
         conditional-failure (conditional-presolve-plan opts)
-        cash-collapse-failure (cash-collapse/collapse-to-cash-plan opts)]
+        cash-collapse-failure (cash-collapse/collapse-to-cash-plan opts)
+        hard-violations (applicable-hard-violations opts)]
     (cond
-      (= :infeasible (:status encoded-constraints))
+      (and (= :infeasible (:status encoded-constraints))
+           (seq hard-violations))
       {:status :infeasible
        :reason :constraint-presolve
-       :details {:violations (:violations encoded-constraints)}}
+       :details {:violations hard-violations}}
 
       conditional-failure
       conditional-failure

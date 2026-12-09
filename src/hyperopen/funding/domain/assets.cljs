@@ -32,66 +32,77 @@
     :route-key "lifi"}
    {:key :btc
     :symbol "BTC"
+    :spot-coin "UBTC"
     :name "Bitcoin"
     :network "Bitcoin"
     :flow-kind :hyperunit-address
     :hyperunit-source-chain "bitcoin"}
    {:key :eth
     :symbol "ETH"
+    :spot-coin "UETH"
     :name "Ethereum"
     :network "Ethereum"
     :flow-kind :hyperunit-address
     :hyperunit-source-chain "ethereum"}
    {:key :sol
     :symbol "SOL"
+    :spot-coin "USOL"
     :name "Solana"
     :network "Solana"
     :flow-kind :hyperunit-address
     :hyperunit-source-chain "solana"}
    {:key :2z
     :symbol "2Z"
+    :spot-coin "UDZ"
     :name "ZZ"
     :network "Solana"
     :flow-kind :hyperunit-address
     :hyperunit-source-chain "solana"}
    {:key :bonk
     :symbol "BONK"
+    :spot-coin "UBONK"
     :name "Bonk"
     :network "Solana"
     :flow-kind :hyperunit-address
     :hyperunit-source-chain "solana"}
    {:key :ena
     :symbol "ENA"
+    :spot-coin "UENA"
     :name "Ethena"
     :network "Ethereum"
     :flow-kind :hyperunit-address
     :hyperunit-source-chain "ethereum"}
    {:key :fart
     :symbol "FARTCOIN"
+    :spot-coin "UFART"
     :name "Fartcoin"
     :network "Solana"
     :flow-kind :hyperunit-address
     :hyperunit-source-chain "solana"}
    {:key :mon
     :symbol "MON"
+    :spot-coin "UMON"
     :name "Monad"
     :network "Monad"
     :flow-kind :hyperunit-address
     :hyperunit-source-chain "monad"}
    {:key :pump
     :symbol "PUMP"
+    :spot-coin "UPUMP"
     :name "Pump"
     :network "Solana"
     :flow-kind :hyperunit-address
     :hyperunit-source-chain "solana"}
    {:key :spxs
     :symbol "SPX"
+    :spot-coin "UUUSPX"
     :name "SPX"
     :network "Solana"
     :flow-kind :hyperunit-address
     :hyperunit-source-chain "solana"}
    {:key :xpl
     :symbol "XPL"
+    :spot-coin "UXPL"
     :name "Plasma"
     :network "Plasma"
     :flow-kind :hyperunit-address

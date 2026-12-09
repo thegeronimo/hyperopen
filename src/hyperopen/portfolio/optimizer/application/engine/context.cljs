@@ -212,22 +212,41 @@
        :periods-per-year (:periods-per-year request)
        :history (:history request)}))))
 
+(defn- engine-risk-result
+  "The risk result the solve uses: the history `estimate` augmented with the
+  conservative and proxy assumptions, then restricted to the active universe."
+  [request {conservative-inputs :conservative proxy-inputs :proxy} estimate]
+  (let [raw (-> estimate
+                (risk/augment-risk-result-with-assumptions conservative-inputs)
+                (history-assumption-proxy/augment-risk-result-with-proxy-assumptions
+                 proxy-inputs
+                 {:periods-per-year (:periods-per-year request)}))]
+    (filter-risk-result raw (active-instrument-ids request (:instrument-ids raw)))))
+
+(defn- engine-return-result
+  [request risk-result {conservative-inputs :conservative proxy-inputs :proxy}]
+  (history-assumptions/augment-expected-returns
+   (expected-return-result request risk-result)
+   (merge conservative-inputs proxy-inputs)))
+
 (defonce ^:private expected-return-inputs-memo (volatile! nil))
 
 (defn expected-return-inputs-by-instrument
-  "Returns the same ordered expected-return inputs used by objective scoring."
+  "Returns the same ordered expected-return inputs used by objective scoring:
+  the solve's own risk result, assumptions and active universe included."
   [request]
   (return-inputs-memo-lookup
    expected-return-inputs-memo
-   (-> (select-keys request [:risk-model :periods-per-year :history
-                             :return-model :black-litterman-prior])
-       (assoc :history (history-sans-freshness request)))
+   (-> (select-keys request [:risk-model :periods-per-year :history :return-model
+                             :black-litterman-prior :universe :history-assumptions])
+       (assoc :history (history-sans-freshness request)
+              :universe-filter (select-keys (:constraints request) [:allowlist :blocklist :include-spot?])))
    (fn []
-     (let [risk-result (ui-risk-result request)
+     (let [inputs (history-assumptions/history-assumption-engine-inputs request)
+           risk-result (engine-risk-result request inputs (ui-risk-result request))
            instrument-ids (:instrument-ids risk-result)
-           return-result (expected-return-result request risk-result)
-           expected-returns (expected-return-vector return-result instrument-ids)]
-       (zipmap instrument-ids expected-returns)))))
+           return-result (engine-return-result request risk-result inputs)]
+       (zipmap instrument-ids (expected-return-vector return-result instrument-ids))))))
 
 (defonce ^:private baseline-return-inputs-memo (volatile! nil))
 
@@ -296,19 +315,13 @@
      :status :running
      :percent 25
      :detail "estimating covariance"})
-   (let [{conservative-inputs :conservative
-          proxy-inputs :proxy} (history-assumptions/history-assumption-engine-inputs
-                                request)
-         raw-risk-result (-> (risk/estimate-risk-model
-                              {:risk-model (:risk-model request)
-                               :periods-per-year (:periods-per-year request)
-                               :history (:history request)})
-                             (risk/augment-risk-result-with-assumptions conservative-inputs)
-                             (history-assumption-proxy/augment-risk-result-with-proxy-assumptions
-                              proxy-inputs
-                              {:periods-per-year (:periods-per-year request)}))
-         instrument-ids (active-instrument-ids request (:instrument-ids raw-risk-result))
-         risk-result (filter-risk-result raw-risk-result instrument-ids)
+   (let [assumption-inputs (history-assumptions/history-assumption-engine-inputs request)
+         risk-result (engine-risk-result request assumption-inputs
+                                         (risk/estimate-risk-model
+                                          {:risk-model (:risk-model request)
+                                           :periods-per-year (:periods-per-year request)
+                                           :history (:history request)}))
+         instrument-ids (:instrument-ids risk-result)
          _ (report-progress!
             on-progress
             {:step :risk-model
@@ -322,9 +335,7 @@
              :status :running
              :percent 25
              :detail "estimating expected returns"})
-         return-result (history-assumptions/augment-expected-returns
-                        (expected-return-result request risk-result)
-                        (merge conservative-inputs proxy-inputs))
+         return-result (engine-return-result request risk-result assumption-inputs)
          _ (report-progress!
             on-progress
             {:step :return-model

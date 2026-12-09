@@ -79,6 +79,7 @@
 (def ^:private friendly-keyword-labels
   {:below-min-notional "Below $10 minimum"
    :quantity-below-lot "Below one lot"
+   :below-twap-minimum "Below $100 TWAP minimum"
    :already-filled "Already filled"
    :already-resting "Already resting"
    :excluded-from-optimization "Excluded from optimization — held"

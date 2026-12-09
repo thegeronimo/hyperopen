@@ -169,7 +169,7 @@
     :minimum
     :maximum
     :route-key
-    :hyperunit-source-chain
+    :hyperunit-source-chain :spot-coin
     :chain-id
     :implemented?})
 
@@ -192,7 +192,7 @@
     :minimum
     :maximum
     :route-key
-    :hyperunit-source-chain
+    :hyperunit-source-chain :spot-coin
     :chain-id
     :min
     :max
@@ -298,6 +298,7 @@
        (nilable-number? (:maximum asset))
        (nilable-string? (:route-key asset))
        (nilable-string? (:hyperunit-source-chain asset))
+       (nilable-string? (:spot-coin asset))
        (nilable-string? (:chain-id asset))
        (nilable-boolean? (:implemented? asset))
        (deposit-asset-variant-valid? asset)))
@@ -321,6 +322,7 @@
        (nilable-number? (:max asset))
        (nilable-string? (:route-key asset))
        (nilable-string? (:hyperunit-source-chain asset))
+       (nilable-string? (:spot-coin asset))
        (nilable-string? (:chain-id asset))
        (deposit-asset-variant-valid? asset)))
 

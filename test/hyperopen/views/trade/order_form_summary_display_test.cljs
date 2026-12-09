@@ -36,3 +36,14 @@
     (is (= {:effective "0.0100% / 0.0050%"
             :baseline "0.0200% / 0.0100%"}
            (:fees display)))))
+
+(deftest summary-display-words-a-fill-cut-short-by-max-slippage-test
+  (let [base {:available-to-trade 0
+              :current-position {:coin "BTC" :abs-size 0}
+              :slippage-est 2.31
+              :slippage-max 5}]
+    (is (= "Only 2.000 of 3.000 BTC fills within max slippage. The rest is cancelled."
+           (:slippage-warning (summary-display/summary-display
+                               (assoc base :slippage-max-fillable-size 2 :requested-size 3)
+                               3))))
+    (is (nil? (:slippage-warning (summary-display/summary-display base 3))))))

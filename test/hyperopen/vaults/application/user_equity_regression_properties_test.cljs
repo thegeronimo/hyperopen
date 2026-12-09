@@ -120,7 +120,7 @@
   (gen/one-of [(gen/return nil)
                (gen/fmap #(/ % 100) cents-gen)]))
 
-(deftest portfolio-total-equity-is-unknown-iff-vault-equity-is-unknown-property-test
+(deftest portfolio-total-equity-is-unknown-iff-vault-or-classic-earn-equity-is-unknown-property-test
   (let [result (tc/quick-check
                 200
                 (prop/for-all [vault-equity (gen/one-of [(gen/return nil)
@@ -138,11 +138,12 @@
                                                                :perp-equity perp
                                                                :earn-equity earn})
                         known (fn [x] (or x 0))
-                        expected (when (some? vault-equity)
+                        expected (when (and (some? vault-equity)
+                                            (or top-up-enabled? (some? earn)))
                                    (+ vault-equity
                                       (known spot)
                                       (known staking)
-                                      (if top-up-enabled? 0 (+ (known perp) (known earn)))))]
+                                      (if top-up-enabled? 0 (+ (known perp) earn))))]
                     (if (nil? expected)
                       (nil? total)
                       (and (number? total)

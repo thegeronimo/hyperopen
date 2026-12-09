@@ -115,3 +115,119 @@
     (is (= "526" (:s submitted-order)))
     (is (= "Ioc" (get-in submitted-order [:t :limit :tif])))
     (is (= "0.049067" (:p submitted-order)))))
+
+(defn- btc-reduce-popover
+  [locale]
+  (assoc (position-reduce/from-position-row
+          {:coin "BTC"
+           :position {:coin "BTC" :szi "5" :entryPx "100" :markPx "100"}})
+         :locale locale))
+
+(def ^:private btc-reduce-state
+  {:trading-settings {:confirm-close-position? false}
+   :asset-selector {:market-by-key {"perp:BTC" {:coin "BTC"
+                                                :market-type :perp
+                                                :asset-id 0
+                                                :szDecimals 3
+                                                :mark "100"
+                                                :markRaw "100"}}}})
+
+(defn- submitted-size
+  [popover]
+  (get-in (position-reduce/prepare-submit btc-reduce-state popover)
+          [:request :action :orders 0 :s]))
+
+(deftest position-reduce-blank-or-unparseable-percent-refuses-to-submit-test
+  (doseq [text ["" " " "\t" "abc" "50abc" "1.2.3"]]
+    (let [popover (position-reduce/set-popover-field (btc-reduce-popover "en-US")
+                                                     [:size-percent-input]
+                                                     text)
+          submit (position-reduce/prepare-submit btc-reduce-state popover)]
+      (is (= 0 (position-reduce/configured-size-percent popover)) (pr-str text))
+      (is (= {:is-ok false :display-message "Size must be greater than 0."}
+             (position-reduce/validate-popover popover))
+          (pr-str text))
+      (is (false? (:ok? submit)) (pr-str text))
+      (is (nil? (:request submit)) (pr-str text)))))
+
+(deftest position-reduce-submit-action-shows-error-for-blank-percent-test
+  (let [popover (position-reduce/set-popover-field (btc-reduce-popover "en-US")
+                                                   [:size-percent-input]
+                                                   "")
+        effects (history-actions/submit-position-reduce-close
+                 (-> btc-reduce-state
+                     (assoc-in [:ui :locale] "en-US")
+                     (assoc-in [:positions-ui :reduce-popover] popover)))]
+    (is (= [[:effects/save [:positions-ui :reduce-popover]
+             (assoc popover :error "Size must be greater than 0.")]]
+           effects))))
+
+(deftest position-reduce-full-close-needs-an-explicit-100-percent-test
+  (let [popover (btc-reduce-popover "en-US")]
+    (is (= "5" (submitted-size popover)))
+    (is (= "5" (submitted-size (position-reduce/set-size-percent popover 100))))
+    (is (= "5" (submitted-size (position-reduce/set-popover-field popover [:size-percent-input] "100"))))
+    (is (= "2" (submitted-size (position-reduce/set-popover-field popover [:size-percent-input] "40"))))))
+
+(deftest position-reduce-percent-reads-the-popover-locale-test
+  (let [popover (position-reduce/set-popover-field (btc-reduce-popover "de-DE")
+                                                   [:size-percent-input]
+                                                   "50,5")]
+    (is (= "50.5" (:size-percent-input popover)))
+    (is (= 50.5 (position-reduce/configured-size-percent popover)))
+    (is (= "2.525" (submitted-size popover)))))
+
+(def ^:private spot-pair-sharing-the-perp-base
+  {"spot:HYPE/USDC" {:key "spot:HYPE/USDC"
+                     :coin "HYPE/USDC"
+                     :base "HYPE"
+                     :quote "USDC"
+                     :market-type :spot
+                     :asset-id 10107
+                     :szDecimals 2
+                     :mark 25}})
+
+(deftest position-reduce-never-closes-a-perp-against-a-same-base-spot-pair-test
+  (let [row {:key "HYPE"
+             :position {:coin "HYPE"
+                        :szi "10"
+                        :entryPx "25"
+                        :markPx 25}
+             :mark-price "25"}
+        popover (position-reduce/from-position-row row)
+        missing-perp (position-reduce/prepare-submit
+                      {:asset-selector {:market-by-key spot-pair-sharing-the-perp-base}}
+                      popover)
+        with-perp (position-reduce/prepare-submit
+                   {:asset-selector {:market-by-key (assoc spot-pair-sharing-the-perp-base
+                                                           "perp:HYPE" {:key "perp:HYPE"
+                                                                        :coin "HYPE"
+                                                                        :market-type :perp
+                                                                        :asset-id 159
+                                                                        :szDecimals 2
+                                                                        :mark 25})}}
+                   popover)]
+    (is (false? (:ok? missing-perp)))
+    (is (nil? (:request missing-perp)))
+    (is (= {:a 159 :b false :r true}
+           (select-keys (get-in with-perp [:request :action :orders 0]) [:a :b :r])))))
+
+(deftest position-reduce-partial-close-sends-a-lot-truncated-size-test
+  (let [submit (fn [szi percent sz-decimals mark]
+                 (let [popover (assoc (position-reduce/from-position-row
+                                       {:key "CFX"
+                                        :position {:coin "CFX" :szi szi :markPx mark}
+                                        :mark-price (str mark)})
+                                      :size-percent-input percent)]
+                   (position-reduce/prepare-submit
+                    {:asset-selector {:market-by-key {"perp:CFX" {:coin "CFX"
+                                                                  :market-type :perp
+                                                                  :asset-id 21
+                                                                  :mark mark
+                                                                  :szDecimals sz-decimals}}}}
+                    popover)))
+        wire-size #(get-in % [:request :action :orders 0 :s])]
+    (is (= "173" (wire-size (submit "-526.0" "33" 0 0.046677))))
+    (is (= "0.23" (wire-size (submit "2.3" "10" 2 4.2))))
+    (is (= "0.06172" (wire-size (submit "0.12345" "50" 5 90000))))
+    (is (false? (:ok? (submit "0.00001" "1" 5 90000))))))

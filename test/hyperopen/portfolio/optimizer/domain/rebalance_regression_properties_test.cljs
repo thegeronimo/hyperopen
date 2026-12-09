@@ -317,6 +317,10 @@
                                 (get-in preview [:summary :estimated-fees-usd]))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
+(defn- exposure-change-usd
+  [capital {:keys [current-weight target-weight]}]
+  (* capital (- (abs-num target-weight) (abs-num current-weight))))
+
 (deftest margin-impact-charges-account-leverage-not-one-x-property-test
   (let [result (tc/quick-check
                 150
@@ -339,7 +343,7 @@
                         account-leverage (/ gross used)
                         expected-impact (reduce + 0
                                                 (map (fn [row]
-                                                       (/ (abs-num (:delta-notional-usd row))
+                                                       (/ (exposure-change-usd capital row)
                                                           (get leverage-by-id (:instrument-id row) account-leverage)))
                                                      (filter #(= :perp (:instrument-type %)) rows)))
                         gross-change (reduce + 0 (map (fn [{:keys [current-weight target-weight]}]
@@ -347,7 +351,7 @@
                                                       rows))]
                     (and (seq holdings)
                          (near? expected-impact (:estimated-impact-usd margin))
-                         (near? (- capital used expected-impact) (:free-margin-usd margin))
+                         (near? (- capital (max 0 (+ used expected-impact))) (:free-margin-usd margin))
                          (near? gross-multiple (:before-gross-leverage margin))
                          (near? gross-change (- (:after-gross-leverage margin)
                                                 (:before-gross-leverage margin)))))))]
@@ -365,7 +369,7 @@
                                  (assoc (book-opts book) :current-margin-used-usdc used))
                         margin (get-in preview [:summary :margin])
                         leverage (if (pos? row-gross) (/ row-gross used) 1)
-                        expected-impact (reduce + 0 (map #(/ (abs-num (:delta-notional-usd %)) leverage)
+                        expected-impact (reduce + 0 (map #(/ (exposure-change-usd capital %) leverage)
                                                          (filter #(= :perp (:instrument-type %))
                                                                  (ready-rows preview))))]
                     (and (near? (/ row-gross capital) (:before-gross-leverage margin))

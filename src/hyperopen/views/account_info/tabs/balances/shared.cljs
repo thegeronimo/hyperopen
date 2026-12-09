@@ -379,7 +379,7 @@
      :prefix-label prefix-label
      :max-amount available-balance
      :max-display max-display
-     :max-input max-display}))
+     :max-input (shared/format-balance-amount-input available-balance amount-decimals)}))
 
 (defn balance-row-action-button
   ([label]

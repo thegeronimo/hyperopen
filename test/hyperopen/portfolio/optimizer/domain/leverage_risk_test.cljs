@@ -108,3 +108,35 @@
     (let [{:keys [p5-ending-factor median-ending-factor p95-ending-factor]}
           (leverage-risk/outcome-model inputs)]
       (is (< p5-ending-factor median-ending-factor p95-ending-factor)))))
+
+(def ^:private first-passage-references
+  "P(touch half) and P(end below half) from the closed form
+  Φ((ln b − ν)/σ) + b^(2ν/σ²)·Φ((ln b + ν)/σ), b = 0.5, evaluated with
+  50-digit arithmetic (mpmath) outside this codebase."
+  [{:mu -0.51 :sigma 0.17 :touch 0.6268657765559041 :terminal 0.580760520199677}
+   {:mu -0.40 :sigma 0.10 :touch 0.04490100486124018 :terminal 0.038096496678389845}
+   {:mu -0.50 :sigma 0.05 :touch 0.5243252760657925 :terminal 0.509972518195238}
+   {:mu -0.50 :sigma 0.02 :touch 0.5097425622450258 :terminal 0.5039893563146316}
+   {:mu -0.45 :sigma 0.03 :touch 0.0008458951041358891 :terminal 0.0007834316969332681}
+   {:mu -0.30 :sigma 0.08 :touch 2.0641309493795386e-05 :terminal 1.550613051780281e-05}
+   {:mu 0.10 :sigma 0.40 :touch 0.07774493395051656 :terminal 0.038268429185586976}])
+
+(defn- relatively-near?
+  [expected actual]
+  (near? expected actual (* 1e-6 (max expected 1e-3))))
+
+(deftest negative-drift-touch-probability-keeps-the-reflection-term-test
+  (doseq [{:keys [mu sigma touch terminal]} first-passage-references]
+    (let [model (leverage-risk/outcome-model {:expected-return mu :volatility sigma})]
+      (is (relatively-near? touch (:prob-touch-half-drawdown model))
+          (str "touch for mu " mu " sigma " sigma ": " (:prob-touch-half-drawdown model)))
+      (is (relatively-near? terminal (:prob-terminal-loss-half model))
+          (str "terminal for mu " mu " sigma " sigma ": " (:prob-terminal-loss-half model))))))
+
+(deftest vanishing-volatility-takes-the-deterministic-limit-test
+  (let [falling (leverage-risk/outcome-model {:expected-return -0.6 :volatility 1e-320})
+        holding (leverage-risk/outcome-model {:expected-return -0.4 :volatility 1e-320})]
+    (is (= 1 (:prob-terminal-loss-half falling)))
+    (is (= 1 (:prob-touch-half-drawdown falling)))
+    (is (= 0 (:prob-terminal-loss-half holding)))
+    (is (= 0 (:prob-touch-half-drawdown holding)))))

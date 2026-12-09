@@ -19,8 +19,9 @@
          mar 0
          periods-per-year returns/default-periods-per-year}}]
   (let [gates (merge quality/default-quality-gates quality-gates)
-        resolved-cumulative-rows (core/resolve-cumulative-rows strategy-cumulative-rows
-                                                               strategy-daily-rows)
+        {resolved-cumulative-rows :rows
+         sampled-cumulative-rows? :sampled?} (core/resolve-cumulative-source strategy-cumulative-rows
+                                                                             strategy-daily-rows)
         cumulative-rows* (core/cumulative-rows->pairs resolved-cumulative-rows)
         strategy-rows (core/resolve-strategy-rows strategy-daily-rows cumulative-rows*)
         strategy-returns (history/returns-values strategy-rows)
@@ -40,7 +41,9 @@
                                                   gates
                                                   (:benchmark-min? benchmark-context)
                                                   (:sortino-downside-count core-context))
-        window-context (window/build-window-context resolved-cumulative-rows gates)
+        window-context (window/build-window-context resolved-cumulative-rows
+                                                    gates
+                                                    {:interpolate-base? sampled-cumulative-rows?})
         context (merge quality-context
                        benchmark-context
                        core-context

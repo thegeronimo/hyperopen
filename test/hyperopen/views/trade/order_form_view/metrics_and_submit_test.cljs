@@ -29,7 +29,7 @@
         view-node (view/order-form-view state)
         strings (set (collect-strings view-node))]
     (is (contains? strings "Slippage"))
-    (is (contains? strings "Est 0.6965% / Max 8.00%"))))
+    (is (contains? strings "Est 0.1980% / Max 5.00%"))))
 
 (deftest order-summary-and-position-fallback-render-test
   (let [state (assoc (base-state)
@@ -94,7 +94,7 @@
                                                                          :totalMarginUsed "0"}
                                                          :assetPositions []}}))
         view-node (view/order-form-view state)]
-    (is (= "$52.00" (metric-value-text view-node "Liquidation Price")))))
+    (is (= "$50.51" (metric-value-text view-node "Liquidation Price")))))
 
 (deftest liquidation-price-na-renders-hyperliquid-tooltip-copy-test
   (let [view-node (view/order-form-view (base-state {:type :limit :size "" :price ""}))

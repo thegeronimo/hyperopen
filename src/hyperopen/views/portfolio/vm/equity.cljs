@@ -106,8 +106,8 @@
   0)
 
 (defn compute-total-equity
-  "nil while vault equity is unknown: a total that silently leaves the vaults
-  out reads as a loss."
+  "nil while vault equity, or a classic account's lending value, is unknown: a
+  total that silently leaves either out reads as a loss."
   [{:keys [top-up-enabled?
            vault-equity
            spot-equity
@@ -120,6 +120,7 @@
                         (number-or-zero staking-value-usd))]
       (if top-up-enabled?
         base-total
-        (+ base-total
-           (number-or-zero perp-equity)
-           (number-or-zero earn-equity))))))
+        (when-let [earn-equity (optional-number earn-equity)]
+          (+ base-total
+             (number-or-zero perp-equity)
+             earn-equity))))))

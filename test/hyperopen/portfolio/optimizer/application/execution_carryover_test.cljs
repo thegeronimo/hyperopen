@@ -83,3 +83,58 @@
                                       :orders [{:oid 777 :coin "xyz:ORCL"}]}}}]
     (is (= [777] (mapv :oid (carryover/live-resting-carryover state carryover-entries)))
         "the resting order inside the payload map is recognized as still live")))
+
+(def ^:private orcl-entry
+  {:oid 9 :coin "xyz:ORCL" :instrument-id "perp:xyz:ORCL" :side :buy :quantity 3
+   :asset-id 110003 :attempt-id "exec_1"})
+
+(deftest named-dex-entry-is-kept-until-a-later-snapshot-proves-it-gone-test
+  (let [ws-only {:orders {:open-orders-hydrated? true
+                          :open-orders {:dex "" :user "0xabc" :orders []}
+                          :open-orders-snapshot-by-dex {}}}
+        stale {:orders {:open-orders-hydrated? true
+                        :open-orders {:dex "" :orders [{:oid 5 :coin "BTC" :sz "1"}]}
+                        :open-orders-snapshot-by-dex {"xyz" [{:oid 7 :coin "TSLA" :sz "1"}]}}}]
+    (is (nil? (carryover/open-oids ws-only))
+        "default-dex hydration alone cannot vouch for the whole book")
+    (is (= [orcl-entry] (carryover/live-resting-carryover ws-only [orcl-entry]))
+        "no xyz snapshot: the named-dex entry stays queued for cancellation")
+    (is (= [orcl-entry] (carryover/live-resting-carryover stale [orcl-entry]))
+        "an xyz snapshot not known to post-date the entry proves nothing"))
+  (let [recorded (first (carryover/record-resting-carryover
+                         []
+                         {:attempt-id "exec_1"
+                          :completed-at-ms 2000
+                          :rows [{:row-id "perp:xyz:ORCL" :instrument-id "perp:xyz:ORCL"
+                                  :coin "xyz:ORCL" :side :buy :quantity 3 :status :resting
+                                  :request {:action {:type "order" :orders [{:a 110003}]}}
+                                  :response {:status "ok"
+                                             :response {:data {:statuses [{:resting {:oid 9}}]}}}}]}))
+        snapshot (fn [requested-at-ms]
+                   {:orders (cond-> {:open-orders-snapshot-by-dex {"xyz" [{:oid 8 :coin "TSLA"}]}}
+                              requested-at-ms
+                              (assoc :open-orders-snapshot-requested-at-ms-by-dex
+                                     {"xyz" requested-at-ms}))})]
+    (is (= [9] (mapv :oid (carryover/live-resting-carryover (snapshot nil) [recorded])))
+        "a snapshot with no request time proves nothing")
+    (is (= [9] (mapv :oid (carryover/live-resting-carryover (snapshot 1500) [recorded])))
+        "a request sent before the entry was recorded can land late with a book that predates the order")
+    (is (= [] (carryover/live-resting-carryover (snapshot 2500) [recorded]))
+        "a snapshot requested after recording that lacks the oid proves it gone")))
+
+(deftest running-twap-is-carried-over-and-cancelled-by-twap-id-test
+  (let [row {:row-id "perp:BTC" :instrument-id "perp:BTC" :coin "BTC" :side :buy
+             :quantity 0.8 :status :resting
+             :request {:action {:type "twapOrder" :twap {:a 0 :b true :s "0.8"}}}
+             :response {:status "ok"
+                        :response {:type "twapOrder" :data {:status {:running {:twapId 7}}}}}}
+        entry (carryover/carryover-entry "exec_1" row)
+        hydrated {:orders {:open-orders-hydrated? true :open-orders []}}]
+    (is (= {:twap-id 7 :asset-id 0} (select-keys entry [:twap-id :asset-id :oid])))
+    (is (= [entry] (carryover/live-resting-carryover hydrated [entry])))
+    (is (= {:cancels [] :twap-cancels [{:a 0 :t 7}] :unresolved []}
+           (carryover/carryover-cancels [entry])))
+    (is (= 2 (count (carryover/merge-resting-carryover [entry] [(assoc entry :twap-id 8)]))))
+    (is (= [] (carryover/record-resting-carryover
+               [entry]
+               {:cancellations {:status :ok :oids [] :twap-ids [7]} :rows []})))))

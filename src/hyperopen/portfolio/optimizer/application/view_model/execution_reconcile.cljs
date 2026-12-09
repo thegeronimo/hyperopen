@@ -90,6 +90,6 @@
   order/fill feeds from `state`. A no-op for any non-resting row, so it is safe to apply to plan
   rows, in-flight run-attempt rows, and the settled ledger alike."
   [state rows]
-  (let [ctx {:open-oids (carryover/open-oids state)
+  (let [ctx {:open-oids (carryover/known-open-oids state)
              :fills-by-oid (fills-by-oid state)}]
     (mapv #(reconcile-row ctx %) (or rows []))))

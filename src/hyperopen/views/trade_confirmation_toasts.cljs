@@ -255,10 +255,32 @@
     (when (pos? qty)
       (/ notional qty))))
 
+(defn- collapsed-burst-card
+  [data-role fills l1-text l2-text {:keys [on-expand on-dismiss]}]
+  [:div {:class ["o-consol" "pointer-events-auto"]
+         :data-role data-role}
+   [:div {:class ["stk"]
+          :aria-hidden true}
+    [:span {:class ["dot"]}]
+    [:span {:class ["dot"]}]
+    [:span {:class ["dot"]}]]
+   [:div {:class ["body"]}
+    [:div {:class ["l1"]}
+     [:span {:class ["count"]} (str (count fills))]
+     " fills · " l1-text]
+    [:div {:class ["l2"]} l2-text]]
+   [:button {:type "button"
+             :class ["chev"]
+             :aria-label (str "Expand " (count fills) " fill activity blotter")
+             :on {:click on-expand}
+             :data-role "trade-toast-expand"}
+    (icon-chev)]
+   (dismiss-button on-dismiss)])
+
 (defn ConsolidatedToast
   ([fills]
    (ConsolidatedToast fills {}))
-  ([fills {:keys [on-expand on-dismiss]}]
+  ([fills options]
    (when (fills-props? fills)
      (let [first-fill (first fills)
            same-side? (every? #(= (:side %) (:side first-fill)) fills)
@@ -274,26 +296,33 @@
            body-text (if same-symbol?
                        (str verb " " (qty-text total-qty) " " symbols)
                        (str verb " " symbols))]
-       [:div {:class ["o-consol" "pointer-events-auto"]
-              :data-role "ConsolidatedToast"}
-        [:div {:class ["stk"]
-               :aria-hidden true}
-         [:span {:class ["dot"]}]
-         [:span {:class ["dot"]}]
-         [:span {:class ["dot"]}]]
-        [:div {:class ["body"]}
-         [:div {:class ["l1"]}
-          [:span {:class ["count"]} (str (count fills))]
-          " fills · " body-text]
-         [:div {:class ["l2"]}
-          "Avg " (compact-price-text avg-px) " · last " (time-hh-mm (:ts first-fill))]]
-        [:button {:type "button"
-                  :class ["chev"]
-                  :aria-label (str "Expand " (count fills) " fill activity blotter")
-                  :on {:click on-expand}
-                  :data-role "trade-toast-expand"}
-         (icon-chev)]
-        (dismiss-button on-dismiss)]))))
+       (collapsed-burst-card "ConsolidatedToast"
+                             fills
+                             body-text
+                             (str (when same-symbol?
+                                    (str "Avg " (compact-price-text avg-px) " · "))
+                                  "last " (time-hh-mm (:ts first-fill)))
+                             options)))))
+
+(defn BasketToast
+  "A burst of same-side fills across several markets: how many markets and
+  the total notional, with no size or average price, which would mix
+  instruments."
+  ([fills]
+   (BasketToast fills {}))
+  ([fills options]
+   (when (fills-props? fills)
+     (let [first-fill (first fills)
+           notional (when (every? #(and (finite-number (:qty %)) (finite-number (:price %))) fills)
+                      (reduce + 0 (map #(* (:qty %) (:price %)) fills)))]
+       (collapsed-burst-card "BasketToast"
+                             fills
+                             (str (side-text (:side first-fill)) " "
+                                  (count (set (map :symbol fills))) " markets")
+                             (str (when (number? notional)
+                                    (str (compact-notional-text notional) " total · "))
+                                  "last " (time-hh-mm (:ts first-fill)))
+                             options)))))
 
 (defn- group-fills
   [fills]

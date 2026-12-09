@@ -246,7 +246,7 @@
                            state
                            (get-in state contracts/execution-resting-carryover-path))
         auto-cancel-oids (into #{}
-                               (map #(str (:oid %)))
+                               (map #(str (carryover/entry-key %)))
                                (concat session-carryover owned-open))
         overlap-selections (or (get-in state (conj contracts/execution-modal-path
                                                    :overlap-cancels)) {})

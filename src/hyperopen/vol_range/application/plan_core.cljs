@@ -208,6 +208,13 @@
     [:inventory (keyword (str (name k) "-quote"))]
     :else path))
 
+(defn- tilted-anchor-errors
+  "Tilt moved the anchor to zero or below, so no rung can be priced."
+  []
+  [(contracts/error :plan/nonpositive-price
+                    {:message "Inventory tilt moves the anchor to zero or below at this volatility. Lower the tilt strength or turn tilt off."
+                     :path [:inventory :tilt-strength]})])
+
 (defn prepare-plan-core
   "Plan without remediations. See `planner/prepare-plan` for the contract."
   [{:keys [plan-id scope draft market account fees capabilities model-version precision-version] :as input}]
@@ -299,15 +306,21 @@
                                   :base-credit-bound base-credit :base-debit-bound base-debit
                                   :usdc-debit-bound usdc-bound :buy-notional (sum-by buy-legs :notional)
                                   :cap buy-cap :available-usdc avail-usdc :available-base avail-base})
-                         perp? (into (vec (plan-margin/sell-margin-errors
-                                           {:q q :sell-legs sell-legs :sell-total sell-total
-                                            :reserve (:sell reserves) :margin (:margin account)})))
+                         perp? (into (vec (concat
+                                           (plan-margin/sell-margin-errors
+                                            {:q q :s-existing (:sell exposure) :sell-legs sell-legs
+                                             :sell-total sell-total :reserve (:sell reserves)
+                                             :margin (:margin account)})
+                                           (plan-margin/buy-margin-errors
+                                            {:q q :b-existing (:buy exposure) :buy-legs buy-legs
+                                             :buy-total buy-total :reserve (:buy reserves)
+                                             :margin (:margin account)}))))
                          perp? (plan-margin/margin-errors (:margin account)
                                               {:dex (:dex scope) :quote-symbol (:quote-symbol market)
                                                :base-symbol (:base-symbol market)})))
         perp-room (when perp?
                     (plan-margin/sell-room
-                     {:q q :margin (:margin account)
+                     {:q q :s-existing (:sell exposure) :margin (:margin account)
                       :sell-prices (when (and capable? r v sz (:enabled? (:sell resolved))
                                                  (every? some? (map (:sell resolved) [:count :start :end])))
                                      (keep :price (:prices (grid/side-prices
@@ -336,6 +349,7 @@
                         (merge-snapshot-errors account)
                         (into (when capable? vol-errors))
                         (into (when (and capable? v) anchor-error))
+                        (into (when (and capable? v anchor (:error shifted)) (tilted-anchor-errors)))
                         (into (when (and capable? v anchor) (:errors buy-r)))
                         (into (when (and capable? v anchor) (:errors sell-r)))
                         (into (when (and capable? (not fee-ok?)) [(contracts/error :data/fee-quote-unavailable {})]))

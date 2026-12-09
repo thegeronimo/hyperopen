@@ -50,7 +50,7 @@
   `:transfer-destination-address` carry that subaccount so the action sources from
   it and lands in its own spot; otherwise they default to the connected wallet and
   an empty `fromSubAccount`. The owner wallet still signs (see submit-effects)."
-  [state modal dex to-perp? amount]
+  [state modal dex to-perp? amount-text]
   (let [destination (or (amounts/normalize-evm-address (:transfer-destination-address modal))
                         (amounts/normalize-evm-address (get-in state [:wallet :address])))
         from-subaccount (or (amounts/normalize-evm-address (:transfer-from-subaccount modal))
@@ -61,12 +61,24 @@
                 :sourceDex (if to-perp? "spot" dex)
                 :destinationDex (if to-perp? dex "spot")
                 :token (usdc-transfer-token state)
-                :amount (amounts/amount->text amount)
+                :amount amount-text
                 :fromSubAccount from-subaccount}})))
+
+(defn- below-smallest-amount-message
+  [decimals symbol]
+  (str "Enter at least " (amounts/smallest-amount-text decimals) " " symbol "."))
+
+(defn- wire-amount
+  "The typed amount as wire text floored to `decimals`, with its value."
+  [amount-input decimals]
+  (let [text (amounts/wire-amount-text amount-input decimals)]
+    {:text text
+     :value (amounts/parse-input-amount text)}))
 
 (defn transfer-preview
   [state modal]
   (let [amount (amounts/parse-input-amount (:amount-input modal))
+        wire (wire-amount (:amount-input modal) amounts/default-wire-decimals)
         to-perp? (true? (:to-perp? modal))
         dex (availability/transfer-dex-name (:transfer-dex modal))
         pooled? (availability/pooled-perps-collateral? state)
@@ -93,12 +105,16 @@
       {:ok? false
        :display-message "Enter an amount greater than 0."}
 
-      (> amount max-amount)
+      (not (pos? (:value wire)))
+      {:ok? false
+       :display-message (below-smallest-amount-message amounts/default-wire-decimals "USDC")}
+
+      (> (:value wire) max-amount)
       {:ok? false
        :display-message "Amount exceeds available balance."}
 
       use-send-asset?
-      (if-let [request (named-dex-transfer-request state modal transfer-perps-dex to-perp? amount)]
+      (if-let [request (named-dex-transfer-request state modal transfer-perps-dex to-perp? (:text wire))]
         {:ok? true
          :request request}
         {:ok? false
@@ -107,17 +123,23 @@
       :else
       {:ok? true
        :request {:action {:type "usdClassTransfer"
-                          :amount (amounts/amount->text amount)
+                          :amount (:text wire)
                           :toPerp to-perp?}}})))
 
 (defn send-preview
-  [_state modal]
+  [state modal]
   (let [token (amounts/non-blank-text (:send-token modal))
+        wire-token (when token
+                     (spot-tokens/wire-token-id state {:coin token :token token}))
         symbol (or (amounts/non-blank-text (:send-symbol modal))
                    token
                    "Asset")
         amount-input (amounts/normalize-amount-input (:amount-input modal))
         amount (amounts/parse-input-amount amount-input)
+        decimals (or (when token
+                       (spot-tokens/wei-decimals state {:coin token :token token}))
+                     amounts/default-wire-decimals)
+        wire (wire-amount amount-input decimals)
         destination (amounts/normalize-evm-address (:destination-input modal))
         max-amount (amounts/parse-num (:send-max-amount modal))]
     (cond
@@ -149,9 +171,17 @@
       {:ok? false
        :display-message "Enter an amount greater than 0."}
 
-      (> amount max-amount)
+      (not (pos? (:value wire)))
+      {:ok? false
+       :display-message (below-smallest-amount-message decimals symbol)}
+
+      (> (:value wire) max-amount)
       {:ok? false
        :display-message "Amount exceeds available balance."}
+
+      (nil? wire-token)
+      {:ok? false
+       :display-message (str "Token data for " symbol " is still loading. Try again in a moment.")}
 
       :else
       {:ok? true
@@ -159,8 +189,8 @@
                           :destination destination
                           :sourceDex "spot"
                           :destinationDex "spot"
-                          :token token
-                          :amount (amounts/amount->text amount)
+                          :token wire-token
+                          :amount (:text wire)
                           :fromSubAccount ""}}})))
 
 (defn withdraw-destination
@@ -204,49 +234,86 @@
 
       :else nil)))
 
+(defn withdraw-wire-token
+  "Wire token id the Hyperunit withdrawal's `sendAsset` must name: the asset's
+   Hyperliquid spot coin (`UBTC` for Bitcoin) resolved through spot metadata.
+   Nil when the asset has no spot coin or spot metadata has not loaded."
+  [state selected-asset]
+  (when-let [spot-coin (amounts/non-blank-text (:spot-coin selected-asset))]
+    (spot-tokens/wire-token-id state {:coin spot-coin})))
+
+(defn withdraw-wire-decimals
+  "Decimals a withdrawal amount carries: the Unit spot coin's weiDecimals for
+   a Hyperunit withdrawal, else the USDC precision."
+  [state selected-asset]
+  (or (when-let [spot-coin (and (= :hyperunit-address (:flow-kind selected-asset))
+                                (amounts/non-blank-text (:spot-coin selected-asset)))]
+        (spot-tokens/wei-decimals state {:coin spot-coin}))
+      amounts/default-wire-decimals))
+
 (defn withdraw-request-action
-  [selected-asset amount destination destination-chain]
-  (if (= :hyperunit-address (:flow-kind selected-asset))
-    {:type "hyperunitSendAssetWithdraw"
-     :asset (name (:key selected-asset))
-     :token (or (:symbol selected-asset) "Asset")
-     :amount (amounts/amount->text amount)
-     :destination destination
-     :destinationChain destination-chain
-     :network (:network selected-asset)}
-    {:type "withdraw3"
-     :amount (amounts/amount->text amount)
-     :destination destination}))
+  "The withdrawal exchange action. `amount` is the wire amount text, or a
+   number that is floored to the USDC precision."
+  [selected-asset amount destination destination-chain wire-token]
+  (let [amount-text (if (string? amount) amount (amounts/amount->text amount))]
+    (if (= :hyperunit-address (:flow-kind selected-asset))
+      {:type "hyperunitSendAssetWithdraw"
+       :asset (name (:key selected-asset))
+       :token wire-token
+       :amount amount-text
+       :destination destination
+       :destinationChain destination-chain
+       :network (:network selected-asset)}
+      {:type "withdraw3"
+       :amount amount-text
+       :destination destination})))
 
 (defn withdraw-preview
   [state modal]
   (let [selected-asset (availability/withdraw-asset state modal)
         flow-kind (:flow-kind selected-asset)
         destination-chain (amounts/non-blank-text (:hyperunit-source-chain selected-asset))
-        amount (amounts/parse-input-amount (:amount-input modal))
+        decimals (withdraw-wire-decimals state selected-asset)
+        wire (wire-amount (:amount-input modal) decimals)
         destination (withdraw-destination flow-kind (:destination-input modal))
         max-amount (availability/withdraw-max-amount state selected-asset)
         min-amount (assets-domain/withdraw-minimum-amount selected-asset)
+        wire-token (withdraw-wire-token state selected-asset)
         display-message (withdraw-preview-error {:selected-asset selected-asset
                                                  :destination destination
                                                  :destination-chain destination-chain
                                                  :max-amount max-amount
-                                                 :amount amount
+                                                 :amount (:value wire)
                                                  :min-amount min-amount})]
-    (if (seq display-message)
+    (cond
+      (seq display-message)
       {:ok? false
        :display-message display-message}
+
+      (not (pos? (:value wire)))
+      {:ok? false
+       :display-message (below-smallest-amount-message decimals (or (:symbol selected-asset)
+                                                                     "Asset"))}
+
+      (and (= flow-kind :hyperunit-address) (nil? wire-token))
+      {:ok? false
+       :display-message (str "Token data for " (or (:symbol selected-asset) "this asset")
+                             " is still loading. Try again in a moment.")}
+
+      :else
       {:ok? true
        :request {:action (withdraw-request-action selected-asset
-                                                  amount
+                                                  (:text wire)
                                                   destination
-                                                  destination-chain)}})))
+                                                  destination-chain
+                                                  wire-token)}})))
 
 (defn deposit-preview
   [state modal]
   (let [deposit-step (normalize-deposit-step (:deposit-step modal))
         selected-asset (assets-domain/deposit-asset state modal)
         amount (amounts/parse-input-amount (:amount-input modal))
+        wire (wire-amount (:amount-input modal) amounts/default-wire-decimals)
         min-amount (or (:minimum selected-asset)
                        assets-domain/deposit-min-usdc)
         flow-kind (:flow-kind selected-asset)]
@@ -284,13 +351,18 @@
         {:ok? false
          :display-message "Enter an amount greater than 0."}
 
-        (< amount min-amount)
+        (not (pos? (:value wire)))
+        {:ok? false
+         :display-message (below-smallest-amount-message amounts/default-wire-decimals
+                                                         (:symbol selected-asset))}
+
+        (< (:value wire) min-amount)
         {:ok? false
          :display-message (str "Minimum deposit is " min-amount " "
                                (:symbol selected-asset) ".")}
 
         (and (amounts/finite-number? (:maximum selected-asset))
-             (> amount (:maximum selected-asset)))
+             (> (:value wire) (:maximum selected-asset)))
         {:ok? false
          :display-message (str "Maximum deposit is " (:maximum selected-asset) " "
                                (:symbol selected-asset) ".")}
@@ -299,14 +371,14 @@
         {:ok? true
          :request {:action {:type "lifiUsdtToUsdcBridge2Deposit"
                             :asset (name (:key selected-asset))
-                            :amount (amounts/amount->text amount)
+                            :amount (:text wire)
                             :chainId assets-domain/deposit-chain-id-mainnet}}}
 
         (= (:key selected-asset) :usdh)
         {:ok? true
          :request {:action {:type "acrossUsdcToUsdhDeposit"
                             :asset (name (:key selected-asset))
-                            :amount (amounts/amount->text amount)
+                            :amount (:text wire)
                             :chainId assets-domain/deposit-chain-id-mainnet}}}
 
         :else
@@ -326,7 +398,12 @@
       {:ok? false
        :display-message "Enter an amount greater than 0."}
 
-      (< amount min-amount)
+      (not (pos? (:value wire)))
+      {:ok? false
+       :display-message (below-smallest-amount-message amounts/default-wire-decimals
+                                                       (:symbol selected-asset))}
+
+      (< (:value wire) min-amount)
       {:ok? false
        :display-message (str "Minimum deposit is " min-amount " "
                              (:symbol selected-asset) ".")}
@@ -335,7 +412,7 @@
       {:ok? true
        :request {:action {:type "bridge2Deposit"
                           :asset (name (:key selected-asset))
-                          :amount (amounts/amount->text amount)
+                          :amount (:text wire)
                           :chainId (:chain-id selected-asset)}}})))
 
 (defn preview

@@ -10,6 +10,7 @@
             [hyperopen.state.trading.order-form-key-policy :as order-form-key-policy]
             [hyperopen.state.trading.fee-context :as trading-fee-context]
             [hyperopen.trading.order-form-state :as order-form-state]
+            [hyperopen.trading.order-type-registry :as order-type-registry]
             [hyperopen.trading.submit-policy :as trading-submit-policy]))
 
 (def advanced-order-types trading-domain/advanced-order-types)
@@ -82,6 +83,8 @@
 (defn normalize-order-form-runtime [runtime]
   (order-form-state/normalize-order-form-runtime runtime))
 
+(def order-type-supports-tpsl? order-type-registry/supports-tpsl?)
+
 (defn effective-order-form-ui
   "Return normalized order-form UI flags with type-based invariants."
   [form ui]
@@ -109,8 +112,9 @@
                                   (or (:size-display normalized-ui) "")))
       (not (limit-like-type? order-type)) (assoc :price-input-focused? false)
       (not (limit-like-type? order-type)) (assoc :tif-dropdown-open? false)
-      (= :scale order-type) (assoc :tpsl-panel-open? false
-                                   :tpsl-unit-dropdown-open? false)
+      (not (order-type-supports-tpsl? order-type))
+      (assoc :tpsl-panel-open? false
+             :tpsl-unit-dropdown-open? false)
       (not (:tpsl-panel-open? normalized-ui)) (assoc :tpsl-unit-dropdown-open? false))))
 
 (defn raw-order-form-draft
@@ -460,6 +464,12 @@
   [state value]
   (trading-domain/base-size-string (trading-context state) value))
 
+(defn canonical-price-string
+  "Price text at the active market's tick and significant-figure precision,
+   truncated the way the order builders send it. Nil for a non-positive price."
+  [state value]
+  (trading-domain/canonical-order-price-string (trading-context state) value))
+
 (defn reference-price [state form]
   (trading-domain/reference-price (trading-context state
                                                    (trading-fee-context/select-fee-context state)
@@ -622,13 +632,22 @@
                                    :size-percent normalized-percent
                                    :ui-leverage normalized-leverage))]
     (cond-> normalized-form
-      (= :scale final-type) (assoc-in [:tp :enabled?] false)
-      (= :scale final-type) (assoc-in [:sl :enabled?] false)
+      (not (order-type-supports-tpsl? final-type)) (assoc-in [:tp :enabled?] false)
+      (not (order-type-supports-tpsl? final-type)) (assoc-in [:sl :enabled?] false)
       outcome? (assoc :post-only false
                       :reduce-only false
                       :tif :gtc)
       outcome? (assoc-in [:tp :enabled?] false)
       outcome? (assoc-in [:sl :enabled?] false))))
+
+(defn disable-unsupported-tpsl-legs
+  "Turn off both TP/SL legs when the form's effective order type cannot carry them."
+  [state form]
+  (if (order-type-supports-tpsl? (:type (normalize-order-form state form)))
+    form
+    (-> form
+        (assoc-in [:tp :enabled?] false)
+        (assoc-in [:sl :enabled?] false))))
 
 (defn order-summary [state form]
   (let [fee-context (trading-fee-context/select-fee-context state)

@@ -12,9 +12,8 @@
       G = sum(long weights) + sum(abs(short weights))
 
   Gross targets come from the canonical exposure-policy midpoint semantics via
-  the :exposure-targets the constraint encoder carries; long-only requests use
-  that gross target when present and otherwise keep the legacy fully-invested
-  fallback.
+  the :exposure-targets the constraint encoder carries; long-only requests
+  target the encoded net target, because a long-only book's gross is its net.
 
   Companions: contribution math and gradients in domain.risk-contributions,
   presolve feasibility in domain.equal-risk-presolve, the solver plan and QP
@@ -79,14 +78,32 @@
            (<= rms-error tolerance)) :exact
       :else :approximate)))
 
+(defn- clamp-to-band
+  [value floor ceiling]
+  (if (and (number? value) (js/isFinite value))
+    (cond-> value
+      (and (number? floor) (js/isFinite floor)) (max floor)
+      (and (number? ceiling) (js/isFinite ceiling)) (min ceiling))
+    value))
+
 (defn exposure-targets
   "Gross TARGET for Equal Risk. Stored net policy is deliberately omitted:
-  :equal-risk treats net as a solver output, not an input constraint."
-  [{:keys [long-only? exposure-targets]}]
+  :equal-risk treats net as a solver output, not an input constraint.
+
+  Under Long only gross equals net, and Long only pins net to the encoded net
+  target (fully invested), so the gross target is that net target. Solving to
+  the gross band's midpoint instead left a book that publishing then rescaled
+  to the net target, pushing weights past their caps when the midpoint was
+  below 1.
+
+  The policy's gross target is rounded to 4 dp, so a raw bound with more
+  decimals can leave it a hair outside the encoded band; it is clamped back
+  into [gross floor, gross max] so a valid band never reads as violated."
+  [{:keys [long-only? exposure-targets net-target gross-exposure gross-floor]}]
   (let [{:keys [gross-target]} exposure-targets]
     {:gross (if long-only?
-              (or gross-target 1)
-              gross-target)}))
+              (or net-target 1)
+              (clamp-to-band gross-target (:min gross-floor) (:max gross-exposure)))}))
 
 (defn book-of-bounds
   "Book membership from the ENCODED bounds (the authoritative feasible region):

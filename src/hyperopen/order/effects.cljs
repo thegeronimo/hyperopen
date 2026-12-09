@@ -63,12 +63,12 @@
       (= address wallet-address))))
 
 (defn- apply-open-orders-success-for-active-address
-  [store address dex]
+  [store address dex requested-at-ms]
   (fn [payload]
     (swap! store
            (fn [state]
              (if (active-wallet-address? state address)
-               (api-projections/apply-open-orders-success state dex payload)
+               (api-projections/apply-open-orders-success state dex payload requested-at-ms)
                state)))
     payload))
 
@@ -84,11 +84,13 @@
 
 (defn- refresh-open-orders-snapshot!
   [store address dex opts]
-  (-> (api/request-frontend-open-orders! address
-                                         (cond-> (or opts {})
-                                           (and dex (not= dex "")) (assoc :dex dex)))
-      (.then (apply-open-orders-success-for-active-address store address dex))
-      (.catch (apply-open-orders-error-for-active-address store address))))
+  (let [requested-at-ms (.now js/Date)]
+    (-> (api/request-frontend-open-orders! address
+                                           (cond-> (or opts {})
+                                             (and dex (not= dex "")) (assoc :dex dex)))
+        (.then (apply-open-orders-success-for-active-address
+                store address dex requested-at-ms))
+        (.catch (apply-open-orders-error-for-active-address store address)))))
 
 (defn- refresh-default-clearinghouse-snapshot!
   [store address opts]

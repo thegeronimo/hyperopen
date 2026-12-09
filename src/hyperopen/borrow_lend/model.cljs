@@ -93,12 +93,15 @@
        vec))
 
 (defn borrowed-usd
+  "Outstanding borrow in USD at oracle prices, or nil while any borrowed leg
+  has no oracle price."
   [positions reserves-by-token]
   (reduce (fn [acc {:keys [token borrowed]}]
             (let [px (get-in reserves-by-token [token :oracle-px])]
-              (if (and (finite? borrowed) (pos? borrowed) (finite? px))
-                (+ acc (* borrowed px))
-                acc)))
+              (cond
+                (not (and (finite? borrowed) (pos? borrowed))) acc
+                (finite? px) (+ acc (* borrowed px))
+                :else (reduced nil))))
           0
           positions))
 
@@ -106,17 +109,27 @@
   "Borrow health from collateral rows and the outstanding borrow in USD.
   `:health-factor` is borrow limit / borrowed (nil with no debt). At or below
   1.0 the account cannot borrow more; liquidation starts later, when the
-  borrow exceeds the threshold-weighted collateral."
+  borrow exceeds the threshold-weighted collateral. A nil borrow is unknown,
+  not zero: `:debt-unknown?` is set and nothing derived from the debt is
+  reported."
   [collateral borrowed-usd*]
   (let [limit (reduce + 0 (map :limit-usd collateral))
         liq-capacity (reduce + 0 (map :liquidation-usd collateral))
         debt (if (finite? borrowed-usd*) (max 0 borrowed-usd*) 0)]
-    {:borrow-limit-usd limit
-     :borrowed-usd debt
-     :available-to-borrow-usd (max 0 (- limit debt))
-     :limit-used (when (pos? limit) (/ debt limit))
-     :health-factor (when (pos? debt) (/ limit debt))
-     :liquidatable? (and (pos? debt) (> debt liq-capacity))}))
+    (if (nil? borrowed-usd*)
+      {:borrow-limit-usd limit
+       :borrowed-usd nil
+       :available-to-borrow-usd nil
+       :limit-used nil
+       :health-factor nil
+       :liquidatable? false
+       :debt-unknown? true}
+      {:borrow-limit-usd limit
+       :borrowed-usd debt
+       :available-to-borrow-usd (max 0 (- limit debt))
+       :limit-used (when (pos? limit) (/ debt limit))
+       :health-factor (when (pos? debt) (/ limit debt))
+       :liquidatable? (and (pos? debt) (> debt liq-capacity))})))
 
 (defn- price-where
   "Collateral price at which the threshold-weighted sum (using `weight-key`)
@@ -147,9 +160,11 @@
   "Health after changing the stablecoin borrow by `delta-usd` (positive to
   borrow, negative to repay)."
   [collateral borrowed-usd* delta-usd]
-  (let [debt (max 0 (+ (or borrowed-usd* 0) (or delta-usd 0)))]
-    (assoc (health collateral debt)
-           :liquidation-prices (liquidation-prices collateral debt))))
+  (if (nil? borrowed-usd*)
+    (assoc (health collateral nil) :liquidation-prices {})
+    (let [debt (max 0 (+ borrowed-usd* (or delta-usd 0)))]
+      (assoc (health collateral debt)
+             :liquidation-prices (liquidation-prices collateral debt)))))
 
 (defn health-status
   "Coarse label for a health factor: :none (no debt), :safe, :caution, :risk."

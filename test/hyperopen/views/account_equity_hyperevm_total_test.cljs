@@ -54,6 +54,8 @@
   [funds]
   (-> (classic-named-dex-state)
       (assoc :wallet {:address account-a})
+      (assoc :borrow-lend {:user-address account-a :user-state {:positions []}
+                            :total-supplied-usd 0 :total-borrowed-usd 0})
       (with-confirmed-vaults account-a)
       (with-hyperevm-projection funds)))
 
@@ -64,6 +66,8 @@
   [funds]
   (-> (classic-named-dex-state)
       (assoc :wallet {:address account-a})
+      (assoc :borrow-lend {:user-address account-a :user-state {:positions []}
+                            :total-supplied-usd 0 :total-borrowed-usd 0})
       (with-confirmed-vaults account-a 23028.52)
       (with-hyperevm-projection funds)
       (assoc-in [:spot :clearinghouse-state :balances]

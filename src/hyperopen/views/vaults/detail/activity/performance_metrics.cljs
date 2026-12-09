@@ -46,6 +46,7 @@
     :rolling-window-span-insufficient "Estimated from limited history in this window."
     :benchmark-coverage-gate-failed "Estimated from limited benchmark overlap."
     :interpolated-samples "Estimated: some vaults publish a sample only every few days, and values between samples are interpolated."
+    :interpolated-window-base "Estimated: this window starts between two samples more than 2 days apart, so its starting value is interpolated."
     "Low-confidence estimate."))
 
 (def ^:private low-confidence-reason-order
@@ -55,7 +56,8 @@
    :drawdown-unavailable
    :rolling-window-span-insufficient
    :benchmark-coverage-gate-failed
-   :interpolated-samples])
+   :interpolated-samples
+   :interpolated-window-base])
 
 (defn- ordered-low-confidence-reasons
   [reasons]

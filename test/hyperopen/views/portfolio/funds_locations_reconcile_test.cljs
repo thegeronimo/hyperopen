@@ -58,7 +58,7 @@
 (defn- page-state
   [state*]
   (merge portfolio-support/sample-state
-         (select-keys state* [:wallet :spot :webdata2 :asset-selector :hyperevm :router :account])))
+         (select-keys state* [:wallet :spot :webdata2 :asset-selector :hyperevm :router :account :borrow-lend])))
 
 (defn- page
   "The Portfolio page for `state*`, its vault equity read loaded as

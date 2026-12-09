@@ -318,7 +318,7 @@
 (defn- dedup-by-oid
   [entries]
   (:out (reduce (fn [{:keys [seen out]} e]
-                  (let [k (str (:oid e))]
+                  (let [k (str (carryover/entry-key e))]
                     (if (contains? seen k)
                       {:seen seen :out out}
                       {:seen (conj seen k) :out (conj out e)})))
@@ -455,6 +455,8 @@
     "Market metadata is unavailable for this order — try again shortly."
     :remaining-below-lot
     "The unfilled remainder is below one lot — manage it from the trade ticket."
+    :remaining-below-minimum
+    "The unfilled remainder is below the $10 order minimum — manage it from the trade ticket."
     "This order can't be updated right now."))
 
 (defn amend-portfolio-optimizer-execution-order
@@ -576,7 +578,7 @@
 
 (defn revert-portfolio-optimizer-execution-filled
   "Unwinds the filled orders from the latest execution attempt by submitting reversing
-  (reduce-only, opposite-side) market orders. Reuses the execute effect, which appends a
+  (opposite-side, sized to the reported fill) market orders. Reuses the execute effect, which appends a
   fresh ledger so the revert is auditable."
   [state]
   (let [modal (get-in state contracts/execution-modal-path)

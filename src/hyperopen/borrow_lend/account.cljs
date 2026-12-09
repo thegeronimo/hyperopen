@@ -99,15 +99,17 @@
   "The account's lending value for account totals: supplied plus collateral,
   minus borrowed, at oracle prices. Supplying moves funds out of the spot
   balance and a borrow lands in it, so a total that sums spot must add this.
-  Zero unless the stored lending state belongs to the account shown, so a
-  previous account's value never leaks into the current total."
+  0 with no account shown. nil while unknown: the stored lending state is
+  another account's, still loading, failed to load, or has a leg without an
+  oracle price. Unknown is never zero, so a total never silently omits it."
   [state]
-  (if (user-state-current? state)
-    (let [supplied (get-in state [:borrow-lend :total-supplied-usd])
-          borrowed (get-in state [:borrow-lend :total-borrowed-usd])]
-      (- (if (finite? supplied) supplied 0)
-         (if (finite? borrowed) borrowed 0)))
-    0))
+  (cond
+    (nil? (account-context/normalize-address (account-address state))) 0
+    (not (user-state-current? state)) nil
+    :else (let [supplied (get-in state [:borrow-lend :total-supplied-usd])
+                borrowed (get-in state [:borrow-lend :total-borrowed-usd])]
+            (when (and (finite? supplied) (finite? borrowed))
+              (- supplied borrowed)))))
 
 (defn spot-available
   "Free spot balance of `token` (total minus hold) for the active account."
@@ -127,22 +129,36 @@
         px (:oracle-px reserve)]
     (case kind
       :supply (spot-available state token)
-      :withdraw (when (finite? supplied)
+      :withdraw (when (and (finite? supplied) reserve)
                   (let [ltv (:ltv reserve)
                         pool-cap (min supplied (or (:available reserve) supplied))]
                     (if (and (finite? ltv) (pos? ltv) (finite? px) (pos? px))
-                      (let [{:keys [available-to-borrow-usd borrowed-usd]} (health state)]
-                        (if (pos? borrowed-usd)
-                          (min pool-cap (/ available-to-borrow-usd (* px ltv)))
-                          pool-cap))
+                      (let [{:keys [available-to-borrow-usd borrowed-usd debt-unknown?]} (health state)]
+                        (cond
+                          debt-unknown? nil
+                          (pos? borrowed-usd) (min pool-cap (/ available-to-borrow-usd (* px ltv)))
+                          :else pool-cap))
                       pool-cap)))
       :repay (when (finite? borrowed)
                (if-let [free (spot-available state token)] (min borrowed free) borrowed))
       :borrow (let [{:keys [available-to-borrow-usd]} (health state)]
-                (when (and (finite? px) (pos? px))
+                (when (and (finite? px) (pos? px) (finite? available-to-borrow-usd))
                   (min (/ available-to-borrow-usd px)
                        (or (:available reserve) js/Infinity))))
       nil)))
+
+(defn unknown-max-message
+  "Why a borrow or withdraw is refused while its limit cannot be computed, or
+  nil when it can. An unpriced debt would otherwise read as no debt, with the
+  whole borrow limit and every unit of collateral on offer."
+  [state kind token]
+  (when (contains? #{:borrow :withdraw} kind)
+    (cond
+      (:debt-unknown? (health state))
+      "Prices for your borrowed tokens are still loading. Try again in a moment."
+
+      (and (= :withdraw kind) (nil? (get (reserves-by-token state) token)))
+      "Market data for this token is still loading. Try again in a moment.")))
 
 (defn over-max-message
   "Why an amount above the modal maximum is refused, per operation."

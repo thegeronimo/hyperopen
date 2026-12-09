@@ -31,13 +31,8 @@
 
 (defn- contaminated-pairs
   "Set of pair indices to discard because an implausible return implicates one
-  of their prices.
-
-  `simple-return-series` and `return-intervals` MUST discard exactly the same
-  pairs: `domain.returns/interval-observations` guards with
-  `(when (= (count intervals) (count series)) ...)` and, on a length mismatch,
-  silently falls through to a different expected-return estimator with no
-  warning. Both therefore call this."
+  of their prices. Expected returns and their intervals come from one pass over
+  the pairs (`return-observations`), so they always pair up index by index."
   [pairs]
   (plausibility/contaminated-pair-indices (mapv pair-return pairs)))
 
@@ -56,39 +51,55 @@
                     :return value}))))
        vec))
 
+(declare pair-interval)
+
 (defn return-intervals
   [rows]
   (let [pairs (partition 2 1 rows)
         contaminated (contaminated-pairs pairs)]
     (->> pairs
-         (keep-indexed (fn [idx pair]
-                         (when-not (contaminated idx) pair)))
-         (keep (fn [[previous current]]
-                 (let [start-ms (:time-ms previous)
-                       end-ms (:time-ms current)
-                       dt-ms (when (and (number? start-ms)
-                                        (number? end-ms))
-                               (- end-ms start-ms))
-                       dt-days (when (number? dt-ms)
-                                 (/ dt-ms metrics-history/day-ms))
-                       dt-years (when (math/finite-number? dt-days)
-                                  (/ dt-days year-days))]
-                   (when (and (math/finite-number? dt-years)
-                              (pos? dt-years))
-                     {:start-ms start-ms
-                      :end-ms end-ms
-                      :dt-days dt-days
-                      :dt-years dt-years}))))
+         (keep-indexed (fn [idx pair] (when-not (contaminated idx) pair)))
+         (keep pair-interval)
          vec)))
 
-(defn simple-return-series
+(defn pair-return-vector
+  "One entry per [previous current] pair of `rows`: the pair's simple return, or
+  nil when a close is unusable or the pair shares a price with an implausible
+  return. Aligned with the pairs, so several series sampled on the same times
+  can keep only the pairs every one of them can use."
   [rows]
   (let [pairs (partition 2 1 rows)
         contaminated (contaminated-pairs pairs)]
-    (->> pairs
-         (keep-indexed (fn [idx pair] (when-not (contaminated idx) pair)))
-         (keep pair-return)
-         vec)))
+    (into []
+          (map-indexed (fn [idx pair] (when-not (contaminated idx) (pair-return pair))))
+          pairs)))
+
+(defn simple-return-series
+  [rows]
+  (filterv some? (pair-return-vector rows)))
+
+(defn- pair-interval
+  [[previous current]]
+  (let [start-ms (:time-ms previous)
+        end-ms (:time-ms current)
+        dt-days (when (and (number? start-ms) (number? end-ms))
+                  (/ (- end-ms start-ms) metrics-history/day-ms))
+        dt-years (when (math/finite-number? dt-days) (/ dt-days year-days))]
+    (when (and (math/finite-number? dt-years) (pos? dt-years))
+      {:start-ms start-ms :end-ms end-ms :dt-days dt-days :dt-years dt-years})))
+
+(defn return-observations
+  "[{:return r :interval {...}} ...] for the pairs of `rows` that carry both a
+  usable return and a positive time step, so each expected-return observation
+  is annualized over the interval it was earned in."
+  [rows]
+  (let [pairs (vec (partition 2 1 rows))]
+    (into []
+          (keep-indexed (fn [idx value]
+                          (when (some? value)
+                            (when-let [interval (pair-interval (nth pairs idx))]
+                              {:return value :interval interval}))))
+          (pair-return-vector rows))))
 
 (defn- expected-return-intervals?
   [intervals]
@@ -181,22 +192,17 @@
                            (vec expected-rows)
                            raw-rows))]))
                raw-price-series-by-instrument)
-         expected-return-series-by-instrument
+         observations-by-instrument
          (into {}
                (keep (fn [[instrument-id rows]]
-                       (let [series (simple-return-series rows)
-                             intervals (return-intervals rows)]
-                         (when (and (seq series)
-                                    (expected-return-intervals? intervals))
-                           [instrument-id series]))))
+                       (let [observations (return-observations rows)]
+                         (when (expected-return-intervals? (mapv :interval observations))
+                           [instrument-id observations]))))
                expected-return-rows-by-instrument)
+         expected-return-series-by-instrument
+         (into {} (map (fn [[id observations]] [id (mapv :return observations)])) observations-by-instrument)
          expected-return-intervals-by-instrument
-         (into {}
-               (keep (fn [[instrument-id rows]]
-                       (let [intervals (return-intervals rows)]
-                         (when (expected-return-intervals? intervals)
-                           [instrument-id intervals]))))
-               expected-return-rows-by-instrument)]
+         (into {} (map (fn [[id observations]] [id (mapv :interval observations)])) observations-by-instrument)]
      {:raw-price-series-by-instrument raw-price-series-by-instrument
       :cadence-by-instrument cadence-by-instrument
      :expected-return-series-by-instrument expected-return-series-by-instrument

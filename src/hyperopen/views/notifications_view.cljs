@@ -200,6 +200,7 @@
           :detailed (trade-toasts/DetailedToast single-fill options)
           :stack (trade-toasts/ToastStack fills options)
           :consolidated (trade-toasts/ConsolidatedToast fills options)
+          :basket (trade-toasts/BasketToast fills options)
           :pill (trade-toasts/PillToast single-fill options)
           (generic-toast-card toast))))))
 

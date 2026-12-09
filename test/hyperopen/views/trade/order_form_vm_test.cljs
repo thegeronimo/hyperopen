@@ -112,7 +112,17 @@
     (let [state (base-state {:type :scale}
                             {:tpsl-panel-open? true})
           view-model (vm/order-form-vm state)]
-      (is (false? (:tpsl-panel-open? view-model))))))
+      (is (false? (:tpsl-panel-open? view-model)))))
+
+  (testing "twap hides the tpsl toggle and panel because twapOrder carries no legs"
+    (let [state (base-state {:type :twap
+                             :tp {:enabled? true :trigger "120" :is-market true :limit ""}
+                             :sl {:enabled? true :trigger "60" :is-market true :limit ""}}
+                            {:tpsl-panel-open? true})
+          view-model (vm/order-form-vm state)]
+      (is (false? (:tpsl-panel-open? view-model)))
+      (is (false? (get-in view-model [:controls :show-tpsl-toggle?])))
+      (is (false? (get-in view-model [:controls :show-tpsl-panel?]))))))
 
 (deftest order-form-vm-read-only-identity-test
   (let [state (assoc (base-state {:type :limit} {})
@@ -276,11 +286,15 @@
       (is (true? (:show-slippage-row? controls)))
       (is (false? (:show-limit-like-controls? controls)))))
 
-  (testing "pro limit-like type enables post-only capability"
+  (testing "a trigger limit order hides Post Only, which its request cannot carry"
     (let [view-model (vm/order-form-vm (base-state {:entry-mode :pro :type :stop-limit} {}))
           controls (:controls view-model)]
-      (is (true? (:show-post-only? controls)))
-      (is (true? (:show-limit-like-controls? controls))))))
+      (is (false? (:show-post-only? controls)))
+      (is (true? (:show-limit-like-controls? controls)))))
+
+  (testing "take-limit hides Post Only too"
+    (let [view-model (vm/order-form-vm (base-state {:entry-mode :pro :type :take-limit} {}))]
+      (is (false? (get-in view-model [:controls :show-post-only?]))))))
 
 (deftest order-form-vm-account-mode-label-is-exclusive-to-raw-portfolio-margin-test
   (doseq [[raw-abstraction expected-label]

@@ -1,5 +1,6 @@
 (ns hyperopen.portfolio.optimizer.domain.risk
-  (:require [hyperopen.portfolio.optimizer.domain.math :as math]
+  (:require [hyperopen.portfolio.optimizer.domain.assumption-correlation :as assumption-correlation]
+            [hyperopen.portfolio.optimizer.domain.math :as math]
             [hyperopen.portfolio.optimizer.domain.return-plausibility :as plausibility]
             [hyperopen.portfolio.optimizer.domain.risk-ledoit-wolf :as risk-ledoit-wolf]
             [hyperopen.portfolio.optimizer.domain.risk-mixed-frequency :as mixed-frequency]))
@@ -281,6 +282,19 @@
       {:covariance covariance
        :warning nil})))
 
+(defn- calendar-periods-per-year
+  "Periods per year on the history's shared calendar: a period is a day, so
+  steps averaging more than a day (a missing day is a 2-day step) mean fewer
+  periods. Falls back to `periods-per-year` when steps and returns disagree."
+  [history series periods-per-year]
+  (let [intervals (:return-intervals history)
+        dt-days (keep :dt-days intervals)
+        mean-dt (when (seq dt-days) (/ (reduce + 0 dt-days) (count dt-days)))]
+    (if (and (seq series) (= (count intervals) (count dt-days) (count (first series)))
+             (math/finite-number? mean-dt) (pos? mean-dt))
+      (/ periods-per-year mean-dt)
+      periods-per-year)))
+
 (defn estimate-risk-model
   [{:keys [risk-model periods-per-year history]}]
   (let [risk-model* (or risk-model {:kind :diagonal-shrink})
@@ -347,6 +361,7 @@
           (assoc :shrinkage {:kind :diagonal
                              :shrinkage shrinkage})))
       (let [series (series-by-id history instrument-ids)
+            periods-per-year* (calendar-periods-per-year history series periods-per-year*)
             sample (delay (covariance-matrix series periods-per-year*))
             shrinkage (or (:shrinkage risk-model*) default-shrinkage)
             ledoit-wolf-result (when (= :ledoit-wolf-dense model-kind)
@@ -388,12 +403,37 @@
                (pos? variance))
       (js/Math.sqrt variance))))
 
+(defn- lowered-correlation-warning
+  [{:keys [id requested min-correlation]}]
+  {:code :assumption-correlation-lowered
+   :instrument-id id
+   :correlation-floor requested
+   :min-correlation min-correlation
+   :message (str "The assumed " (.toFixed (* 100 requested) 0)
+                 "% correlation could not hold against how the other assets "
+                 "move together, so some were lowered (the lowest to "
+                 (.toFixed (* 100 min-correlation) 0)
+                 "%). Every volatility was kept as measured or assumed.")})
+
+(defn- measured-correlation
+  [covariance indices vols]
+  (mapv (fn [r]
+          (mapv (fn [c]
+                  (if (= r c) 1 (/ (or (get-in covariance [r c]) 0) (* (vols r) (vols c)))))
+                indices))
+        indices))
+
 (defn augment-risk-result-with-assumptions
   "Override or append covariance rows for assets that carry a synthetic annualized
   volatility and a correlation floor against every other asset (conservative
   history assumptions). For an asset already present its realized row/column is
-  replaced; for a no-history asset a new row/column is appended. The matrix is
-  re-repaired to stay positive semidefinite.
+  replaced; for a no-history asset a new row/column is appended.
+
+  Every volatility is kept. The floors are asked of the measured correlations
+  first and then of each earlier assumption asset, in id order; a floor the
+  correlations cannot hold is lowered only as far as they require (see
+  `assumption-correlation`) and named in a warning. A matrix that still reads
+  as not positive semidefinite is repaired as a last resort.
 
   `assumptions-by-id` maps instrument-id -> {:volatility v :correlation-floor f}.
   Entries lacking a positive volatility or a finite floor are ignored."
@@ -409,46 +449,35 @@
             base-cov (:covariance risk-result)
             base-id-set (set base-ids)
             assumption? (set (keys assumptions))
-            new-ids (vec (remove base-id-set (keys assumptions)))
-            ids (into base-ids new-ids)
-            n (count ids)
-            vol-by-id (into {}
-                            (concat
-                             (map-indexed (fn [idx id]
-                                            [id (if (assumption? id)
-                                                  (:volatility (get assumptions id))
-                                                  (or (diagonal-volatility base-cov idx) 0))])
-                                          base-ids)
-                             (map (fn [id]
-                                    [id (:volatility (get assumptions id))])
-                                  new-ids)))
-            floor-of (fn [id]
-                       (when (assumption? id)
-                         (:correlation-floor (get assumptions id))))
+            ids (into base-ids (sort (remove base-id-set (keys assumptions))))
+            vol-by-id (merge (into {} (map-indexed (fn [idx id] [id (or (diagonal-volatility base-cov idx) 0)]) base-ids))
+                             (into {} (map (fn [[id a]] [id (:volatility a)])) assumptions))
+            floor-of (fn [id] (or (:correlation-floor (get assumptions id)) 0))
+            measured (filterv #(and (not (assumption? (nth base-ids %))) (pos? (vol-by-id (nth base-ids %))))
+                              (range (count base-ids)))
+            {placed-ids :ids correlation :correlation lowered :lowered}
+            (assumption-correlation/extend-correlation
+             (mapv base-ids measured)
+             (measured-correlation base-cov measured #(vol-by-id (nth base-ids %)))
+             (map (fn [id] {:id id :requested #(max (floor-of id) (floor-of %))})
+                  (sort (keys assumptions))))
+            position (zipmap placed-ids (range))
             covariance (mapv (fn [r]
-                               (let [id-r (nth ids r)]
-                                 (mapv (fn [c]
-                                         (let [id-c (nth ids c)]
-                                           (cond
-                                             (= r c)
-                                             (let [v (vol-by-id id-r)]
-                                               (* v v))
-
-                                             (or (assumption? id-r)
-                                                 (assumption? id-c))
-                                             (let [floor (max (or (floor-of id-r) 0)
-                                                              (or (floor-of id-c) 0))]
-                                               (* floor
-                                                  (vol-by-id id-r)
-                                                  (vol-by-id id-c)))
-
-                                             :else
-                                             (or (get-in base-cov [r c]) 0))))
-                                       (range n))))
-                             (range n))
-            {repaired :covariance psd-warning :warning} (repair-psd covariance)]
+                               (mapv (fn [c]
+                                       (let [id-r (nth ids r) id-c (nth ids c)]
+                                         (cond
+                                           (= r c) (let [v (vol-by-id id-r)] (* v v))
+                                           (or (assumption? id-r) (assumption? id-c))
+                                           (* (or (get-in correlation [(position id-r) (position id-c)]) 0)
+                                              (vol-by-id id-r)
+                                              (vol-by-id id-c))
+                                           :else (or (get-in base-cov [r c]) 0))))
+                                     (range (count ids))))
+                             (range (count ids)))
+            {repaired :covariance psd-warning :warning} (repair-psd covariance)
+            warnings (concat (map lowered-correlation-warning lowered) (when psd-warning [psd-warning]))]
         (cond-> (assoc risk-result
                        :instrument-ids ids
                        :covariance repaired)
-          psd-warning
-          (update :warnings #(vec (concat (or % []) [psd-warning]))))))))
+          (seq warnings)
+          (update :warnings #(vec (concat (or % []) warnings))))))))

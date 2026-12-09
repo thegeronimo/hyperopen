@@ -52,20 +52,22 @@
 (defn- fill-counts
   "Status breakdown of the displayed order rows so every summary surface agrees and a resting
   (open) order is never reported as filled. :total is the run denominator — queued/working +
-  accepted (filled or resting) + failed — i.e. every row that belongs to the run."
+  accepted (filled or resting) + failed + held back by a pause — i.e. every row that belongs to the run."
   [rows]
   (let [by (frequencies (map :status rows))
         filled (get by :submitted 0)
         resting (get by :resting 0)
         failed (get by :failed 0)
         blocked (get by :blocked 0)
-        ready (+ (get by :ready 0) (get by :working 0))]
-    {:filled filled
+        ready (+ (get by :ready 0) (get by :working 0))
+        paused (count (filter #(= :aborted (:reason %)) rows))]
+    {:paused paused
+     :filled filled
      :resting resting
      :failed failed
      :blocked blocked
      :ready ready
-     :total (+ ready filled resting failed)}))
+     :total (+ ready filled resting failed paused)}))
 
 (defn- status-tag
   [phase]
@@ -301,9 +303,10 @@
   more) or :partial (rejected rows halted the release loop, but earlier resting orders are
   still live on the book and keep filling) — same recovery actions, honest headline."
   [{:keys [error confirm-disabled?] :as _model} rows phase]
-  (let [{:keys [filled resting failed]} (fill-counts rows)
+  (let [{:keys [filled resting failed paused]} (fill-counts rows)
         partial? (= :partial phase)
-        resume-from (when-let [nos (seq (keep :order-no (filter #(= :failed (:status %)) rows)))]
+        paused? (and (zero? failed) (pos? paused))
+        resume-from (when-let [nos (seq (keep :order-no (filter #(or (= :failed (:status %)) (= :aborted (:reason %))) rows)))]
                       (apply min nos))]
     [:div {:class ["optimizer-exec-band" (if partial? "is-partial" "is-halted")
                    "flex" "items-center" "gap-4"
@@ -315,14 +318,18 @@
      (shared/chip (if partial? "partial" "halted") (if partial? :warn :short))
      [:div {:class ["min-w-0"]}
       [:p {:class ["text-[0.8125rem]" "font-medium" "text-trading-text"]}
-       (str (if partial? "Execution partial — " "Execution halted — ")
+       (str (cond paused? "Execution paused — " partial? "Execution partial — " :else "Execution halted — ")
             filled " filled · "
             (when (pos? resting) (str resting " resting · "))
-            failed " failed")]
+            (if paused? (str paused " not sent") (str failed " failed")))]
       [:p {:class ["mt-0.5" "font-mono" "text-[0.65rem]" "text-trading-muted"]}
        (or error
-           (if partial?
+           (cond
+             paused?
+             "You paused the run before these orders were sent. Resume sends them; nothing is sent automatically."
+             partial?
              "One or more orders were rejected — no further orders will be released. Resting orders stay live on the book and keep filling."
+             :else
              "One or more orders were rejected. Subsequent orders are never auto-retried."))]]
      [:span {:class ["flex-1"]}]
      [:button {:type "button"
@@ -332,7 +339,7 @@
                :disabled (zero? filled)
                :title (if (zero? filled)
                         "No filled orders to revert."
-                        "Sends new reduce-only market orders to unwind the fills — pays spread, impact, and fees again.")
+                        "Sends new market orders to unwind the fills — pays spread, impact, and fees again.")
                :on (when (pos? filled)
                      {:click [[:actions/revert-portfolio-optimizer-execution-filled]]})}
       "Revert filled (market orders)"]
@@ -583,14 +590,14 @@
   [{:keys [phase]}]
   (let [[title items tone-class] (case phase
                                    :halted ["Halted — your move"
-                                            ["Resume retries only the failed rows — already-filled orders are never re-sent."
+                                            ["Resume retries only the failed and unsent rows — already-filled orders are never re-sent."
                                              "Re-stage smaller re-stages the unfilled rows at half size for a fresh arm."
-                                             "Revert filled sends NEW reduce-only market orders to unwind the fills — it pays spread, impact, and fees a second time."]
+                                             "Revert filled sends NEW market orders to unwind the fills — it pays spread, impact, and fees a second time."]
                                             "text-trading-red"]
                                    :partial ["Partial — resting orders still working"
                                              ["A rejection stopped new orders from being released — nothing else is sent automatically."
                                               "Your resting orders stay live on the book and keep filling as the market reaches your price."
-                                              "Resume retries only the failed rows; Revert filled unwinds fills with new reduce-only market orders (paying costs again)."]
+                                              "Resume retries only the failed and unsent rows; Revert filled unwinds fills with new market orders (paying costs again)."]
                                              "text-warning"]
                                    :done ["Execution complete"
                                           ["All ready orders were acknowledged by Hyperliquid."

@@ -202,6 +202,23 @@
   (or (get-in request [:constraints :perp-leverage])
       (get-in request [:constraints :per-perp-leverage-caps])))
 
+(defn- with-held-sizes
+  "Stamps each preview row with the held size from the request's current-portfolio
+   exposure (:current-signed-size, and :current-available-size for spot), so execution
+   can cap a shrinking leg at what is actually held."
+  [request preview]
+  (let [exposures (into {}
+                        (keep #(when-let [id (non-blank-text (:instrument-id %))] [id %]))
+                        (get-in request [:current-portfolio :exposures]))]
+    (update preview :rows
+            (fn [rows]
+              (mapv (fn [row]
+                      (let [{:keys [signed-size available-size]} (get exposures (:instrument-id row))]
+                        (cond-> row
+                          (finite-number? signed-size) (assoc :current-signed-size signed-size)
+                          (finite-number? available-size) (assoc :current-available-size available-size))))
+                    rows)))))
+
 (defn- build-derived-preview
   [request result {:keys [exit-instrument-ids]}]
   (let [target-by-id (target-weights-by-id result)
@@ -215,7 +232,9 @@
                                    (get-in request [:constraints :blocklist])))
                         (keep non-blank-text exit-instrument-ids))]
     (when (seq instrument-ids)
-      (rebalance/build-rebalance-preview
+      (with-held-sizes
+       request
+       (rebalance/build-rebalance-preview
        {:capital-usd (capital-usd request)
         :current-margin-used-usdc (get-in request
                                           [:current-portfolio
@@ -249,7 +268,7 @@
                                 :fee-bps-by-id])
         :default-fee-bps (get-in request
                                  [:execution-assumptions :default-fee-bps])
-        :maker-fee-bps maker-fee-bps}))))
+        :maker-fee-bps maker-fee-bps})))))
 
 (defn result-with-rebalance-preview
   [request result]

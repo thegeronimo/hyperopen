@@ -14,7 +14,7 @@
                           :fields [:scale-start :scale-end :scale-count]}
    :scale/skew-invalid {:message "Scale skew must be greater than 0 and at most 100."
                         :fields []}
-   :scale/endpoint-notional-too-small {:message "Scale start/end orders must each be at least 10 in order value."
+   :scale/endpoint-notional-too-small {:message "Every scale order must be at least 10 in order value."
                                        :fields []}
    :twap/runtime-invalid {:message "TWAP runtime must be between 5 minutes and 7 days."
                           :fields []}
@@ -28,6 +28,10 @@
                               :fields [:tp-trigger]}
    :tpsl/sl-trigger-required {:message "SL trigger price is required when SL is enabled."
                               :fields [:sl-trigger]}
+   :tpsl/tp-wrong-side {:message "Take profit trigger must be above the entry price for a buy and below it for a sell."
+                        :fields [:tp-trigger]}
+   :tpsl/sl-wrong-side {:message "Stop loss trigger must be below the entry price for a buy and above it for a sell."
+                        :fields [:sl-trigger]}
    :spot/insufficient-usdc {:message "Not enough USDC available to buy this size."
                             :fields [:size]}
    :spot/insufficient-base-balance {:message "Not enough balance to sell this size."
@@ -49,10 +53,70 @@
   (or (nil? value)
       (<= value 0)))
 
+(def ^:private complete-decimal-pattern
+  #"^\+?(\d+(\.\d*)?|\.\d+)$")
+
+(defn- parse-price-num
+  "Parse a price or trigger field only when it is a complete finite decimal.
+   Text that parseFloat would read only a prefix of, such as \"1,50\" or
+   \"95abc\", and non-finite numbers yield nil so validation rejects them."
+  [value]
+  (cond
+    (number? value) (when (js/isFinite value) value)
+    (string? value) (let [s (str/trim value)]
+                      (when (re-matches complete-decimal-pattern s)
+                        (core/parse-num s)))
+    :else nil))
+
 (defn- require-size-error [{:keys [size]}]
   (cond-> []
     (invalid-positive? size)
     (conj (validation-error :order/size-invalid))))
+
+(def ^:private trigger-entry-types
+  #{:stop-market :take-market})
+
+(defn- tpsl-entry-price
+  [context form order-type trigger]
+  (if (contains? trigger-entry-types order-type)
+    trigger
+    (market/reference-price context form)))
+
+(defn- tpsl-side-errors
+  "TP must sit on the profitable side of the entry and SL on the protective
+   side, as the position TP/SL modal already requires. The entry is the limit
+   price, the trigger for stop and take market orders, else the reference
+   price. Skipped for spot, which carries no TP/SL legs, and when no entry
+   price is known."
+  [context form order-type trigger {:keys [tp-enabled? sl-enabled? tp-trigger sl-trigger]}]
+  (let [entry (tpsl-entry-price context form order-type trigger)
+        buy? (= :buy (:side form))]
+    (if (or (core/spot-market-context? context)
+            (not (and (number? entry) (pos? entry))))
+      []
+      (cond-> []
+        (and tp-enabled? (number? tp-trigger) (pos? tp-trigger)
+             (if buy? (<= tp-trigger entry) (>= tp-trigger entry)))
+        (conj (validation-error :tpsl/tp-wrong-side))
+
+        (and sl-enabled? (number? sl-trigger) (pos? sl-trigger)
+             (if buy? (>= sl-trigger entry) (<= sl-trigger entry)))
+        (conj (validation-error :tpsl/sl-wrong-side))))))
+
+(defn- sub-lot-size-errors
+  "A positive size that floors to zero lots at the market's szDecimals cannot be
+   sent, so it is reported as an invalid size rather than reaching the builder.
+   Scale ladders are checked per leg instead."
+  [context order-type size type-errors]
+  (let [sz-decimals (get-in context [:market :szDecimals])]
+    (if (and (not= :scale order-type)
+             (number? (core/parse-num sz-decimals))
+             (number? size)
+             (pos? size)
+             (nil? (core/size->wire-text size sz-decimals))
+             (not-any? #(= :order/size-invalid (:code %)) type-errors))
+      [(validation-error :order/size-invalid)]
+      [])))
 
 (defn- require-price-error [{:keys [price]}]
   (cond-> []
@@ -85,13 +149,29 @@
 (defn- validate-take-limit [parsed]
   (validate-stop-limit parsed))
 
+(defn- leg-wire-notional
+  [context {:keys [price size]}]
+  (when (and (number? price) (pos? price) (number? size) (pos? size))
+    (let [wire-price (core/parse-num (market/canonical-order-price-string context price))]
+      (when (number? wire-price)
+        (* wire-price size)))))
+
+(defn- scale-min-leg-wire-notional
+  "Smallest leg notional of the ladder as it goes on the wire: the canonical
+   (tick and significant-figure truncated) price times the floored leg size.
+   Nil when any leg has no positive wire notional."
+  [context legs]
+  (when (seq legs)
+    (let [notionals (map #(leg-wire-notional context %) legs)]
+      (when (every? number? notionals)
+        (apply min notionals)))))
+
 (defn- validate-scale [{:keys [size
                                scale-start
                                scale-end
                                scale-count
                                scale-skew
-                               start-notional
-                               end-notional]}]
+                               min-leg-notional]}]
   (cond-> (require-size-error {:size size})
     (or (nil? scale-start)
         (nil? scale-end)
@@ -101,11 +181,21 @@
     (not (core/valid-scale-skew? scale-skew))
     (conj (validation-error :scale/skew-invalid))
 
-    (or (nil? start-notional)
-        (nil? end-notional)
-        (< start-notional core/scale-min-endpoint-notional)
-        (< end-notional core/scale-min-endpoint-notional))
+    (or (nil? min-leg-notional)
+        (< min-leg-notional core/scale-min-endpoint-notional))
     (conj (validation-error :scale/endpoint-notional-too-small))))
+
+(def ^:private affordability-relative-tolerance
+  "Slack for comparing a size or order value against an available balance.
+   Balances come from double subtraction and order values from double
+   products, and the percent sizer floors with a 1e-12 relative allowance, so
+   an order that fits exactly can read a few ulps over. One part in a
+   billion stays far below any trading fee."
+  1e-9)
+
+(defn- exceeds-available?
+  [amount available]
+  (> amount (* (max 0 available) (+ 1 affordability-relative-tolerance))))
 
 (defn- spot-affordability-errors
   "Spot affordability check, applied only to spot markets and only when spot
@@ -128,13 +218,13 @@
               (pos? size)
               (seq (get-in context [:spot :clearinghouse-state :balances])))
      (if (= :sell (:side form))
-       (when (> size (market/spot-base-available context))
+       (when (exceeds-available? size (market/spot-base-available context))
          [(validation-error :spot/insufficient-base-balance)])
        (let [ref-price (market/reference-price context form)
              order-value (when (and (number? ref-price) (pos? ref-price))
                            (* size ref-price))]
          (when (and (number? order-value)
-                    (> order-value (market/spot-usdc-available context)))
+                    (exceeds-available? order-value (market/spot-usdc-available context)))
            [(validation-error :spot/insufficient-usdc)]))))
    []))
 
@@ -144,7 +234,7 @@
   [value]
   (and (some? value)
        (seq (str/trim (str value)))
-       (invalid-positive? (core/parse-num value))))
+       (invalid-positive? (parse-price-num value))))
 
 (defn- validate-twap
   "TWAP validation checks the runtime window and the order's TOTAL notional.
@@ -185,10 +275,10 @@
   ([context form]
    (let [order-type (core/normalize-order-type (:type form))
          size (core/parse-num (:size form))
-         price (core/parse-num (:price form))
-         trigger (core/parse-num (:trigger-px form))
-         scale-start (core/parse-num (get-in form [:scale :start]))
-         scale-end (core/parse-num (get-in form [:scale :end]))
+         price (parse-price-num (:price form))
+         trigger (parse-price-num (:trigger-px form))
+         scale-start (parse-price-num (get-in form [:scale :start]))
+         scale-end (parse-price-num (get-in form [:scale :end]))
          scale-count (core/parse-num (get-in form [:scale :count]))
          scale-skew (get-in form [:scale :skew])
          scale-sz-decimals (or (get-in context [:market :szDecimals])
@@ -201,16 +291,7 @@
                                              scale-start
                                              scale-end
                                              {:sz-decimals scale-sz-decimals}))
-         start-leg (first scale-legs)
-         end-leg (last scale-legs)
-         start-notional (when (and (map? start-leg)
-                                   (number? (:price start-leg))
-                                   (number? (:size start-leg)))
-                          (* (:price start-leg) (:size start-leg)))
-         end-notional (when (and (map? end-leg)
-                                 (number? (:price end-leg))
-                                 (number? (:size end-leg)))
-                        (* (:price end-leg) (:size end-leg)))
+         min-leg-notional (scale-min-leg-wire-notional context scale-legs)
          twap-minutes (core/twap-total-minutes (get-in form [:twap]))
          twap-order-notional (core/twap-order-notional size
                                                        (market/reference-price context form))
@@ -218,8 +299,10 @@
          twap-stop-px (get-in form [:twap :stop-px])
          tp-enabled? (get-in form [:tp :enabled?])
          sl-enabled? (get-in form [:sl :enabled?])
-         tp-trigger (core/parse-num (get-in form [:tp :trigger]))
-         sl-trigger (core/parse-num (get-in form [:sl :trigger]))
+         tp-trigger (parse-price-num (get-in form [:tp :trigger]))
+         tp-limit-invalid? (advanced-price-invalid? (get-in form [:tp :limit]))
+         sl-trigger (parse-price-num (get-in form [:sl :trigger]))
+         sl-limit-invalid? (advanced-price-invalid? (get-in form [:sl :limit]))
          parsed {:order-type order-type
                  :size size
                  :price price
@@ -228,8 +311,7 @@
                  :scale-end scale-end
                  :scale-count scale-count
                  :scale-skew scale-skew
-                 :start-notional start-notional
-                 :end-notional end-notional
+                 :min-leg-notional min-leg-notional
                  :twap-minutes twap-minutes
                  :twap-order-notional twap-order-notional
                  :twap-trigger-px twap-trigger-px
@@ -238,13 +320,18 @@
          validator-fn (get type-validator-dispatch validator-id validate-limit)
          type-errors (validator-fn parsed)
          tpsl-errors (cond-> []
-                       (and tp-enabled? (invalid-positive? tp-trigger))
+                       (and tp-enabled? (or (invalid-positive? tp-trigger) tp-limit-invalid?))
                        (conj (validation-error :tpsl/tp-trigger-required))
 
-                       (and sl-enabled? (invalid-positive? sl-trigger))
+                       (and sl-enabled? (or (invalid-positive? sl-trigger) sl-limit-invalid?))
                        (conj (validation-error :tpsl/sl-trigger-required)))
-         spot-errors (spot-affordability-errors context form size)]
-     (into [] (concat type-errors tpsl-errors spot-errors)))))
+         tpsl-errors (into tpsl-errors
+                           (tpsl-side-errors context form order-type trigger
+                                             {:tp-enabled? tp-enabled? :sl-enabled? sl-enabled?
+                                              :tp-trigger tp-trigger :sl-trigger sl-trigger}))
+         spot-errors (spot-affordability-errors context form size)
+         lot-errors (sub-lot-size-errors context order-type size type-errors)]
+     (into [] (concat type-errors lot-errors tpsl-errors spot-errors)))))
 
 (def ^:private required-field-rank
   {:price 0

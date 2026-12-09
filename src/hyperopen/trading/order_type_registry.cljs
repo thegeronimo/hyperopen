@@ -22,7 +22,7 @@
                 :sections [:trigger]
                 :limit-like? true
                 :supports-tpsl? true
-                :supports-post-only? true}
+                :supports-post-only? false}
    :take-market {:label "Take Market"
                  :sections [:trigger]
                  :limit-like? false
@@ -31,7 +31,7 @@
                 :sections [:trigger]
                 :limit-like? true
                 :supports-tpsl? true
-                :supports-post-only? true}
+                :supports-post-only? false}
    :scale {:label "Scale"
            :sections [:scale]
            :limit-like? false
@@ -42,7 +42,7 @@
    :twap {:label "TWAP"
           :sections [:twap]
           :limit-like? false
-          :supports-tpsl? true}})
+          :supports-tpsl? false}})
 
 (def pro-order-type-order
   [:scale :stop-limit :stop-market :take-limit :take-market :twap])
@@ -59,6 +59,11 @@
 (defn order-type-label [order-type]
   (or (:label (order-type-entry order-type))
       "Stop Market"))
+
+(defn supports-tpsl?
+  "True when orders of this type can carry TP/SL legs on the wire."
+  [order-type]
+  (boolean (:supports-tpsl? (order-type-entry order-type))))
 
 (defn order-type-sections [order-type]
   (:sections (order-type-entry order-type)))

@@ -175,6 +175,19 @@
                             (market/best-ask-price context))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
+(defn- tick-valid-mid?
+  "`text` is the midpoint `expected` cut down to a price the venue accepts: at
+   most `decimals` places and five significant figures, never above the
+   midpoint and less than one tick or significant step below it. nil only when
+   the midpoint is under one tick."
+  [text expected decimals]
+  (let [tick (js/Math.pow 10 (- decimals))
+        px (some-> text core/parse-num)]
+    (if (number? px)
+      (and (<= px (* expected (+ 1 1e-12)))
+           (< (- expected px) (+ (max tick (* expected 1e-4)) (* expected 1e-12))))
+      (< expected tick))))
+
 (deftest mid-price-string-is-midpoint-of-best-quotes-property-test
   (let [result (tc/quick-check
                 200
@@ -185,9 +198,8 @@
                         mid-text (market/mid-price-string context {:type :limit :side side})]
                     (if (and (seq bid-prices) (seq ask-prices))
                       (let [expected (/ (+ (apply max bid-prices) (apply min ask-prices)) 2)]
-                        (and (string? mid-text)
-                             (<= (js/Math.abs (- (core/parse-num mid-text) expected))
-                                 (+ 5.000001e-7 (* expected 1e-12)))))
+                        (and (or (string? mid-text) (nil? mid-text))
+                             (tick-valid-mid? mid-text expected 2)))
                       (nil? mid-text)))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 

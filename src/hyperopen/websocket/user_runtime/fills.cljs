@@ -315,18 +315,21 @@
         average-price (when (pos? weighted-size)
                         (/ weighted-notional weighted-size))
         {:keys [coin symbol side outcome-event]} (first fills)
+        market-count (count (distinct (map :coin fills)))
         outcome? (outcome-names/outcome-coin? coin)
         action-label (if (= :buy side) "Bought" "Sold")
-        headline (str action-label " "
-                      (format-fill-size total-size)
-                      " "
-                      (or symbol coin)
-                      (when (and outcome? (number? average-price))
-                        (str " at " (outcome-names/cents average-price)))
-                      (when (seq outcome-event)
-                        (str " · " outcome-event)))]
+        headline (if (> market-count 1)
+                   (str action-label " " market-count " markets")
+                   (str action-label " "
+                        (format-fill-size total-size)
+                        " "
+                        (or symbol coin)
+                        (when (and outcome? (number? average-price))
+                          (str " at " (outcome-names/cents average-price)))
+                        (when (seq outcome-event)
+                          (str " · " outcome-event))))]
     {:headline headline
-     :subline (when (and (not outcome?) (number? average-price))
+     :subline (when (and (not outcome?) (= 1 market-count) (number? average-price))
                 (str "At average price of " (format-fill-price average-price)))}))
 
 (defn- time-windowed?
@@ -344,6 +347,15 @@
   [fills]
   (let [side (:side (first fills))]
     (every? #(= side (:side %)) fills)))
+
+(defn- single-market?
+  [fills]
+  (= 1 (count (distinct (map :coin fills)))))
+
+(defn- total-notional
+  [fills]
+  (when (every? #(and (number? (:qty %)) (number? (:price %))) fills)
+    (reduce + 0 (map #(* (:qty %) (:price %)) fills))))
 
 (defn- notable-fill?
   [fill]
@@ -365,7 +377,7 @@
            (time-windowed? fills)) :stack
       (and (>= count* 4)
            (time-windowed? fills)
-           (same-side? fills)) :consolidated
+           (same-side? fills)) (if (single-market? fills) :consolidated :basket)
       (and (> count* 1)
            (time-windowed? fills)) :stack
       :else :split)))
@@ -386,6 +398,13 @@
     (let [{:keys [headline subline]} (summarize-fill-group fills)]
       {:headline (str (count fills) " fills · " headline)
        :subline subline})
+
+    :basket
+    (let [{:keys [headline]} (summarize-fill-group fills)
+          notional (total-notional fills)]
+      {:headline (str (count fills) " fills · " headline)
+       :subline (when (number? notional)
+                  (str (format-fill-price notional) " total"))})
 
     :stack
     {:headline (str (count fills) " fills")

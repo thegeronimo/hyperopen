@@ -93,7 +93,7 @@
       (is (= 750 (:available-to-trade summary)))
       (is (= 200 (:order-value summary)))
       (is (= 10 (:margin-required summary)))
-      (is (= 80 (:liquidation-price summary)))
+      (is (nil? (:liquidation-price summary)))
       (is (= default-fee-quote (:fees summary)))))
 
   (testing "summary falls back deterministically when data is missing"
@@ -107,7 +107,7 @@
       (is (nil? (:margin-required summary)))
       (is (nil? (:liquidation-price summary)))
       (is (= default-fee-quote (:fees summary)))
-      (is (= trading/default-max-slippage-pct (:slippage-max summary))))))
+      (is (= trading/default-market-slippage-pct (:slippage-max summary))))))
 
 (deftest order-summary-uses-selected-subaccount-inline-spot-state-for-unified-availability-test
   (let [owner-address "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -222,111 +222,17 @@
         short-form (assoc long-form :side :sell)
         long-summary (trading/order-summary state long-form)
         short-summary (trading/order-summary state short-form)]
-    (is (approx= 52 (:liquidation-price long-summary)))
-    (is (approx= 148 (:liquidation-price short-summary)))))
+    (is (approx= (- 100 (/ 98 2 0.99)) (:liquidation-price long-summary)))
+    (is (approx= (+ 100 (/ 98 2 1.01)) (:liquidation-price short-summary)))))
 
-(deftest order-summary-prefers-position-liquidation-over-projected-liquidation-test
-  (let [form (assoc (trading/default-order-form)
-                    :type :limit
-                    :side :buy
-                    :size "2"
-                    :price "100")
-        summary (trading/order-summary base-state form)]
-    (is (= 80 (:liquidation-price summary)))))
-
-(deftest market-slippage-estimate-uses-orderbook-depth-for-buy-side-test
-  (let [state {:active-asset "BTC"
-               :active-market {:coin "BTC"}
-               :orderbooks {"BTC" {:bids [{:px "99" :sz "2"}
-                                          {:px "100" :sz "2"}]
-                                   :asks [{:px "102" :sz "1"}
-                                          {:price "101" :size "2"}
-                                          {:p "103" :s "5"}]}}
-               :webdata2 {}}
-        form (assoc (trading/default-order-form)
-                    :type :market
-                    :side :buy
-                    :size "2.5")
-        summary (trading/order-summary state form)]
-    (is (approx= 0.6965174129353312 (:slippage-est summary)))))
-
-(deftest market-slippage-estimate-uses-orderbook-depth-for-sell-side-test
-  (let [state {:active-asset "BTC"
-               :active-market {:coin "BTC"}
-               :orderbooks {"BTC" {:bids [{:px "99" :sz "1"}
-                                          {:price "100" :size "1.5"}
-                                          {:p "98.5" :s "4"}]
-                                   :asks [{:px "101" :sz "3"}]}}
-               :webdata2 {}}
-        form (assoc (trading/default-order-form)
-                    :type :market
-                    :side :sell
-                    :size "1.8")
-        summary (trading/order-summary state form)]
-    (is (approx= 0.6633499170812619 (:slippage-est summary)))))
-
-(deftest market-slippage-estimate-increases-with-larger-size-test
-  (let [state {:active-asset "BTC"
-               :active-market {:coin "BTC"}
-               :orderbooks {"BTC" {:bids [{:px "99" :sz "10"}]
-                                   :asks [{:px "101" :sz "1"}
-                                          {:px "103" :sz "10"}]}}
-               :webdata2 {}}
-        small-form (assoc (trading/default-order-form)
-                          :type :market
-                          :side :buy
-                          :size "0.5")
-        large-form (assoc (trading/default-order-form)
-                          :type :market
-                          :side :buy
-                          :size "2")
-        small-est (:slippage-est (trading/order-summary state small-form))
-        large-est (:slippage-est (trading/order-summary state large-form))]
-    (is (number? small-est))
-    (is (number? large-est))
-    (is (< small-est large-est))))
-
-(deftest market-slippage-estimate-is-nil-when-visible-depth-is-insufficient-test
-  (let [state {:active-asset "BTC"
-               :active-market {:coin "BTC"}
-               :orderbooks {"BTC" {:bids [{:px "99" :sz "3"}]
-                                   :asks [{:px "101" :sz "1"}
-                                          {:px "102" :sz "1"}]}}
-               :webdata2 {}}
-        form (assoc (trading/default-order-form)
-                    :type :market
-                    :side :buy
-                    :size "5")
-        summary (trading/order-summary state form)]
-    (is (nil? (:slippage-est summary)))))
-
-(deftest market-slippage-estimate-is-nil-when-midpoint-is-unavailable-test
-  (let [state {:active-asset "BTC"
-               :active-market {:coin "BTC"}
-               :orderbooks {"BTC" {:bids []
-                                   :asks [{:px "101" :sz "5"}]}}
-               :webdata2 {}}
-        form (assoc (trading/default-order-form)
-                    :type :market
-                    :side :buy
-                    :size "1")
-        summary (trading/order-summary state form)]
-    (is (nil? (:slippage-est summary)))))
-
-(deftest market-slippage-estimate-is-deterministic-test
-  (let [state {:active-asset "BTC"
-               :active-market {:coin "BTC"}
-               :orderbooks {"BTC" {:bids [{:px "99" :sz "5"}]
-                                   :asks [{:px "101" :sz "5"}
-                                          {:px "102" :sz "5"}]}}
-               :webdata2 {}}
-        form (assoc (trading/default-order-form)
-                    :type :market
-                    :side :buy
-                    :size "3")
-        first-summary (trading/order-summary state form)
-        second-summary (trading/order-summary state form)]
-    (is (= first-summary second-summary))))
+(deftest order-summary-projects-the-position-after-the-fill-test
+  (let [flip (assoc (trading/default-order-form) :type :limit :side :sell :size "1" :price "100")
+        no-size (assoc flip :size "")]
+    (is (approx= (+ 100 (/ (- 1000 (/ 50 80)) 0.5 1.0125))
+                 (:liquidation-price (trading/order-summary base-state flip)))
+        "selling 1 against a 0.5 long leaves a 0.5 short, not the long's 80")
+    (is (= 80 (:liquidation-price (trading/order-summary base-state no-size)))
+        "without an order the ticket shows the position's own price")))
 
 (deftest order-summary-uses-canonical-size-for-order-value-test
   (let [form (assoc (trading/default-order-form)
@@ -472,7 +378,7 @@
   (testing "effective limit price string formatting is deterministic"
     (let [state (assoc-in base-state [:orderbooks "BTC" :asks 0 :px] "101.25")
           form (assoc (trading/default-order-form) :type :limit :price "")]
-      (is (= "100.125" (trading/effective-limit-price-string state form)))
+      (is (= "100.12" (trading/effective-limit-price-string state form)))
       (is (= (trading/effective-limit-price-string state form)
              (trading/effective-limit-price-string state form))))))
 

@@ -65,7 +65,8 @@
   normalized to sum 1; nil when there are no proxy ids at all."
   [proxy-ids user-weights]
   (when (seq proxy-ids)
-    (let [selected (select-keys (or user-weights {}) proxy-ids)
+    (let [proxy-ids (vec (distinct proxy-ids))
+          selected (select-keys (or user-weights {}) proxy-ids)
           valid? (and (= (count selected) (count proxy-ids))
                       (every? (fn [[_ w]]
                                 (and (finite-number? w)
@@ -153,11 +154,27 @@
             (map (fn [[id b]] [id (/ b total)]))
             clamped))))
 
+(defn- basket-fit-r2
+  "Share of the asset's variance explained by the basket `weights`, at the
+  scale that fits best (the squared correlation of the asset's returns with the
+  basket's), so a basket that only rescales the raw fit scores the same."
+  [y x-cols weights]
+  (let [fitted (apply mapv (fn [& xs] (reduce + 0 (map * weights xs))) x-cols)
+        yf (math/dot y fitted)
+        ff (math/dot fitted fitted)
+        yy (math/dot y y)]
+    (if (and (pos? ff) (pos? yy))
+      (clamp01 (/ (* yf yf) (* yy ff)))
+      0)))
+
 (defn estimate-regression
   "Multi-proxy ridge regression of the asset's demeaned overlap returns on the
   demeaned proxy returns, regularized toward the prior:
   minimize ||y - Xb||^2 + lambda * ||b - b_prior||^2. One joint regression -
   never per-proxy fits - and R-squared is reported as a confidence signal only.
+  When the long-only basket differs from the raw fit, :r2 is the lower of the
+  raw fit and the basket's own fit (:raw-r2 keeps the raw one), so confidence
+  describes the basket that is actually blended in.
   Returns {:status :estimated ...} or {:status :skipped :reason ...}."
   [{:keys [regression-series proxy-ids prior-weights]}]
   (let [rows (regression-rows regression-series proxy-ids)
@@ -204,6 +221,8 @@
                               (some (fn [[id b]]
                                       (> (js/Math.abs (- (get beta id 0) b)) 1e-9))
                                     beta-by-id))
+                basket-r2 (when adjusted?
+                            (basket-fit-r2 y x-cols (mapv #(get (or beta prior-weights) % 0) proxy-ids)))
                 residual-variance (/ ss-res (max 1 (- n k)))]
             (if (nil? r2)
               {:status :skipped
@@ -212,7 +231,8 @@
               {:status :estimated
                :beta (or beta prior-weights)
                :raw-beta beta-by-id
-               :r2 r2
+               :r2 (if (number? basket-r2) (min r2 basket-r2) r2)
+               :raw-r2 r2
                :sample-count n
                :residual-variance residual-variance
                :adjusted? (boolean adjusted?)})))))))
@@ -253,7 +273,8 @@
    :regression <estimate-regression result> :confidence-q :final-beta}."
   [{:keys [proxy-ids user-prior-weights regression-series]}]
   (when (seq proxy-ids)
-    (let [{prior :weights prior-source :source prior-warnings :warnings}
+    (let [proxy-ids (vec (distinct proxy-ids))
+          {prior :weights prior-source :source prior-warnings :warnings}
           (build-proxy-prior proxy-ids user-prior-weights)
           regression (estimate-regression {:regression-series regression-series
                                            :proxy-ids proxy-ids
@@ -293,7 +314,7 @@
   {:ids :covariance :diagnostics :warnings}."
   [{:keys [ids covariance]} instrument-id entry periods-per-year]
   (let [id-index (index-by-id ids)
-        requested-proxies (vec (:proxy-instrument-ids entry))
+        requested-proxies (vec (distinct (:proxy-instrument-ids entry)))
         present-proxies (filterv #(contains? id-index %) requested-proxies)
         missing-proxies (vec (remove (set present-proxies) requested-proxies))
         volatility (:volatility entry)

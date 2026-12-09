@@ -86,12 +86,9 @@
                      [])))
          vec)))
 
-(defn- normalize-percent-value
+(defn- fraction->percent
   [value]
-  (when-let [n (optional-number value)]
-    (if (<= (js/Math.abs n) 1)
-      (* 100 n)
-      n)))
+  (some-> (optional-number value) (* 100)))
 
 (defn- normalize-side
   [side]
@@ -170,7 +167,7 @@
                                       (optional-number (:markPrice pos))
                                       (optional-number (:entryPx pos)))
                       :pnl (optional-number (:unrealizedPnl pos))
-                      :roe (normalize-percent-value (:returnOnEquity pos))
+                      :roe (fraction->percent (:returnOnEquity pos))
                       :liq-price (optional-number (:liquidationPx pos))
                       :margin (optional-number (:marginUsed pos))
                       :funding (or (optional-number (get-in pos [:cumFunding :sinceOpen]))

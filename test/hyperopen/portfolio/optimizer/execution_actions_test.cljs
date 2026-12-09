@@ -657,7 +657,12 @@
   (let [plan {:scenario-id "draft-1" :execution-disabled? false :summary {} :rows []}
         ledger {:rows [{:row-id "perp:BTC" :instrument-id "perp:BTC" :instrument-type :perp
                         :status :submitted :side :buy :quantity 0.25 :price 100
-                        :delta-notional-usd 1000}
+                        :delta-notional-usd 1000 :position-effect :increase
+                        :response {:status "ok"
+                                   :response {:type "order"
+                                              :data {:statuses [{:filled {:totalSz "0.25"
+                                                                          :avgPx "100"
+                                                                          :oid 1}}]}}}}
                        {:row-id "perp:ETH" :instrument-id "perp:ETH" :instrument-type :perp
                         :status :failed :side :buy :quantity 0.5 :delta-notional-usd 2000}]}
         state {:portfolio {:optimizer {:execution-modal {:plan plan}

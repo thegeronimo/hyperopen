@@ -6,13 +6,22 @@
             [hyperopen.portfolio.metrics.quality :as quality]
             [hyperopen.portfolio.metrics.returns :as returns]))
 
-(defn resolve-cumulative-rows
+(defn resolve-cumulative-source
+  "The cumulative rows the metrics read and where they came from. `:sampled?`
+  is true when the caller supplied cumulative rows, which are point-in-time
+  samples of the balance curve; false when they were rebuilt from daily
+  returns, whose rows each stand for a whole day."
   [strategy-cumulative-rows strategy-daily-rows]
   (let [direct (history/normalize-cumulative-percent-rows strategy-cumulative-rows)]
     (if (seq direct)
-      direct
-      (history/normalize-cumulative-percent-rows
-       (history/daily-rows->cumulative-percent-rows strategy-daily-rows)))))
+      {:rows direct :sampled? true}
+      {:rows (history/normalize-cumulative-percent-rows
+              (history/daily-rows->cumulative-percent-rows strategy-daily-rows))
+       :sampled? false})))
+
+(defn resolve-cumulative-rows
+  [strategy-cumulative-rows strategy-daily-rows]
+  (:rows (resolve-cumulative-source strategy-cumulative-rows strategy-daily-rows)))
 
 (defn cumulative-rows->pairs
   [resolved-cumulative-rows]

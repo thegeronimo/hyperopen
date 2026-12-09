@@ -12,6 +12,8 @@
             [hyperopen.account.history.effects-funding-fetch-test]
             [hyperopen.account.history.effects-funding-merge-test]
             [hyperopen.account.history.effects-order-history-test]
+            [hyperopen.account.history.funding-open-end-test]
+            [hyperopen.account.history.position-margin-pools-and-max-test]
             [hyperopen.account.history.position-margin-test]
             [hyperopen.account.history.position-modal-actions-test]
             [hyperopen.account.history.position-overlay-actions-regression-properties-test]
@@ -170,6 +172,7 @@
             [hyperopen.borrow-lend.model-test]
             [hyperopen.borrow-lend.normalize-test]
             [hyperopen.borrow-lend.returns-test]
+            [hyperopen.borrow-lend.unknown-lending-value-test]
             [hyperopen.chart.actions-regression-properties-test]
             [hyperopen.chart.outcome-answers-test]
             [hyperopen.chart.settings-test]
@@ -220,13 +223,16 @@
             [hyperopen.domain.trading.market-live-defect-regression-properties-test]
             [hyperopen.domain.trading.market-order-entry-regression-properties-test]
             [hyperopen.domain.trading.market-regression-properties-test]
+            [hyperopen.domain.trading.market-test]
             [hyperopen.domain.trading.order-values-test]
             [hyperopen.domain.trading.precision-test]
             [hyperopen.domain.trading.validation-regression-properties-test]
+            [hyperopen.domain.trading.validation-test]
             [hyperopen.funding-comparison.actions-test]
             [hyperopen.funding-comparison.effects-test]
             [hyperopen.funding-modules-test]
             [hyperopen.funding.actions-test]
+            [hyperopen.funding.amount-input-locale-test]
             [hyperopen.funding.application.deposit-submit-test]
             [hyperopen.funding.application.hyperevm-review-fixes-test]
             [hyperopen.funding.application.hyperevm-submit-failures-test]
@@ -259,7 +265,9 @@
             [hyperopen.funding.domain.availability-withdraw-flow-regression-properties-test]
             [hyperopen.funding.domain.evm-transfer-amounts-test]
             [hyperopen.funding.domain.evm-transfer-preview-test]
+            [hyperopen.funding.domain.hyperunit-fee-test]
             [hyperopen.funding.domain.hyperunit-regression-properties-test]
+            [hyperopen.funding.domain.lifecycle-operations-test]
             [hyperopen.funding.domain.named-dex-transfer-preview-test]
             [hyperopen.funding.domain.policy-preview-test]
             [hyperopen.funding.domain.policy-test]
@@ -271,6 +279,7 @@
             [hyperopen.funding.domain.transfer-review-fixes-test]
             [hyperopen.funding.domain.transfer-route-test]
             [hyperopen.funding.domain.transfer-run-test]
+            [hyperopen.funding.domain.wire-amount-test]
             [hyperopen.funding.effects-api-wrappers-test]
             [hyperopen.funding.effects.common-test]
             [hyperopen.funding.effects.facade-test]
@@ -315,11 +324,13 @@
             [hyperopen.leaderboard.preferences-test]
             [hyperopen.margin-rec.actions-regression-properties-test]
             [hyperopen.margin-rec.actions-test]
+            [hyperopen.margin-rec.batch-plan-test]
             [hyperopen.margin-rec.episodes-regression-properties-test]
             [hyperopen.margin-rec.episodes-test]
             [hyperopen.margin-rec.paths-test]
             [hyperopen.margin-rec.recommend-regression-properties-test]
             [hyperopen.margin-rec.recommend-test]
+            [hyperopen.margin-rec.shared-collateral-test]
             [hyperopen.margin-rec.state-test]
             [hyperopen.margin-rec.tiers-test]
             [hyperopen.order.actions-regression-properties-test]
@@ -410,6 +421,8 @@
             [hyperopen.portfolio.optimizer.application.engine-equal-risk-test]
             [hyperopen.portfolio.optimizer.application.engine-history-window-test]
             [hyperopen.portfolio.optimizer.application.engine-inverse-volatility-test]
+            [hyperopen.portfolio.optimizer.application.engine-long-only-book-test]
+            [hyperopen.portfolio.optimizer.application.engine-presolve-agreement-test]
             [hyperopen.portfolio.optimizer.application.engine-progress-test]
             [hyperopen.portfolio.optimizer.application.engine-regression-properties-test]
             [hyperopen.portfolio.optimizer.application.engine-return-inputs-memo-test]
@@ -429,10 +442,12 @@
             [hyperopen.portfolio.optimizer.application.execution-carryover-test]
             [hyperopen.portfolio.optimizer.application.execution-cloid-test]
             [hyperopen.portfolio.optimizer.application.execution-order-type-test]
+            [hyperopen.portfolio.optimizer.application.execution-recovery-test]
             [hyperopen.portfolio.optimizer.application.execution-regression-properties-resting-view-test]
             [hyperopen.portfolio.optimizer.application.execution-regression-properties-surfaces-test]
             [hyperopen.portfolio.optimizer.application.execution-regression-properties-test]
             [hyperopen.portfolio.optimizer.application.execution-test]
+            [hyperopen.portfolio.optimizer.application.execution-venue-minimums-test]
             [hyperopen.portfolio.optimizer.application.execution-workflow-regression-properties-test]
             [hyperopen.portfolio.optimizer.application.execution-workflow-test]
             [hyperopen.portfolio.optimizer.application.history-assumptions-io-regression-properties-test]
@@ -467,6 +482,7 @@
             [hyperopen.portfolio.optimizer.application.instrument-labels-regression-properties-test]
             [hyperopen.portfolio.optimizer.application.instrument-labels-test]
             [hyperopen.portfolio.optimizer.application.orderbook-loader-test]
+            [hyperopen.portfolio.optimizer.application.paused-run-resume-test]
             [hyperopen.portfolio.optimizer.application.pipeline-workflow-test]
             [hyperopen.portfolio.optimizer.application.progress-async-regression-properties-test]
             [hyperopen.portfolio.optimizer.application.progress-regression-properties-test]
@@ -514,6 +530,7 @@
             [hyperopen.portfolio.optimizer.application.universe-candidates-vault-ordering-test]
             [hyperopen.portfolio.optimizer.application.universe-duplicates-test]
             [hyperopen.portfolio.optimizer.application.universe-search-test]
+            [hyperopen.portfolio.optimizer.application.vault-funding-commission-test]
             [hyperopen.portfolio.optimizer.application.vault-funding-plan-test]
             [hyperopen.portfolio.optimizer.application.vault-history-window-test]
             [hyperopen.portfolio.optimizer.application.view-library-regression-properties-test]
@@ -557,6 +574,7 @@
             [hyperopen.portfolio.optimizer.contracts.migrations-regression-properties-test]
             [hyperopen.portfolio.optimizer.current-portfolio-constraint-actions-test]
             [hyperopen.portfolio.optimizer.defaults-test]
+            [hyperopen.portfolio.optimizer.domain.assumption-correlation-test]
             [hyperopen.portfolio.optimizer.domain.black-litterman-regression-properties-test]
             [hyperopen.portfolio.optimizer.domain.black-litterman-test]
             [hyperopen.portfolio.optimizer.domain.cash-collapse-test]
@@ -580,12 +598,15 @@
             [hyperopen.portfolio.optimizer.domain.frontier-test]
             [hyperopen.portfolio.optimizer.domain.history-assumption-proxy-test]
             [hyperopen.portfolio.optimizer.domain.history-assumptions-test]
+            [hyperopen.portfolio.optimizer.domain.history-return-integrity-test]
             [hyperopen.portfolio.optimizer.domain.history-series-regression-properties-test]
             [hyperopen.portfolio.optimizer.domain.leverage-risk-test]
             [hyperopen.portfolio.optimizer.domain.live-defect-regression-properties-test]
             [hyperopen.portfolio.optimizer.domain.math-test]
             [hyperopen.portfolio.optimizer.domain.objectives-regression-properties-test]
             [hyperopen.portfolio.optimizer.domain.objectives-test]
+            [hyperopen.portfolio.optimizer.domain.optimizer-estimation-integrity-test]
+            [hyperopen.portfolio.optimizer.domain.presolve-solver-agreement-test]
             [hyperopen.portfolio.optimizer.domain.rebalance-execution-view-regression-properties-test]
             [hyperopen.portfolio.optimizer.domain.rebalance-regression-properties-test]
             [hyperopen.portfolio.optimizer.domain.rebalance-test]
@@ -776,17 +797,22 @@
             [hyperopen.state.trading-regression-properties-test]
             [hyperopen.state.trading-test]
             [hyperopen.state.trading.identity-and-submit-policy-test]
+            [hyperopen.state.trading.liquidation-projection-test]
             [hyperopen.state.trading.market-position-lookup-test]
+            [hyperopen.state.trading.market-slippage-test]
             [hyperopen.state.trading.market-summary-test]
             [hyperopen.state.trading.order-form-key-policy-test]
             [hyperopen.state.trading.order-form-ownership-formal-conformance-test]
             [hyperopen.state.trading.order-form-state-test]
             [hyperopen.state.trading.order-request-test]
+            [hyperopen.state.trading.order-ticket-trigger-checks-test]
             [hyperopen.state.trading.outcome-order-policy-test]
             [hyperopen.state.trading.scale-pm-summary-test]
             [hyperopen.state.trading.submit-policy-formal-conformance-test]
+            [hyperopen.state.trading.ticket-invariant-regressions-test]
             [hyperopen.state.trading.twap-venue-model-test]
             [hyperopen.state.trading.validation-and-scale-test]
+            [hyperopen.state.trading.wire-size-and-scale-minimum-test]
             [hyperopen.strategies.actions-test]
             [hyperopen.strategies.application.evaluation-model-test]
             [hyperopen.strategies.application.inbox-model-test]
@@ -1144,6 +1170,7 @@
             [hyperopen.views.portfolio.optimize.scenario-detail-view-test]
             [hyperopen.views.portfolio.optimize.scenario-kpi-strip-regression-properties-test]
             [hyperopen.views.portfolio.optimize.scenario-kpi-strip-test]
+            [hyperopen.views.portfolio.optimize.scenario-objective-menu-test]
             [hyperopen.views.portfolio.optimize.scenario-picker-test]
             [hyperopen.views.portfolio.optimize.setup-actions-test]
             [hyperopen.views.portfolio.optimize.setup-constraint-controls-regression-properties-test]
@@ -1367,6 +1394,7 @@
             [hyperopen.vol-range.application.monitoring-test]
             [hyperopen.vol-range.application.plan-margin-regression-properties-test]
             [hyperopen.vol-range.application.plan-margin-sell-room-regression-properties-test]
+            [hyperopen.vol-range.application.plan-margin-test]
             [hyperopen.vol-range.application.plan-state-memo-test]
             [hyperopen.vol-range.application.planner-test]
             [hyperopen.vol-range.application.projections-test]
@@ -1418,6 +1446,7 @@
             [hyperopen.vol-range.infrastructure.lifecycle-scenarios-test]
             [hyperopen.vol-range.infrastructure.live-ingress-test]
             [hyperopen.vol-range.infrastructure.monitoring-gate-test]
+            [hyperopen.vol-range.infrastructure.pending-reservation-scope-test]
             [hyperopen.vol-range.infrastructure.perp-scenarios-test]
             [hyperopen.vol-range.infrastructure.repair-scenarios-test]
             [hyperopen.vol-range.infrastructure.replace-scenarios-test]
@@ -1426,6 +1455,7 @@
             [hyperopen.vol-range.infrastructure.report-watcher-test]
             [hyperopen.vol-range.journal-and-cloid-test]
             [hyperopen.vol-range.perp-markets-test]
+            [hyperopen.vol-range.perp-resting-orders-margin-test]
             [hyperopen.vol-range.preview-gate-test]
             [hyperopen.vol-range.registration-test]
             [hyperopen.vol-range.repair-actions-test]
@@ -1552,6 +1582,8 @@
              'hyperopen.account.history.effects-funding-fetch-test
              'hyperopen.account.history.effects-funding-merge-test
              'hyperopen.account.history.effects-order-history-test
+             'hyperopen.account.history.funding-open-end-test
+             'hyperopen.account.history.position-margin-pools-and-max-test
              'hyperopen.account.history.position-margin-test
              'hyperopen.account.history.position-modal-actions-test
              'hyperopen.account.history.position-overlay-actions-regression-properties-test
@@ -1710,6 +1742,7 @@
              'hyperopen.borrow-lend.model-test
              'hyperopen.borrow-lend.normalize-test
              'hyperopen.borrow-lend.returns-test
+             'hyperopen.borrow-lend.unknown-lending-value-test
              'hyperopen.chart.actions-regression-properties-test
              'hyperopen.chart.outcome-answers-test
              'hyperopen.chart.settings-test
@@ -1760,13 +1793,16 @@
              'hyperopen.domain.trading.market-live-defect-regression-properties-test
              'hyperopen.domain.trading.market-order-entry-regression-properties-test
              'hyperopen.domain.trading.market-regression-properties-test
+             'hyperopen.domain.trading.market-test
              'hyperopen.domain.trading.order-values-test
              'hyperopen.domain.trading.precision-test
              'hyperopen.domain.trading.validation-regression-properties-test
+             'hyperopen.domain.trading.validation-test
              'hyperopen.funding-comparison.actions-test
              'hyperopen.funding-comparison.effects-test
              'hyperopen.funding-modules-test
              'hyperopen.funding.actions-test
+             'hyperopen.funding.amount-input-locale-test
              'hyperopen.funding.application.deposit-submit-test
              'hyperopen.funding.application.hyperevm-review-fixes-test
              'hyperopen.funding.application.hyperevm-submit-failures-test
@@ -1799,7 +1835,9 @@
              'hyperopen.funding.domain.availability-withdraw-flow-regression-properties-test
              'hyperopen.funding.domain.evm-transfer-amounts-test
              'hyperopen.funding.domain.evm-transfer-preview-test
+             'hyperopen.funding.domain.hyperunit-fee-test
              'hyperopen.funding.domain.hyperunit-regression-properties-test
+             'hyperopen.funding.domain.lifecycle-operations-test
              'hyperopen.funding.domain.named-dex-transfer-preview-test
              'hyperopen.funding.domain.policy-preview-test
              'hyperopen.funding.domain.policy-test
@@ -1811,6 +1849,7 @@
              'hyperopen.funding.domain.transfer-review-fixes-test
              'hyperopen.funding.domain.transfer-route-test
              'hyperopen.funding.domain.transfer-run-test
+             'hyperopen.funding.domain.wire-amount-test
              'hyperopen.funding.effects-api-wrappers-test
              'hyperopen.funding.effects.common-test
              'hyperopen.funding.effects.facade-test
@@ -1855,11 +1894,13 @@
              'hyperopen.leaderboard.preferences-test
              'hyperopen.margin-rec.actions-regression-properties-test
              'hyperopen.margin-rec.actions-test
+             'hyperopen.margin-rec.batch-plan-test
              'hyperopen.margin-rec.episodes-regression-properties-test
              'hyperopen.margin-rec.episodes-test
              'hyperopen.margin-rec.paths-test
              'hyperopen.margin-rec.recommend-regression-properties-test
              'hyperopen.margin-rec.recommend-test
+             'hyperopen.margin-rec.shared-collateral-test
              'hyperopen.margin-rec.state-test
              'hyperopen.margin-rec.tiers-test
              'hyperopen.order.actions-regression-properties-test
@@ -1950,6 +1991,8 @@
              'hyperopen.portfolio.optimizer.application.engine-equal-risk-test
              'hyperopen.portfolio.optimizer.application.engine-history-window-test
              'hyperopen.portfolio.optimizer.application.engine-inverse-volatility-test
+             'hyperopen.portfolio.optimizer.application.engine-long-only-book-test
+             'hyperopen.portfolio.optimizer.application.engine-presolve-agreement-test
              'hyperopen.portfolio.optimizer.application.engine-progress-test
              'hyperopen.portfolio.optimizer.application.engine-regression-properties-test
              'hyperopen.portfolio.optimizer.application.engine-return-inputs-memo-test
@@ -1969,10 +2012,12 @@
              'hyperopen.portfolio.optimizer.application.execution-carryover-test
              'hyperopen.portfolio.optimizer.application.execution-cloid-test
              'hyperopen.portfolio.optimizer.application.execution-order-type-test
+             'hyperopen.portfolio.optimizer.application.execution-recovery-test
              'hyperopen.portfolio.optimizer.application.execution-regression-properties-resting-view-test
              'hyperopen.portfolio.optimizer.application.execution-regression-properties-surfaces-test
              'hyperopen.portfolio.optimizer.application.execution-regression-properties-test
              'hyperopen.portfolio.optimizer.application.execution-test
+             'hyperopen.portfolio.optimizer.application.execution-venue-minimums-test
              'hyperopen.portfolio.optimizer.application.execution-workflow-regression-properties-test
              'hyperopen.portfolio.optimizer.application.execution-workflow-test
              'hyperopen.portfolio.optimizer.application.history-assumptions-io-regression-properties-test
@@ -2007,6 +2052,7 @@
              'hyperopen.portfolio.optimizer.application.instrument-labels-regression-properties-test
              'hyperopen.portfolio.optimizer.application.instrument-labels-test
              'hyperopen.portfolio.optimizer.application.orderbook-loader-test
+             'hyperopen.portfolio.optimizer.application.paused-run-resume-test
              'hyperopen.portfolio.optimizer.application.pipeline-workflow-test
              'hyperopen.portfolio.optimizer.application.progress-async-regression-properties-test
              'hyperopen.portfolio.optimizer.application.progress-regression-properties-test
@@ -2054,6 +2100,7 @@
              'hyperopen.portfolio.optimizer.application.universe-candidates-vault-ordering-test
              'hyperopen.portfolio.optimizer.application.universe-duplicates-test
              'hyperopen.portfolio.optimizer.application.universe-search-test
+             'hyperopen.portfolio.optimizer.application.vault-funding-commission-test
              'hyperopen.portfolio.optimizer.application.vault-funding-plan-test
              'hyperopen.portfolio.optimizer.application.vault-history-window-test
              'hyperopen.portfolio.optimizer.application.view-library-regression-properties-test
@@ -2097,6 +2144,7 @@
              'hyperopen.portfolio.optimizer.contracts.migrations-regression-properties-test
              'hyperopen.portfolio.optimizer.current-portfolio-constraint-actions-test
              'hyperopen.portfolio.optimizer.defaults-test
+             'hyperopen.portfolio.optimizer.domain.assumption-correlation-test
              'hyperopen.portfolio.optimizer.domain.black-litterman-regression-properties-test
              'hyperopen.portfolio.optimizer.domain.black-litterman-test
              'hyperopen.portfolio.optimizer.domain.cash-collapse-test
@@ -2120,12 +2168,15 @@
              'hyperopen.portfolio.optimizer.domain.frontier-test
              'hyperopen.portfolio.optimizer.domain.history-assumption-proxy-test
              'hyperopen.portfolio.optimizer.domain.history-assumptions-test
+             'hyperopen.portfolio.optimizer.domain.history-return-integrity-test
              'hyperopen.portfolio.optimizer.domain.history-series-regression-properties-test
              'hyperopen.portfolio.optimizer.domain.leverage-risk-test
              'hyperopen.portfolio.optimizer.domain.live-defect-regression-properties-test
              'hyperopen.portfolio.optimizer.domain.math-test
              'hyperopen.portfolio.optimizer.domain.objectives-regression-properties-test
              'hyperopen.portfolio.optimizer.domain.objectives-test
+             'hyperopen.portfolio.optimizer.domain.optimizer-estimation-integrity-test
+             'hyperopen.portfolio.optimizer.domain.presolve-solver-agreement-test
              'hyperopen.portfolio.optimizer.domain.rebalance-execution-view-regression-properties-test
              'hyperopen.portfolio.optimizer.domain.rebalance-regression-properties-test
              'hyperopen.portfolio.optimizer.domain.rebalance-test
@@ -2316,17 +2367,22 @@
              'hyperopen.state.trading-regression-properties-test
              'hyperopen.state.trading-test
              'hyperopen.state.trading.identity-and-submit-policy-test
+             'hyperopen.state.trading.liquidation-projection-test
              'hyperopen.state.trading.market-position-lookup-test
+             'hyperopen.state.trading.market-slippage-test
              'hyperopen.state.trading.market-summary-test
              'hyperopen.state.trading.order-form-key-policy-test
              'hyperopen.state.trading.order-form-ownership-formal-conformance-test
              'hyperopen.state.trading.order-form-state-test
              'hyperopen.state.trading.order-request-test
+             'hyperopen.state.trading.order-ticket-trigger-checks-test
              'hyperopen.state.trading.outcome-order-policy-test
              'hyperopen.state.trading.scale-pm-summary-test
              'hyperopen.state.trading.submit-policy-formal-conformance-test
+             'hyperopen.state.trading.ticket-invariant-regressions-test
              'hyperopen.state.trading.twap-venue-model-test
              'hyperopen.state.trading.validation-and-scale-test
+             'hyperopen.state.trading.wire-size-and-scale-minimum-test
              'hyperopen.strategies.actions-test
              'hyperopen.strategies.application.evaluation-model-test
              'hyperopen.strategies.application.inbox-model-test
@@ -2684,6 +2740,7 @@
              'hyperopen.views.portfolio.optimize.scenario-detail-view-test
              'hyperopen.views.portfolio.optimize.scenario-kpi-strip-regression-properties-test
              'hyperopen.views.portfolio.optimize.scenario-kpi-strip-test
+             'hyperopen.views.portfolio.optimize.scenario-objective-menu-test
              'hyperopen.views.portfolio.optimize.scenario-picker-test
              'hyperopen.views.portfolio.optimize.setup-actions-test
              'hyperopen.views.portfolio.optimize.setup-constraint-controls-regression-properties-test
@@ -2907,6 +2964,7 @@
              'hyperopen.vol-range.application.monitoring-test
              'hyperopen.vol-range.application.plan-margin-regression-properties-test
              'hyperopen.vol-range.application.plan-margin-sell-room-regression-properties-test
+             'hyperopen.vol-range.application.plan-margin-test
              'hyperopen.vol-range.application.plan-state-memo-test
              'hyperopen.vol-range.application.planner-test
              'hyperopen.vol-range.application.projections-test
@@ -2958,6 +3016,7 @@
              'hyperopen.vol-range.infrastructure.lifecycle-scenarios-test
              'hyperopen.vol-range.infrastructure.live-ingress-test
              'hyperopen.vol-range.infrastructure.monitoring-gate-test
+             'hyperopen.vol-range.infrastructure.pending-reservation-scope-test
              'hyperopen.vol-range.infrastructure.perp-scenarios-test
              'hyperopen.vol-range.infrastructure.repair-scenarios-test
              'hyperopen.vol-range.infrastructure.replace-scenarios-test
@@ -2966,6 +3025,7 @@
              'hyperopen.vol-range.infrastructure.report-watcher-test
              'hyperopen.vol-range.journal-and-cloid-test
              'hyperopen.vol-range.perp-markets-test
+             'hyperopen.vol-range.perp-resting-orders-margin-test
              'hyperopen.vol-range.preview-gate-test
              'hyperopen.vol-range.registration-test
              'hyperopen.vol-range.repair-actions-test

@@ -33,8 +33,8 @@
                                                               :end "60"
                                                               :count 20
                                                               :skew "1.00"}}))]
-    (is (= "0.6899 BTC @ 80.00 USDC" (metric-value-text view-node "Start")))
-    (is (= "0.6899 BTC @ 60.00 USDC" (metric-value-text view-node "End")))))
+    (is (= "0.69 BTC @ 80.00 USDC" (metric-value-text view-node "Start")))
+    (is (= "0.69 BTC @ 60.00 USDC" (metric-value-text view-node "End")))))
 
 (deftest scale-preview-rows-render-na-when-inputs-are-incomplete-test
   (let [view-node (view/order-form-view (base-state {:type :scale
@@ -60,8 +60,8 @@
                                          :market-type :perp
                                          :szDecimals 4}))
         view-node (view/order-form-view state)]
-    (is (= "0.6899 SOL @ 80.00 USDC" (metric-value-text view-node "Start")))
-    (is (= "0.6899 SOL @ 60.00 USDC" (metric-value-text view-node "End")))))
+    (is (= "0.69 SOL @ 80.00 USDC" (metric-value-text view-node "Start")))
+    (is (= "0.69 SOL @ 60.00 USDC" (metric-value-text view-node "End")))))
 
 (deftest scale-preview-values-follow-linear-ramp-ratio-test
   (let [view-node (view/order-form-view (base-state {:type :scale

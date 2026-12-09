@@ -50,32 +50,64 @@
        (> mu -1)
        (>= sigma 0)))
 
+(def ^:private log-erfc-coefficients
+  [0.17087277 -0.82215223 1.48851587 -1.13520398 0.27886807
+   -0.18628806 0.09678418 0.37409196 1.00002368 -1.26551223])
+
+(defn- log-erfc
+  "ln erfc(z) for z ≥ 0 from the Chebyshev fit of Numerical Recipes §6.2,
+  whose relative error is below 1.2e-7 for every z. Working in logs keeps the
+  deep tail exact where erfc itself underflows to zero."
+  [z]
+  (let [t (/ 1 (+ 1 (* 0.5 z)))
+        poly (reduce (fn [acc coefficient] (+ coefficient (* t acc)))
+                     0
+                     log-erfc-coefficients)]
+    (+ (js/Math.log t) (- (* z z)) poly)))
+
+(defn- log-normal-cdf
+  "ln Φ(x) with relative accuracy in both tails, so a vanishing lower tail can
+  still be multiplied by a large reflection factor."
+  [x]
+  (let [z (/ (js/Math.abs x) (js/Math.sqrt 2))]
+    (if (neg? x)
+      (+ (js/Math.log 0.5) (log-erfc z))
+      (js/Math.log1p (* -0.5 (js/Math.exp (log-erfc z)))))))
+
+(defn- deterministic-loss-probability
+  [nu barrier]
+  (if (<= (js/Math.exp nu) barrier) 1 0))
+
 (defn- terminal-loss-probability
-  "P(ending equity ≤ barrier·start) after one year."
+  "P(ending equity ≤ barrier·start) after one year. A σ so small that the
+  standardized barrier is infinite takes the σ → 0 limit."
   [nu sigma barrier]
-  (if (zero? sigma)
-    (if (<= (js/Math.exp nu) barrier) 1 0)
-    (normal-cdf (/ (- (js/Math.log barrier) nu) sigma))))
+  (let [x (/ (- (js/Math.log barrier) nu) sigma)]
+    (if (math/finite-number? x)
+      (js/Math.exp (log-normal-cdf x))
+      (deterministic-loss-probability nu barrier))))
 
 (defn- touch-probability
   "P(equity touches barrier·start at any time within one year): first passage
-  of GBM, Φ((ln b − ν)/σ) + b^(2ν/σ²)·Φ((ln b + ν)/σ), computed with the
-  reflection term in log space so extreme drifts cannot overflow into NaN.
-  Clamped to [P(terminal ≤ b), 1], which are the true mathematical bounds."
+  of GBM, Φ((ln b − ν)/σ) + b^(2ν/σ²)·Φ((ln b + ν)/σ). The reflection term is
+  formed as exp(ln b·2ν/σ² + ln Φ(·)) so a huge factor times a tiny tail keeps
+  its true size instead of overflowing or cancelling. A σ so small that any of
+  those pieces is infinite takes the σ → 0 limit. Clamped to
+  [P(terminal ≤ b), 1], which are the true mathematical bounds."
   [nu sigma barrier]
-  (if (zero? sigma)
-    (if (<= (js/Math.exp nu) barrier) 1 0)
-    (let [lb (js/Math.log barrier)
-          terminal (normal-cdf (/ (- lb nu) sigma))
-          phi2 (normal-cdf (/ (+ lb nu) sigma))
-          k (/ (* 2 nu) (* sigma sigma))
-          reflection (when (and (some? phi2) (pos? phi2))
-                       (js/Math.exp (+ (* k lb) (js/Math.log phi2))))
-          raw (+ terminal (or reflection 0))]
-      (-> raw
-          (max terminal)
-          (min 1)
-          (max 0)))))
+  (let [lb (js/Math.log barrier)
+        x-terminal (/ (- lb nu) sigma)
+        x-reflected (/ (+ lb nu) sigma)
+        reflection-log-factor (* lb (/ (* 2 nu) (* sigma sigma)))]
+    (if (every? math/finite-number? [x-terminal x-reflected reflection-log-factor])
+      (let [terminal (js/Math.exp (log-normal-cdf x-terminal))
+            reflection (js/Math.exp (+ reflection-log-factor
+                                       (log-normal-cdf x-reflected)))]
+        (-> (+ terminal reflection)
+            (max terminal)
+            (min 1)
+            (max 0)))
+      (deterministic-loss-probability nu barrier))))
 
 (defn outcome-model
   "One-year modeled outcome factors (ending equity ÷ starting equity) and

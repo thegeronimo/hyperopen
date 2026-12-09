@@ -40,7 +40,7 @@
     result))
 
 (deftest supplied-usdc-is-counted-in-the-total-test
-  (let [without (metrics-for (base-state))
+  (let [without (metrics-for (with-lending (base-state) account-a []))
         with (metrics-for (with-lending (base-state) account-a [{:token 0 :supplied 2000 :borrowed 0}]))]
     (is (= 0 (:earn-equity without)))
     (is (= 2000 (:earn-equity with)))
@@ -57,10 +57,10 @@
     (is (= 7000 (:earn-equity m)))))
 
 (deftest another-accounts-lending-is-not-counted-test
-  (let [without (metrics-for (base-state))
-        stale (metrics-for (with-lending (base-state) account-b [{:token 0 :supplied 2000 :borrowed 0}]))]
-    (is (= 0 (:earn-equity stale)))
-    (is (= (:total-account-value-display without) (:total-account-value-display stale)))))
+  (let [stale (metrics-for (with-lending (base-state) account-b [{:token 0 :supplied 2000 :borrowed 0}]))]
+    (is (nil? (:earn-equity stale)))
+    (is (nil? (:total-account-value-display stale))
+        "the total is unknown until this account's lending loads, never a figure without it")))
 
 (deftest earn-row-renders-on-classic-panel-test
   (let [state (with-lending (base-state) account-a [{:token 0 :supplied 2000 :borrowed 0}])

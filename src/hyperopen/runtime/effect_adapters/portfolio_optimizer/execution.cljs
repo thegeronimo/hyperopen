@@ -4,6 +4,7 @@
             [hyperopen.portfolio.optimizer.application.execution :as execution]
             [hyperopen.portfolio.optimizer.application.execution-carryover :as carryover]
             [hyperopen.portfolio.optimizer.application.execution-cloid :as cloid]
+            [hyperopen.portfolio.optimizer.application.execution-recovery :as recovery]
             [hyperopen.portfolio.optimizer.application.execution-workflow :as execution-workflow]
             [hyperopen.api.trading.cancel-request :as cancel-request]
             [hyperopen.portfolio.optimizer.contracts :as contracts]))
@@ -18,6 +19,7 @@
         resting (get by :resting 0)
         failed (get by :failed 0)
         blocked (get by :blocked 0)
+        paused (count (filter #(= :aborted (:reason %)) (:rows ledger)))
         blocked-note (when (pos? blocked) (str " · " blocked " below minimum"))]
     (cond
       (and (pos? failed) (pos? resting))
@@ -28,6 +30,11 @@
       [:error {:headline "Execution halted"
                :subline (str filled " filled · " failed
                              " failed — review and resume from the Execution tab.")}]
+      (pos? paused)
+      [:info {:headline "Execution paused"
+              :subline (str filled " filled"
+                            (when (pos? resting) (str " · " resting " resting"))
+                            " · " paused " not sent — resume from the Execution tab.")}]
       (pos? resting)
       [:info {:headline "Orders resting on the book"
               :subline (str resting " resting"
@@ -97,24 +104,33 @@
        ". Cancel them from the trade ticket, then resume."))
 
 (defn- resolve-cancel-wires
-  "Turns each :cancel-orders entry into a wire cancel {:a <asset-idx> :o <oid>}, split
-  into {:cancels [...] :unresolved [...]}. Two entry shapes converge here: same-session
-  carryover entries carry a frozen :asset-id (used directly, robust even if the market
-  metadata later drops out of state); live-book-recognized entries carry only :coin +
-  :oid, so their asset index is resolved from state via the shared cancel-request builder
-  (the same resolver manual order cancellation uses). An entry that resolves to neither
-  halts the run — submitting new orders while a stale one may still fill is the bug."
+  "Turns each :cancel-orders entry into a wire cancel, split into {:cancels [{:a :o}]
+  :twap-cancels [{:a :t}] :unresolved [...]}. Same-session carryover entries carry a
+  frozen :asset-id (used directly, robust even if the market metadata later drops out of
+  state); a running TWAP entry cancels by twapId. Live-book-recognized entries carry only
+  :coin + :oid, so their asset index is resolved from state via the shared cancel-request
+  builder (the same resolver manual order cancellation uses). An entry that resolves to
+  none of these halts the run — submitting new orders while a stale one may still fill
+  is the bug."
   [state entries]
   (reduce (fn [acc entry]
-            (let [frozen (first (:cancels (carryover/carryover-cancels [entry])))
-                  resolved (or frozen
-                               (get-in (cancel-request/build-cancel-order-request state entry)
-                                       [:action :cancels 0]))]
-              (if resolved
-                (update acc :cancels conj resolved)
-                (update acc :unresolved conj entry))))
-          {:cancels [] :unresolved []}
+            (let [wires (carryover/carryover-cancels [entry])
+                  twap (first (:twap-cancels wires))
+                  resolved (or (first (:cancels wires))
+                               (when (nil? (:twap-id entry))
+                                 (get-in (cancel-request/build-cancel-order-request state entry)
+                                         [:action :cancels 0])))]
+              (cond
+                twap (update acc :twap-cancels conj twap)
+                resolved (update acc :cancels conj resolved)
+                :else (update acc :unresolved conj entry))))
+          {:cancels [] :twap-cancels [] :unresolved []}
           (or entries [])))
+
+(defn- cancel-actions
+  [cancels twap-cancels]
+  (cond-> (mapv (fn [{:keys [a t]}] {:type "twapCancel" :a a :t t}) twap-cancels)
+    (seq cancels) (->> (into [{:type "cancel" :cancels cancels}]))))
 
 (defn- cancel-stale-orders!
   "Cancels the plan's :cancel-orders — resting orders left on the book by PREVIOUS
@@ -131,26 +147,27 @@
   (let [entries (:cancel-orders plan)]
     (if-not (seq entries)
       (js/Promise.resolve {:ok? true :cancellations nil})
-      (let [{:keys [cancels unresolved]} (resolve-cancel-wires @store entries)
-            oids (mapv :oid entries)
-            base {:requested (count entries) :oids oids}]
+      (let [{:keys [cancels twap-cancels unresolved]} (resolve-cancel-wires @store entries)
+            twap-ids (vec (keep :twap-id entries))
+            base (cond-> {:requested (count entries) :oids (vec (keep :oid entries))}
+                   (seq twap-ids) (assoc :twap-ids twap-ids))]
         (if (seq unresolved)
           (js/Promise.resolve
            {:ok? false
             :cancellations (assoc base :status :failed)
             :message (cancel-failed-message (count entries)
                                             "couldn't resolve their market ids")})
-          (-> (submit-action! submit-order! store target
-                              {:type "cancel" :cancels cancels})
-              (.then (fn [resp]
-                       (if (= "ok" (:status resp))
-                         {:ok? true
-                          :cancellations (assoc base :status :ok)}
+          (-> (submit-actions! submit-order! store target
+                               (cancel-actions cancels twap-cancels))
+              (.then (fn [responses]
+                       (if-let [resp (some #(when-not (= "ok" (:status %)) %) responses)]
                          {:ok? false
                           :cancellations (assoc base :status :failed)
                           :message (cancel-failed-message
                                     (count entries)
-                                    (execution-workflow/order-error-message resp))})))
+                                    (execution-workflow/order-error-message resp))}
+                         {:ok? true
+                          :cancellations (assoc base :status :ok)})))
               (.catch (fn [err]
                         {:ok? false
                          :cancellations (assoc base :status :failed)
@@ -180,6 +197,19 @@
                    (js/Promise.resolve resp))
                  (js/Promise.resolve resp))))))
 
+(defn- settled-row
+  [row resp]
+  (cond
+    (execution/response-ok? resp)
+    (let [realized (execution/realized-fill row resp)]
+      (cond-> (assoc row
+                     :status (execution/settled-row-status resp)
+                     :response resp)
+        (some? realized) (assoc :realized realized)))
+
+    :else
+    (recovery/sent-order-failure row resp (execution-workflow/order-error-message resp))))
+
 (defn- submit-execution-row!
   [submit-order! store target row]
   (if-not (= :ready (:status row))
@@ -207,21 +237,11 @@
                                       :pre-action-responses pre-responses
                                       :error {:message (execution-workflow/order-error-message
                                                         failed-pre-action)})
-                               (.then (submit-with-reprice! submit-order! store target action
-                                                            post-only-reprice-attempts)
-                                      (fn [resp]
-                                        (if (execution/response-ok? resp)
-                                          (let [status (execution/settled-row-status resp)
-                                                realized (execution/realized-fill row resp)]
-                                            (cond-> (assoc row
-                                                           :status status
-                                                           :response resp)
-                                              (some? realized) (assoc :realized realized)))
-                                          (assoc row
-                                                 :status :failed
-                                                 :response resp
-                                                 :error {:message (execution-workflow/order-error-message
-                                                                   resp)})))))))]
+                               (-> (submit-with-reprice! submit-order! store target action
+                                                         post-only-reprice-attempts)
+                                   (.then #(settled-row row %))
+                                   (.catch #(recovery/sent-order-failure
+                                             row nil (execution-workflow/error-message %)))))))]
                 (.catch submit-promise
                         (fn [err]
                           (mark-row-failed row err)))))]

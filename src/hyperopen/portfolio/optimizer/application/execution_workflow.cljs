@@ -78,7 +78,8 @@
                            :error (when (= :failed scenario-status)
                                     {:message "Execution failed before any rows submitted."})})
                 (update-in contracts/execution-resting-carryover-path
-                           carryover/record-resting-carryover ledger)
+                           carryover/record-resting-carryover
+                           ledger)
                 (assoc-in contracts/execution-modal-submitting-path false)
                 (assoc-in contracts/execution-modal-error-path
                           (when (= :failed scenario-status)

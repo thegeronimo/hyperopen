@@ -97,6 +97,16 @@
       (= "spot" (str/lower-case dex*)) spot-label
       :else (str dex* " Perps"))))
 
+(defn- self-send-venue-labels
+  "From/To overrides for a self-send that names its dexes. A sendAsset carries
+   `sourceDex`/`destinationDex` and never `toPerp`, so the dexes are the only
+   source of its direction."
+  [delta]
+  (when (or (some? (field delta :sourceDex))
+            (some? (field delta :destinationDex)))
+    {:from-label (dex-venue-label (field delta :sourceDex))
+     :to-label (dex-venue-label (field delta :destinationDex))}))
+
 (defn retype
   "Effective `[type-key delta-overrides]` for a delta, applying the re-typing
    rules. Returns the original type unchanged when no rule matches."
@@ -107,7 +117,8 @@
       (and (= "send" type-key)
            (some? user)
            (= user destination))
-      ["account-class-transfer" {:retyped-from "send"}]
+      ["account-class-transfer" (merge {:retyped-from "send"}
+                                       (self-send-venue-labels delta))]
 
       (and (= "spot-transfer" type-key)
            (token-system-address? (field delta :user)))
@@ -234,6 +245,10 @@
          (some? destination)
          (= viewer destination))))
 
+(def ^:private borrow-lend-outflow-operations
+  "borrowLend operations that move funds out of the spot balance."
+  #{"supply" "repay"})
+
 (defn signed-amount
   "Signed account change for a delta, from the payload rather than a type table."
   [type-key delta viewer-address {:keys [negate-amount?]}]
@@ -262,9 +277,10 @@
                   ("spot-genesis" "rewards-claim" "welcome-bonus" "activate-dex-abstraction")
                   abs-amount
 
-                  "borrow-lend" (if (= "deposit" (some-> (field delta :operation)
-                                                         non-blank-text
-                                                         str/lower-case))
+                  "borrow-lend" (if (contains? borrow-lend-outflow-operations
+                                               (some-> (field delta :operation)
+                                                       non-blank-text
+                                                       str/lower-case))
                                   (- abs-amount)
                                   abs-amount)
 

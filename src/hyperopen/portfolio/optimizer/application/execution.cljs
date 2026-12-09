@@ -4,11 +4,17 @@
             [hyperopen.asset-selector.markets :as markets]
             [hyperopen.domain.trading :as trading-domain]
             [hyperopen.portfolio.optimizer.application.execution-order-type :as execution-order-type]
+            [hyperopen.portfolio.optimizer.application.execution-recovery :as execution-recovery]
+            [hyperopen.portfolio.optimizer.application.execution-sizing :as execution-sizing]
             [hyperopen.portfolio.optimizer.application.orderbook-loader :as orderbook-loader]
             [hyperopen.portfolio.optimizer.coercion :as coercion]
             [hyperopen.portfolio.optimizer.domain.rebalance :as rebalance]))
 
 (def ^:private finite-positive? coercion/positive-number?)
+
+(def min-order-notional-usd
+  "Smallest order notional the venue accepts, in USD."
+  10)
 
 (defn- parse-int-value
   [value]
@@ -41,11 +47,13 @@
    :side (:side row)
    :quantity (:quantity row)
    :order-type (or (:default-order-type execution-assumptions) :market)
-   :reduce-only? false})
+   :reduce-only? (execution-sizing/reduce-only-leg? row)})
 
 (defn- execution-row
-  [execution-assumptions row]
-  (let [instrument-id (:instrument-id row)
+  [execution-assumptions preview-row]
+  (let [row (execution-sizing/sized-row preview-row)
+        instrument-id (:instrument-id row)
+        position-effect (execution-sizing/position-effect row)
         base-row (cond-> {:row-id instrument-id
                           :instrument-id instrument-id
                           :instrument-type (:instrument-type row)
@@ -55,7 +63,8 @@
                           :delta-notional-usd (:delta-notional-usd row)
                           :cost (:cost row)}
                    (some? (:coin row)) (assoc :coin (:coin row))
-                   (some? (:price row)) (assoc :price (:price row)))]
+                   (some? (:price row)) (assoc :price (:price row))
+                   (some? position-effect) (assoc :position-effect position-effect))]
     (cond
       (ready-row? row)
       (assoc base-row
@@ -188,7 +197,8 @@
     (or (get market-by-key instrument-id)
         (markets/resolve-or-infer-market-by-coin market-by-key coin))))
 
-(defn- market-asset-idx
+(defn market-asset-idx
+  "Wire asset index of a catalog market entry, or nil."
   [market]
   (some parse-int-value [(:asset-id market)
                          (:assetId market)
@@ -313,9 +323,21 @@
                              :orderbook book}
             form (order-form-for-row row bbo)
             size-text (wire-size-string market (:size form))
-            cloid (when cloid-fn (cloid-fn))]
-        (if-not (non-blank-text size-text)
+            wire-notional (* (or (coercion/parse-float-number size-text) 0) (:price row))
+            cloid (or (non-blank-text (:cloid row))
+                      (when cloid-fn (cloid-fn)))]
+        (cond
+          (not (non-blank-text size-text))
           {:blocked-reason :quantity-below-lot}
+
+          (< wire-notional min-order-notional-usd)
+          {:blocked-reason :below-min-notional}
+
+          (and (= :twap (:type form))
+               (< wire-notional trading-domain/twap-min-order-notional))
+          {:blocked-reason :below-twap-minimum}
+
+          :else
           (let [request (order-commands/build-order-request
                          command-context
                          (cond-> (assoc form :size size-text)
@@ -354,16 +376,7 @@
                            :skipped-count skipped-count)
            :rows rows)))
 
-(defn response-statuses
-  "Per-order status entries from an order response. Each optimizer row submits exactly one
-   order, so the singular [:response :data :status] is the legacy fallback for the vector."
-  [resp]
-  (let [statuses (get-in resp [:response :data :statuses])
-        status (get-in resp [:response :data :status])]
-    (cond
-      (sequential? statuses) statuses
-      (some? status) [status]
-      :else [])))
+(def response-statuses execution-recovery/response-statuses)
 
 (defn response-ok?
   [resp]
@@ -415,12 +428,15 @@
    means the order crossed and (fully or partially) executed; a `:resting` entry means it was
    accepted and is sitting on the book as an open order, NOT filled. A passive/post-only limit
    order that does not cross returns `:resting` only — so it must read as resting, never as a
-   fill. An OK response with neither entry (legacy/empty status shape, e.g. the string
-   \"success\") falls back to :submitted so immediate-cross orders keep their prior behavior."
+   fill. A twapOrder response reports `{:running {:twapId N}}`: the TWAP is still working, so
+   it also reads as :resting (working, not filled). An OK response with none of these
+   (legacy/empty status shape, e.g. the string \"success\") falls back to :submitted so
+   immediate-cross orders keep their prior behavior."
   [resp]
   (cond
     (status-entry-has? resp :filled) :submitted
     (status-entry-has? resp :resting) :resting
+    (status-entry-has? resp :running) :resting
     :else :submitted))
 
 (defn realized-from-avg
@@ -470,26 +486,31 @@
         resting-count (count (filter #(= :resting (:status %)) rows))
         failed-count (count (filter #(= :failed (:status %)) rows))
         blocked-count (count (filter #(= :blocked (:status %)) rows))
+        paused-count (count (filter #(= :aborted (:reason %)) rows))
         accepted-count (+ filled-count resting-count)]
     (cond
-      (and (pos? failed-count) (pos? accepted-count)) :partially-executed
+      (and (pos? (+ failed-count paused-count)) (pos? accepted-count)) :partially-executed
       (pos? failed-count) :failed
+      (pos? paused-count) :blocked
       (and (pos? filled-count) (zero? resting-count)) :executed
       (pos? accepted-count) :resting
       (pos? blocked-count) :blocked
       :else :no-op)))
 
 (defn- recoverable-row
-  "Maps one ledger-attempt row into a fresh row for a Resume attempt. Failed rows are
-  reset to :ready (dropping the stale request/response so a fresh request is built),
-  already-submitted rows become :skipped :already-filled and already-resting rows become
-  :skipped :already-resting — both already live on the exchange, so they can NEVER be
-  re-submitted — and everything else passes through unchanged."
+  "Maps one ledger-attempt row into a fresh row for a Resume attempt. Failed rows go
+  through execution-recovery/recover-failed-row (re-armed, or skipped when the order
+  may have been placed), already-submitted rows
+  become :skipped :already-filled and already-resting rows become :skipped
+  :already-resting — both already live on the exchange, so they can NEVER be
+  re-submitted. Rows a pause held back (:skipped :aborted) were never sent and are
+  re-armed :ready; everything else passes through unchanged."
   [row]
   (case (:status row)
-    :failed (-> row
-                (assoc :status :ready)
-                (dissoc :request :response :error :pre-action-responses))
+    :failed (execution-recovery/recover-failed-row row)
+    :skipped (if (= :aborted (:reason row))
+               (-> row (assoc :status :ready) (dissoc :reason :request :response :error :pre-action-responses))
+               row)
     :submitted (-> row
                    (assoc :status :skipped :reason :already-filled)
                    (dissoc :intent :request :response :error :pre-action-responses))
@@ -500,7 +521,7 @@
 
 (defn build-resume-plan
   "Builds a retry plan from the original plan + the latest execution ledger. Only
-  still-recoverable rows (previously :failed) are armed :ready; already-:submitted rows
+  still-recoverable rows (previously :failed, or held back by a pause) are armed :ready; already-:submitted rows
   are demoted to :skipped :already-filled so a Resume can never double-submit a filled
   order. Summary counts and gross-ready notional are recomputed from the recovered set."
   [plan ledger]
@@ -525,31 +546,38 @@
 
 (defn- reversing-row
   "Turns one filled (:submitted) ledger row into a fresh :ready row that unwinds it:
-  opposite side, same size, reduce-only for perps (spot has no position to reduce so the
-  gateway forces reduce-only false anyway). Reverts always cross immediately (:market)."
-  [row]
+  opposite side, sized to what actually filled (notional scaled to match), reduce-only
+  only when the original leg provably increased a perp position. Reverts always cross
+  immediately (:market)."
+  [row filled]
   (let [side (opposite-side (:side row))
-        perp? (= :perp (:instrument-type row))]
-    (-> (select-keys row [:row-id :instrument-id :instrument-type :coin :price :quantity])
+        perp? (= :perp (:instrument-type row))
+        planned (:quantity row)
+        fill-ratio (if (finite-positive? planned) (/ filled planned) 1)]
+    (-> (select-keys row [:row-id :instrument-id :instrument-type :coin :price])
         (assoc :side side
-               :delta-notional-usd (- (or (:delta-notional-usd row) 0))
+               :quantity filled
+               :delta-notional-usd (- (* fill-ratio (or (:delta-notional-usd row) 0)))
                :status :ready
                :order-type :market
                :intent {:kind (if perp? :perp-order :spot-order)
                         :instrument-id (:instrument-id row)
                         :side side
-                        :quantity (:quantity row)
+                        :quantity filled
                         :order-type :market
-                        :reduce-only? perp?}))))
+                        :reduce-only? (execution-recovery/revert-reduce-only? row)}))))
 
 (defn build-revert-plan
-  "Builds a plan that unwinds every filled order from the latest ledger (reversing,
-  reduce-only market orders), reusing the same execute path. The ledger is tagged
-  :kind :revert so the persisted scenario history is distinguishable from a normal run."
+  "Builds a plan that unwinds every filled order from the latest ledger by the size the
+  venue reports as filled, reusing the same execute path. A :submitted row with no
+  reported fill size is left alone. The ledger is tagged :kind :revert so the
+  persisted scenario history is distinguishable from a normal run."
   [plan ledger]
   (let [rows (->> (:rows ledger)
                   (filter #(= :submitted (:status %)))
-                  (mapv reversing-row))]
+                  (keep #(when-let [filled (execution-recovery/filled-size %)]
+                           (reversing-row % filled)))
+                  vec)]
     (assoc plan
            :kind :revert
            :status (plan-status (count rows) 0)
@@ -565,12 +593,18 @@
 (defn- scale-row
   [factor row]
   (if (= :ready (:status row))
-    (-> row
-        (update :quantity #(when (number? %) (* % factor)))
-        (update :delta-notional-usd #(when (number? %) (* % factor)))
-        (update :intent (fn [intent]
-                          (some-> intent
-                                  (update :quantity #(when (number? %) (* % factor)))))))
+    (let [scaled (-> row
+                     (update :quantity #(when (number? %) (* % factor)))
+                     (update :delta-notional-usd #(when (number? %) (* % factor)))
+                     (update :cost #(some-> % (execution-sizing/scale-cost factor)))
+                     (update :intent (fn [intent]
+                                       (some-> intent
+                                               (update :quantity #(when (number? %) (* % factor)))))))]
+      (if (< (js/Math.abs (or (:delta-notional-usd scaled) 0)) min-order-notional-usd)
+        (-> scaled
+            (assoc :status :blocked :reason :below-min-notional)
+            (dissoc :intent))
+        scaled))
     row))
 
 (defn build-restaged-plan
@@ -598,5 +632,7 @@
                            :skipped-count (count skipped-rows)
                            :gross-ready-notional-usd
                            (reduce + 0 (map #(js/Math.abs (or (:delta-notional-usd %) 0))
-                                            ready-rows)))
+                                            ready-rows))
+                           :estimated-fees-usd (execution-sizing/cost-total ready-rows :estimated-fee-usd)
+                           :estimated-slippage-usd (execution-sizing/cost-total ready-rows :estimated-slippage-usd))
            :rows rows)))

@@ -189,18 +189,20 @@
         state @store
         result (get-in state contracts/last-successful-run-result-path)
         addresses (distinct (map :address (model/targets state result)))
+        wallet (some-> (get-in state [:wallet :address]) str/lower-case)
         token (str "limits_" (now-ms))
         current? #(= token (:token %))]
     (swap! store assoc-in limits-path {:status :loading :token token :by-address {}})
     (-> (reduce (fn [chain address]
                   (.then chain
                          (fn [_]
-                           (-> (request! address {:priority :high :dedupe-key [:vault-funding-limits address]})
+                           (-> (request! address (cond-> {:priority :high :dedupe-key [:vault-funding-limits address wallet]}
+                                                  wallet (assoc :user wallet)))
                                (.then (fn [details]
                                         (swap! store update-in limits-path
                                                (fn [limits]
                                                  (if (and (current? limits) (map? details))
-                                                   (assoc-in limits [:by-address address] (model/deposit-limit details))
+                                                   (assoc-in limits [:by-address address] (model/deposit-limit details wallet))
                                                    limits)))))
                                (.catch (fn [_] nil))))))
                 (js/Promise.resolve nil)

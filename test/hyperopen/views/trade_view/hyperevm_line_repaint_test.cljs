@@ -30,6 +30,7 @@
     (-> (support/active-asset-state)
         (assoc :wallet (:wallet evm)
                :spot (:spot evm)
+               :borrow-lend (:borrow-lend evm)
                :router {:path "/trade"}
                :hyperevm (assoc (:hyperevm evm) :balances {:by-address {}}))
         (update-in [:asset-selector :market-by-key]

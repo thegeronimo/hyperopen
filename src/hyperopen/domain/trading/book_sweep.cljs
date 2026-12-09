@@ -2,9 +2,11 @@
   "What a market order would take from one side of the order book.
 
    `market-impact` sweeps a requested size, as the order form's market slippage
-   estimate does (`domain.trading.market`): the same levels best-first, the same
-   top-of-book midpoint, so the two never disagree. `sweep-to-price` sweeps every level
-   up to a price, for the depth readout on a hovered level."
+   estimate does (`domain.trading.market`): the same levels best-first, so the two fill
+   alike. Its `:slippage-pct` is measured from the top-of-book midpoint, for the book's
+   \"Slippage vs mid\" readout; the order form measures from the best price, the
+   reference of its slippage bound. `sweep-to-price` sweeps every level up to a price,
+   for the depth readout on a hovered level."
   (:require [hyperopen.domain.trading.core :as core]))
 
 (defn- normalize-level [level]

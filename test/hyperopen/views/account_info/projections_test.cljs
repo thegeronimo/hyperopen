@@ -400,3 +400,13 @@
       (is (= :filled (:status-key (first rows))))
       (is (= "Filled" (:status-label (first rows))))
       (is (= 11273 (:filled-size (first rows)))))))
+
+(deftest portfolio-usdc-value-is-nil-when-no-row-is-priced-test
+  (is (nil? (projections/portfolio-usdc-value nil)))
+  (is (nil? (projections/portfolio-usdc-value [])))
+  (is (nil? (projections/portfolio-usdc-value [{:usdc-value nil}])))
+  (is (nil? (projections/portfolio-usdc-value [{:usdc-value nil} {:usdc-value nil}]))))
+
+(deftest portfolio-usdc-value-sums-only-priced-rows-test
+  (is (= 12 (projections/portfolio-usdc-value [{:usdc-value 10} {:usdc-value nil} {:usdc-value "2"}])))
+  (is (= 0 (projections/portfolio-usdc-value [{:usdc-value 0} {:usdc-value nil}]))))

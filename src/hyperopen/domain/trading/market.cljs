@@ -3,7 +3,8 @@
             [hyperopen.domain.market.instrument :as instrument]
             [hyperopen.domain.trading.position-lookup :as position-lookup]
             [hyperopen.domain.trading.core :as core]
-            [hyperopen.domain.trading.fees :as fees]))
+            [hyperopen.domain.trading.fees :as fees]
+            [hyperopen.domain.trading.liquidation :as liquidation]))
 
 (defn unified-account-mode? [context]
   (= :unified (get-in context [:account :mode])))
@@ -40,7 +41,7 @@
                   (max 0 available)))))
           (get-in context [:spot :clearinghouse-state :balances]))))
 
-(declare spot-usdc-available outcome-market-context?)
+(declare spot-usdc-available outcome-market-context? apply-market-price)
 
 (defn available-to-trade [context]
   (if (and (outcome-market-context? context)
@@ -139,36 +140,6 @@
      :liquidation-price (when (and (number? liquidation) (pos? liquidation))
                           liquidation)}))
 
-(defn- estimated-maintenance-margin
-  "Approximate maintenance requirement using market max leverage.
-   This provides a deterministic liquidation estimate for new/flat positions."
-  [context order-value]
-  (let [max-lev (core/market-max-leverage context)]
-    (when (and (number? order-value)
-               (pos? order-value)
-               (number? max-lev)
-               (pos? max-lev))
-      (/ order-value max-lev))))
-
-(defn- projected-liquidation-price
-  [context form available ref-price order-value]
-  (let [size (core/parse-num (:size form))
-        side (:side form)
-        maintenance-margin (estimated-maintenance-margin context order-value)]
-    (when (and (number? available)
-               (number? ref-price)
-               (pos? ref-price)
-               (number? size)
-               (pos? size)
-               (number? maintenance-margin))
-      (let [collateral-buffer (- available maintenance-margin)
-            projected (if (= side :sell)
-                        (+ ref-price (/ collateral-buffer size))
-                        (- ref-price (/ collateral-buffer size)))]
-        (when (and (number? projected)
-                   (pos? projected))
-          projected)))))
-
 (defn- size-decimals [context]
   (let [sz-decimals (get-in context [:market :szDecimals])
         parsed (core/parse-num sz-decimals)]
@@ -213,15 +184,7 @@
        (js/isFinite value)
        (= value (js/Math.trunc value))))
 
-(defn- floor-scaled
-  "Floor a scaled price or size, forgiving binary float error: 0.29 * 1e5 is
-   28999.999999999996 and must floor to 29000, not 28999. A value already on
-   an integer stays there however large it is."
-  [scaled]
-  (let [nearest (js/Math.round scaled)]
-    (if (<= (js/Math.abs (- scaled nearest)) (* (js/Math.abs scaled) 1e-12))
-      nearest
-      (js/Math.floor scaled))))
+(def ^:private floor-scaled core/floor-scaled)
 
 (defn- truncate-to-decimals [value decimals]
   (let [safe-decimals (-> decimals
@@ -307,31 +270,6 @@
            (sort-by :price comparator)
            vec))))
 
-(defn- top-of-book-midpoint [context]
-  (let [bids (->> (get-in context [:orderbook :bids])
-                  (keep normalize-level))
-        asks (->> (get-in context [:orderbook :asks])
-                  (keep normalize-level))
-        best-bid (reduce (fn [best level]
-                           (let [price (:price level)]
-                             (if (or (nil? best) (> price best))
-                               price
-                               best)))
-                         nil
-                         bids)
-        best-ask (reduce (fn [best level]
-                           (let [price (:price level)]
-                             (if (or (nil? best) (< price best))
-                               price
-                               best)))
-                         nil
-                         asks)]
-    (when (and (number? best-bid)
-               (pos? best-bid)
-               (number? best-ask)
-               (pos? best-ask))
-      (/ (+ best-bid best-ask) 2))))
-
 (defn- simulate-average-fill-price [levels requested-size]
   (when (and (number? requested-size) (pos? requested-size))
     (loop [remaining requested-size
@@ -351,17 +289,57 @@
                  (+ filled-notional (* fill-size price))
                  (rest remaining-levels)))))))
 
-(defn- market-slippage-estimate-pct [context form]
+(defn- market-slippage-pct
+  "The slippage percent a market order is priced at from the best price: the
+   form's setting clamped to 0-100, or the default market slippage."
+  [form]
+  (let [parsed (core/parse-num (:slippage form))]
+    (core/clamp-percent
+     (if (number? parsed)
+       parsed
+       core/default-market-slippage-pct))))
+
+(defn- market-slippage-estimate-pct
+  "How far the average fill of the form's size sits from the best price on its
+   side, in percent: the reference the market order's slippage bound is
+   measured from (`apply-market-price`), so the estimate and the bound compare."
+  [context form]
   (let [requested-size (core/parse-num (:size form))
         side (:side form)
         levels (ordered-market-levels context side)
         avg-fill (simulate-average-fill-price levels requested-size)
-        midpoint (top-of-book-midpoint context)]
+        best (:price (first levels))]
     (when (and (number? avg-fill)
                (pos? avg-fill)
-               (number? midpoint)
-               (pos? midpoint))
-      (* 100 (/ (js/Math.abs (- avg-fill midpoint)) midpoint)))))
+               (number? best)
+               (pos? best))
+      (* 100 (/ (js/Math.abs (- avg-fill best)) best)))))
+
+(def ^:private fill-size-epsilon 1e-12)
+
+(defn- market-fillable-size-within-max
+  "The size a market order can take from the visible book at prices inside its
+   slippage bound, when that is less than it needs from the visible book, or
+   nil when the bound does not cut the fill short. The IOC cancels the rest."
+  [context form]
+  (let [requested-size (core/parse-num (:size form))
+        side (:side form)
+        levels (ordered-market-levels context side)
+        limit-price (some-> (apply-market-price context form) :price core/parse-num)
+        within? (case side
+                  :buy #(<= (:price %) limit-price)
+                  :sell #(>= (:price %) limit-price)
+                  nil)]
+    (when (and (number? requested-size)
+               (pos? requested-size)
+               (number? limit-price)
+               within?
+               (seq levels))
+      (let [visible-size (reduce + 0 (map :size levels))
+            fillable (reduce + 0 (map :size (filter within? levels)))
+            needed (min requested-size visible-size)]
+        (when (< fillable (- needed fill-size-epsilon))
+          fillable)))))
 
 (defn- best-side-price
   "Return best price for a side independent of vector ordering.
@@ -433,7 +411,7 @@
   "String representation for deterministic limit fallback price."
   [context form]
   (when-let [price (effective-limit-price context form)]
-    (core/number->clean-string price 6)))
+    (canonical-order-price-string context price)))
 
 (defn mid-price-string
   "String representation for the true midpoint (best bid/ask average).
@@ -443,12 +421,23 @@
     (when (and (= source :mid)
                (number? mid-price)
                (pos? mid-price))
-      (core/number->clean-string mid-price 6))))
+      (canonical-order-price-string context mid-price))))
+
+(defn- spot-buy-sizing-price
+  "The price a spot buy's USDC must cover: for a market order the slippage-
+   bounded limit it is sent at, since the venue may hold the balance at that
+   price rather than at the fill; otherwise the reference price."
+  [context form ref-price]
+  (or (when (= :market (core/normalize-order-type (:type form)))
+        (some-> (apply-market-price context form) :price core/parse-num))
+      ref-price))
 
 (defn- max-order-base-size
   "Maximum order size in BASE units for the current side.
    - perp: notional capacity (available * leverage) / price
-   - spot buy: USDC available / price (no leverage)
+   - spot buy: USDC available / sizing price, where a market order is sized
+     at the limit it is sent at (no leverage; the fee is paid in the bought
+     token)
    - spot sell: base-token available (no leverage, no price division)
    Returns nil when it can't be computed (e.g. no reference price)."
   [context form]
@@ -457,9 +446,11 @@
       (if (= (:side form) :sell)
         (let [base-available (spot-base-available context)]
           (when (pos? base-available) base-available))
-        (when (and (number? ref-price) (pos? ref-price))
-          (let [usdc (spot-usdc-available context)]
-            (when (pos? usdc) (/ usdc ref-price)))))
+        (let [price (spot-buy-sizing-price context form ref-price)]
+          (when (and (number? price) (pos? price))
+            (let [usdc (spot-usdc-available context)]
+              (when (pos? usdc)
+                (/ usdc price))))))
       (let [available (available-to-trade context)
             leverage (core/normalize-ui-leverage context (:ui-leverage form))
             capacity (* available leverage)]
@@ -572,21 +563,31 @@
          margin-required (when (and (not spot?) (not portfolio-margin?) (number? order-value) (pos? leverage))
                            (/ order-value leverage))
          position (current-position-summary context)
+         liquidation-projectable? (not (or portfolio-margin? (unified-account-mode? context)))
          liquidation-price (when-not spot?
-                             (or (:liquidation-price position)
-                                 (projected-liquidation-price context form available ref-price order-value)))
+                             (liquidation/order-liquidation-price
+                              context form ref-price (position-for-market context)
+                              liquidation-projectable?))
          market-order? (= :market requested-type)
          slippage-est (if market-order?
                         (market-slippage-estimate-pct context form)
-                        0)]
+                        0)
+         fillable-within-max (when market-order?
+                               (market-fillable-size-within-max context form))]
      {:available-to-trade available
       :current-position position
       :reference-price ref-price
       :order-value order-value
       :margin-required margin-required
       :liquidation-price liquidation-price
+      :liquidation-unprojected? (and (not spot?)
+                                     (not liquidation-projectable?)
+                                     (number? size)
+                                     (pos? size))
       :slippage-est slippage-est
-      :slippage-max core/default-max-slippage-pct
+      :slippage-max (market-slippage-pct form)
+      :slippage-max-fillable-size fillable-within-max
+      :requested-size size
       :fees (fee-quote fee-context*)})))
 
 (def outcome-max-price
@@ -605,11 +606,7 @@
 (defn apply-market-price [context form]
   (let [side (:side form)
         px (best-price context side)
-        slippage (let [parsed (core/parse-num (:slippage form))]
-                   (core/clamp-percent
-                    (if (number? parsed)
-                      parsed
-                      core/default-market-slippage-pct)))
+        slippage (market-slippage-pct form)
         adj (if (= side :buy) (+ 1 (/ slippage 100)) (- 1 (/ slippage 100)))
         adjusted-price (when (finite-positive-number? px)
                          (cond-> (* px adj)

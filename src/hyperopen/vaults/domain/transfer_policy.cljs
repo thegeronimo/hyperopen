@@ -67,6 +67,12 @@
   [value]
   (js/Math.floor (/ (js/Math.round (* value 1000000000)) 1000)))
 
+(defn floor-to-usdc-cents
+  "Largest whole-cent USDC amount that never exceeds the deposit cap used by
+  vault-transfer-preview."
+  [value]
+  (/ (js/Math.floor (/ (usdc->micros (max 0 value)) 10000)) 100))
+
 (defn- deposit-shortfall-message
   [state amount-micros]
   (let [spot-usdc (funding-availability/spot-usdc-available state)]

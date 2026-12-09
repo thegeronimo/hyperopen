@@ -38,6 +38,40 @@
   [{:keys [daily?]}]
   (if daily? day-ms hour-ms))
 
+(defn- daily-supplied-segments
+  "The balance over each stretch of a daily row's day, as `[balance hours]`,
+  walking back from `end-balance` at the day's end through the supply and
+  withdraw events inside it."
+  [{:keys [at]} end-balance earlier-events]
+  (let [day-start-ms (- at day-ms)]
+    (loop [events earlier-events
+           balance end-balance
+           segment-end-ms at
+           segments []]
+      (let [{:keys [kind delta] :as event} (first events)]
+        (if (and event (> (:at event) day-start-ms))
+          (recur (rest events)
+                 (if (= :ledger kind) (- balance delta) balance)
+                 (:at event)
+                 (conj segments [balance (/ (- segment-end-ms (:at event)) hour-ms)]))
+          (conj segments [balance (/ (- segment-end-ms day-start-ms) hour-ms)]))))))
+
+(defn- accrual-balance
+  "The balance an interest row accrued on. An hourly row accrued on the
+  balance before it. A daily row accrued on the time-weighted average of the
+  day's supplied balance, so a supply or withdraw part-way through the day
+  weighs only the part of the day it covers."
+  [{:keys [daily?] :as event} end-balance earlier-events tol]
+  (if daily?
+    (let [supplied (filter (fn [[balance]] (> balance tol))
+                           (daily-supplied-segments event end-balance earlier-events))
+          supplied-hours (reduce + 0 (map second supplied))]
+      (if (pos? supplied-hours)
+        (/ (reduce + 0 (map (fn [[balance hours]] (* balance hours)) supplied))
+           supplied-hours)
+        end-balance))
+    end-balance))
+
 (defn exposure-rows
   "Each interest row for one token with the balance it accrued on, oldest
   first: `{:end-ms :span-ms :interest :hours :balance}`, `:hours` 0 where
@@ -65,14 +99,15 @@
             (cond
               (< before (- tol)) nil
               (= :ledger kind) (recur (rest events) before out)
-              :else (let [supplied? (> before tol)]
+              :else (let [accrued-on (accrual-balance event before (rest events) tol)
+                          supplied? (> accrued-on tol)]
                       (recur (rest events)
                              before
                              (conj out {:end-ms at
                                         :span-ms (interest-span-ms event)
                                         :interest (:supply event)
                                         :hours (if supplied? (:hours event) 0)
-                                        :balance (if supplied? before 0)})))))
+                                        :balance (if supplied? accrued-on 0)})))))
           (vec out))))))
 
 (defn- in-window
@@ -83,13 +118,19 @@
 
 (defn- summarize
   "Totals over the exposure rows after `from-ms`, prorating a row that
-  straddles it."
+  straddles it. Interest from a row with no supplied balance behind it counts
+  in `:interest` but not in `:realized-apy`, whose denominator it adds
+  nothing to."
   [rows from-ms]
   (let [weighted (keep (fn [row]
                          (let [w (in-window from-ms row)]
                            (when (pos? w) [w row])))
                        rows)
         interest (reduce + 0 (map (fn [[w row]] (* w (:interest row))) weighted))
+        accrued-interest (reduce + 0 (keep (fn [[w row]]
+                                             (when (pos? (:hours row))
+                                               (* w (:interest row))))
+                                           weighted))
         hours (reduce + 0 (map (fn [[w row]] (* w (:hours row))) weighted))
         balance-hours (reduce + 0 (map (fn [[w row]] (* w (:balance row) (:hours row))) weighted))]
     (when (pos? hours)
@@ -97,7 +138,7 @@
        :hours hours
        :avg-balance (/ balance-hours hours)
        :realized-apy (when (pos? balance-hours)
-                       (/ (* interest hours-per-year) balance-hours))})))
+                       (/ (* accrued-interest hours-per-year) balance-hours))})))
 
 (defn realized-returns
   "Realized returns for one supplied token.

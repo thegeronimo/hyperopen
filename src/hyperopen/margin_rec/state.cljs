@@ -323,7 +323,7 @@
              :rows (->> rows
                         (keep (fn [row]
                                 (when (map? row)
-                                  (select-keys row [:coin :time :side :sz :startPosition]))))
+                                  (select-keys row [:coin :time :side :sz :startPosition :oid]))))
                         vec)
              :fetched-at fetched-at}))
 
@@ -460,14 +460,48 @@
     (merge result per-mode)
     result))
 
+(defn mode-status
+  "The rec's status under `mode`: a completed rec takes the per-mode status of
+  its precomputed table, so a risk-mode switch re-gates without a recompute."
+  [{:keys [status result]} mode]
+  (if (contains? #{:ok :within-target} status)
+    (or (:status (select-risk-mode result mode)) status)
+    status))
+
+(defn current-rec
+  "The position's recommendation when it was computed for the position's live
+  size and equity. While a recompute runs the previous result is kept for
+  display, and it must not drive a top-up for a position that has since grown
+  or been funded."
+  [state {:keys [position-key] :as entry}]
+  (let [rec (rec-for state position-key)]
+    (when (and entry (= (:structural-sig rec) (structural-sig entry)))
+      rec)))
+
+(defn live-entry
+  [state position-key]
+  (some #(when (= position-key (:position-key %)) %) (isolated-positions state)))
+
 (defn ready-recommended-equity
   "Recommended equity from a completed recommendation for the active risk mode,
-  when available."
-  [state position-key]
-  (let [{:keys [status result]} (rec-for state position-key)]
-    (when (contains? #{:ok :within-target} status)
-      (get-in (select-risk-mode result (risk-mode state))
-              [:recommended :equity]))))
+  when one is current for the live position."
+  ([state position-key]
+   (ready-recommended-equity state position-key (live-entry state position-key)))
+  ([state _position-key entry]
+   (let [{:keys [status result]} (current-rec state entry)]
+     (when (contains? #{:ok :within-target} status)
+       (get-in (select-risk-mode result (risk-mode state))
+               [:recommended :equity])))))
+
+(defn collateral-pool-key
+  "The real balance a top-up for this position draws on. Unified accounts post
+  isolated margin from one spot balance per collateral token, shared by every
+  dex that settles in it; classic accounts have one clearinghouse per dex."
+  [state dex position-data]
+  (if-let [token (when (= :unified (get-in state [:account :mode]))
+                   (position-margin/position-collateral-token state position-data dex))]
+    [:spot token]
+    [:dex (or dex "")]))
 
 (def batch-risk-levels
   "Risk levels that count as \"facing liquidation\" for the batch top-up."
@@ -480,16 +514,17 @@
   [state mode]
   (->> (isolated-positions state)
        (keep (fn [{:keys [position-key] :as entry}]
-               (let [{:keys [status result]} (rec-for state position-key)
+               (let [{:keys [result] :as rec} (current-rec state entry)
                      selected (select-risk-mode result mode)
                      additional (get-in selected [:recommended :additional])]
-                 (when (and (= :ok status)
+                 (when (and (= :ok (mode-status rec mode))
                             (contains? batch-risk-levels (:risk-level result))
                             (number? additional)
                             (>= additional 0.01))
                    {:position-key position-key
                     :coin (:coin entry)
                     :dex (:dex entry)
+                    :pool-key (collateral-pool-key state (:dex entry) (:position-data entry))
                     :position-data (:position-data entry)
                     :equity (:equity entry)
                     :additional additional
@@ -506,8 +541,8 @@
   batch panel so a partial list is never mistaken for the full picture."
   [state]
   (->> (isolated-positions state)
-       (filter (fn [{:keys [position-key]}]
-                 (let [{:keys [status]} (rec-for state position-key)]
+       (filter (fn [entry]
+                 (let [{:keys [status]} (current-rec state entry)]
                    (or (nil? status) (= :computing status)))))
        count))
 
@@ -517,62 +552,39 @@
          (get-in state batch-path)))
 
 (defn batch-available-pools
-  "Available collateral per dex pool for the given candidates. Named-dex
-  clearinghouses are separate pools; the default/unified pool is shared."
+  "Available collateral per real balance for the given candidates, keyed by
+  `collateral-pool-key`, so candidates that draw on one balance share it."
   [state candidates]
-  (reduce (fn [pools {:keys [dex position-data]}]
-            (let [pool-key (or dex "")]
-              (if (contains? pools pool-key)
-                pools
-                (assoc pools pool-key
-                       (or (:available-to-add
-                            (position-margin/from-position-row state position-data))
-                           0)))))
+  (reduce (fn [pools {:keys [pool-key position-data]}]
+            (if (contains? pools pool-key)
+              pools
+              (assoc pools pool-key
+                     (or (:available-to-add
+                          (position-margin/from-position-row state position-data))
+                         0))))
           {}
-          candidates))
-
-(defn batch-coverage
-  "How much of the selected candidates' total top-up the per-dex pools cover
-  when drained in candidate order (most-severe-first). Returns
-  {:total :covered :fundable-count :skipped-count}."
-  [candidates pools]
-  (reduce (fn [acc {:keys [dex additional]}]
-            (let [pool-key (or dex "")
-                  available (get-in acc [:pools pool-key] 0)
-                  amount (min additional available)
-                  fundable? (>= amount intent-min-topup-usd)]
-              (-> acc
-                  (update :total + additional)
-                  (cond->
-                   fundable? (-> (update :covered + amount)
-                                 (update :fundable-count inc)
-                                 (assoc-in [:pools pool-key] (- available amount)))
-                   (not fundable?) (update :skipped-count inc)))))
-          {:total 0 :covered 0 :fundable-count 0 :skipped-count 0 :pools pools}
           candidates))
 
 (defn ui-slice
   "The margin-rec slice the positions view model consumes."
   [state]
-  (let [candidates (batch-candidates state (risk-mode state))]
-    {:recs (get-in state recs-path {})
-     :panel (get-in state panel-path)
-     :panel-anchor (get-in state panel-anchor-path)
-     :computing (get-in state computing-path)
-     :risk-mode (risk-mode state)
-     :auto-topup? (trading-settings/margin-rec-auto-topup? state)
-     :batch (batch-ui state)
-     :batch-candidates candidates
-     :batch-computing-count (batch-computing-count state)
-     :batch-available-pools (batch-available-pools state candidates)}))
+  {:recs (get-in state recs-path {})
+   :panel (get-in state panel-path)
+   :panel-anchor (get-in state panel-anchor-path)
+   :computing (get-in state computing-path)
+   :risk-mode (risk-mode state)
+   :auto-topup? (trading-settings/margin-rec-auto-topup? state)
+   :batch (batch-ui state)
+   :batch-candidates (batch-candidates state (risk-mode state))
+   :batch-computing-count (batch-computing-count state)})
 
 (defn modal-hint
   "Prefill hint for the Adjust Margin modal: the recommended top-up for the
   position under the active risk mode, when one is actionable."
   [recs position-key mode]
-  (let [{:keys [status result]} (get recs position-key)
-        result (select-risk-mode result mode)]
-    (when (= :ok status)
+  (let [rec (get recs position-key)
+        result (select-risk-mode (:result rec) mode)]
+    (when (= :ok (mode-status rec mode))
       (let [additional (get-in result [:recommended :additional])]
         (when (and (number? additional)
                    (>= additional 0.01))

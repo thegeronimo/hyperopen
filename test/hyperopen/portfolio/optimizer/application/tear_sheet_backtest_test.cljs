@@ -100,3 +100,21 @@
       "a sample every 5 days")
   (is (nil? (backtest/median-gap-days (growth-rows 0 10 0) (+ t0 (* 50 day)) (+ t0 (* 60 day))))
       "no samples in the window"))
+
+(deftest a-book-that-loses-everything-stays-at-total-loss-test
+  (let [rows [{:time-ms t0 :close 100}
+              {:time-ms (+ t0 day) :close 50}
+              {:time-ms (+ t0 (* 2 day)) :close 100}
+              {:time-ms (+ t0 (* 3 day)) :close 120}]
+        result (backtest/run {:legs [{:id "a" :weight 3 :rows rows}]
+                              :start-ms t0 :end-ms (+ t0 (* 3 day))
+                              :rebalance :daily :missing :spread})]
+    (is (= [0 -100 -100 -100] (mapv second (:rows result)))
+        "a 3x book through a 50% drop is wiped out and does not come back")
+    (is (= (+ t0 day) (:wiped-out-ms result))))
+  (testing "a book that survives is untouched"
+    (let [result (backtest/run {:legs [{:id "a" :weight 1 :rows (growth-rows 0 3 -0.2)}]
+                                :start-ms t0 :end-ms (+ t0 (* 3 day))
+                                :rebalance :daily :missing :spread})]
+      (is (nil? (:wiped-out-ms result)))
+      (is (approx= (* 100 (- (js/Math.pow 0.8 3) 1)) (final-pct result))))))

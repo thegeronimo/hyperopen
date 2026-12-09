@@ -19,7 +19,7 @@
         close (codec/parse-number (:close point*))
         index-value (codec/parse-number (:index-value point*))
         return-value (codec/parse-number (:return point*))]
-    (cond-> point*
+    (cond-> (dissoc point* :time-ms)
       time-ms (assoc :time-ms time-ms)
       close (assoc :close close)
       index-value (assoc :index-value index-value)
@@ -27,6 +27,18 @@
           (contains? point* :return))
       (assoc :return return-value)
       (:component point*) (update :component codec/keyword-like))))
+
+(defn- timed-points
+  "The series' points in time order, one per timestamp: a point whose time does
+  not parse is dropped, and of two points at one time the later on the wire is
+  kept. Cadence, returns and intervals all read the points as an ascending,
+  duplicate-free sequence."
+  [points]
+  (->> (map normalize-point points)
+       (filter #(codec/finite-number? (:time-ms %)))
+       (reduce (fn [by-time point] (assoc by-time (:time-ms point) point)) (sorted-map))
+       vals
+       vec))
 
 (defn- normalize-funding
   [funding]
@@ -52,7 +64,7 @@
       true (assoc :local-instrument-id local-id)
       (:lineage-kind series*) (update :lineage-kind codec/keyword-like)
       (:series-kind series*) (update :series-kind codec/keyword-like)
-      (:points series*) (update :points #(mapv normalize-point %))
+      (:points series*) (update :points timed-points)
       (:funding series*) (update :funding normalize-funding)
       (:quality series*) (update :quality normalize-quality)
       (:proxy series*) (update :proxy codec/normalize-proxy)

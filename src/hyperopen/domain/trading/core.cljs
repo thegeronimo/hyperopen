@@ -102,8 +102,9 @@
 
 (defn- normalize-nonnegative-int [value]
   (when-let [parsed (parse-num value)]
-    (let [normalized (-> parsed js/Math.floor int)]
-      (when (>= normalized 0)
+    (let [normalized (js/Math.floor parsed)]
+      (when (and (js/isFinite normalized)
+                 (>= normalized 0))
         normalized))))
 
 (defn- clamp-num [n min-v max-v]
@@ -290,14 +291,45 @@
         (min 8)
         int)))
 
+(defn floor-scaled
+  "Floor a scaled price or size, forgiving binary float error: 0.29 * 1e5 is
+   28999.999999999996 and must floor to 29000, not 28999. A value within float
+   error of a whole unit is that unit; anything else is floored. The tolerance
+   is 1e-12 of the value capped at 0.001 of a unit, so a genuine fraction is
+   never rounded up, but never under two units in the last place: past about
+   1e12 the float error itself exceeds 0.001, and 300002.93310731 * 1e8 is
+   30000293310730.996, which must floor to ...731, not ...730."
+  [scaled]
+  (let [magnitude (js/Math.abs scaled)
+        tolerance (max (* magnitude 2 js/Number.EPSILON)
+                       (min (* magnitude 1e-12) 1e-3))
+        nearest (js/Math.round scaled)]
+    (if (<= (js/Math.abs (- scaled nearest)) tolerance)
+      nearest
+      (js/Math.floor scaled))))
+
 (defn floor-size-to-decimals [size sz-decimals]
   (if (and (number? size)
            (not (js/isNaN size))
            (js/isFinite size))
     (let [safe-size (max 0 size)
           factor (js/Math.pow 10 (normalize-scale-sz-decimals sz-decimals))]
-      (/ (js/Math.floor (* safe-size factor)) factor))
+      (/ (floor-scaled (* safe-size factor)) factor))
     0))
+
+(defn size->wire-text
+  "Order size as the venue accepts it: floored to `sz-decimals` (8 when the
+   market's szDecimals is unknown), written as a plain decimal with no
+   exponent. Nil when the size is not a positive finite number or floors to
+   zero, so a builder can refuse rather than send an over-precise or empty size."
+  [size sz-decimals]
+  (when (and (number? size)
+             (js/isFinite size)
+             (pos? size))
+    (let [decimals (normalize-scale-sz-decimals sz-decimals)
+          floored (floor-size-to-decimals size decimals)]
+      (when (pos? floored)
+        (number->clean-string floored decimals)))))
 
 (defn normalize-order-type [order-type]
   (let [candidate (if (keyword? order-type) order-type (keyword order-type))]

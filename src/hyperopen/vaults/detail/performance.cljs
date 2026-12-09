@@ -63,22 +63,23 @@
              seq
              last)))
 
-(defn snapshot-value-by-range
-  [row snapshot-range tvl]
-  (let [raw (or (some-> (snapshot-preview-entry row snapshot-range)
-                        :last-value
-                        optional-number)
-                (some-> (get-in row [:snapshot-by-key snapshot-range])
-                        last-snapshot-value
-                        optional-number))]
-    (cond
-      (nil? raw) nil
-      (and (number? tvl)
+(defn- snapshot-fallback-percent
+  [raw tvl]
+  (if (and (number? tvl)
            (pos? tvl)
            (> (js/Math.abs raw) 1000))
-      (* 100 (/ raw tvl))
-      :else
-      (normalize-percent-value raw))))
+    (* 100 (/ raw tvl))
+    (normalize-percent-value raw)))
+
+(defn snapshot-value-by-range
+  [row snapshot-range tvl]
+  (or (some-> (snapshot-preview-entry row snapshot-range)
+              :last-value
+              optional-number)
+      (some-> (get-in row [:snapshot-by-key snapshot-range])
+              last-snapshot-value
+              optional-number
+              (snapshot-fallback-percent tvl))))
 
 (defn- with-utc-months-offset
   [time-ms months]

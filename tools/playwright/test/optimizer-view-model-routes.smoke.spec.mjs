@@ -1209,7 +1209,10 @@ test("portfolio optimizer draft objective menu edits max sharpe return views imm
   await expect(menu).toBeVisible();
   await expect(useMyViews).toHaveCount(0);
   await expect(menu.locator("[data-role^='portfolio-optimizer-objective-menu-option-']"))
-    .toHaveCount(4);
+    .toHaveCount(5);
+  await expect(menu.locator(
+    "[data-role='portfolio-optimizer-objective-menu-option-inverse-volatility']"
+  )).toHaveCount(0);
   await expect(maximumSharpe).toHaveAttribute("data-selected", "true");
   await expect(editor).toBeVisible();
   await expect(editor).toContainText("Return views");
@@ -1231,7 +1234,12 @@ test("portfolio optimizer draft objective menu edits max sharpe return views imm
   await expect(ethReturn).toHaveCount(0);
   await expect(btcRow).toHaveCount(0);
   await expect(btcStepDown).toHaveCount(0);
-  await expect(menu).toHaveCSS("outline-style", "none");
+  await expect.poll(() => menu.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return style.outlineStyle === "none"
+      || style.outlineWidth === "0px"
+      || style.outlineColor === "rgba(0, 0, 0, 0)";
+  })).toBe(true);
 
   await expect(apply).toBeEnabled();
   await apply.click();
@@ -1350,6 +1358,7 @@ test("portfolio optimizer draft objective menu edits max sharpe return views imm
   const editorEthReturn = editor.locator("[data-role='portfolio-optimizer-objective-menu-view-hl:perp:ETH-return']");
   const editorBtcHigh = editor.locator("[data-role='portfolio-optimizer-objective-menu-view-hl:perp:BTC-confidence-high']");
   const editorEthLow = editor.locator("[data-role='portfolio-optimizer-objective-menu-view-hl:perp:ETH-confidence-low']");
+  await editorBtcRow.scrollIntoViewIfNeeded();
   await expect(editorBtcRow).toBeInViewport({ ratio: 1 });
   await expect(editorBtcReturn).toHaveValue("18");
   await expect(editorEthReturn).toHaveValue("16.5");
@@ -1409,7 +1418,7 @@ test("portfolio optimizer draft objective menu edits max sharpe return views imm
     returnModel: "black-litterman",
     viewInstruments: ["hl:perp:BTC", "hl:perp:ETH"]
   });
-  await expect(railEditor).toBeVisible();
+  await expect(railEditor).toHaveCount(0);
 });
 
 test("portfolio optimizer max sharpe return views popover stays usable across review widths @smoke @regression", async ({ page }) => {

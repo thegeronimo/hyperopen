@@ -181,6 +181,26 @@ def effectiveScaleUi : Clj :=
     ,kv "size-input-source" (kw "manual")
     ,kv "size-display" (str "1.25")]
 
+def effectiveTwapUi : Clj :=
+  mapClj
+    [kv "pro-order-type-dropdown-open?" (bool true)
+    ,kv "margin-mode-dropdown-open?" (bool true)
+    ,kv "leverage-popover-open?" (bool true)
+    ,kv "size-unit-dropdown-open?" (bool true)
+    ,kv "tpsl-unit-dropdown-open?" (bool false)
+    ,kv "tif-dropdown-open?" (bool false)
+    ,kv "outcome-option-dropdown-open?" (bool false)
+    ,kv "outcome-option-query" (str "")
+    ,kv "tpsl-panel-open?" (bool false)
+    ,kv "price-input-focused?" (bool false)
+    ,kv "entry-mode" (kw "pro")
+    ,kv "ui-leverage" (nat 20)
+    ,kv "leverage-draft" (nat 20)
+    ,kv "margin-mode" (kw "cross")
+    ,kv "size-input-mode" (kw "quote")
+    ,kv "size-input-source" (kw "manual")
+    ,kv "size-display" (str "1.25")]
+
 def crossMarginCollapsedUi : Clj :=
   mapClj
     [kv "pro-order-type-dropdown-open?" (bool false)
@@ -260,6 +280,46 @@ def scaleTransition : Clj :=
          ,kv "tpsl" defaultTpsl
          ,kv "tp" (leg false "")
          ,kv "sl" (leg false "")])
+    ,kv "order-form-ui"
+       (mapClj
+         [kv "pro-order-type-dropdown-open?" (bool false)
+         ,kv "margin-mode-dropdown-open?" (bool false)
+         ,kv "leverage-popover-open?" (bool false)
+         ,kv "size-unit-dropdown-open?" (bool false)
+         ,kv "tpsl-unit-dropdown-open?" (bool false)
+         ,kv "tif-dropdown-open?" (bool false)
+         ,kv "outcome-option-dropdown-open?" (bool false)
+         ,kv "outcome-option-query" (str "")
+         ,kv "tpsl-panel-open?" (bool false)
+         ,kv "price-input-focused?" (bool false)
+         ,kv "entry-mode" (kw "pro")
+         ,kv "ui-leverage" (nat 20)
+         ,kv "leverage-draft" (nat 20)
+         ,kv "margin-mode" (kw "cross")
+         ,kv "size-input-mode" (kw "quote")
+         ,kv "size-input-source" (kw "manual")
+         ,kv "size-display" (str "1")])
+    ,kv "order-form-runtime" blockedWriteRuntime]
+
+def twapTransition : Clj :=
+  mapClj
+    [kv "order-form"
+       (mapClj
+         [kv "type" (kw "twap")
+         ,kv "side" (kw "buy")
+         ,kv "size-percent" (nat 0)
+         ,kv "size" (str "1")
+         ,kv "price" (str "100")
+         ,kv "trigger-px" (str "")
+         ,kv "reduce-only" (bool false)
+         ,kv "post-only" (bool false)
+         ,kv "tif" (kw "gtc")
+         ,kv "slippage" (str "0.5")
+         ,kv "scale" defaultScale
+         ,kv "twap" defaultTwap
+         ,kv "tpsl" defaultTpsl
+         ,kv "tp" (leg false "110")
+         ,kv "sl" (leg false "90")])
     ,kv "order-form-ui"
        (mapClj
          [kv "pro-order-type-dropdown-open?" (bool false)
@@ -389,7 +449,12 @@ def effectiveUiVectors : Clj :=
        (mapClj
          [kv "order-form" (mapClj [kv "type" (kw "scale"), kv "ui-leverage" (nat 20)])
          ,kv "order-form-ui" rawUiOpen])
-       effectiveScaleUi]
+       effectiveScaleUi
+    ,caseMap "twap-closes-price-tif-and-tpsl"
+       (mapClj
+         [kv "order-form" (mapClj [kv "type" (kw "twap"), kv "ui-leverage" (nat 20)])
+         ,kv "order-form-ui" rawUiOpen])
+       effectiveTwapUi]
 
 def orderFormUiStateVectors : Clj :=
   vec
@@ -425,6 +490,19 @@ def scaleVectors : Clj :=
               ,kv "sl" (leg false "")])
          ,kv "order-form-ui" (mapClj [kv "tpsl-panel-open?" (bool true)])])
        scaleTransition]
+
+def twapVectors : Clj :=
+  vec
+    [caseMap "twap-disables-tpsl-legs-and-closes-panel"
+       (mapClj
+         [kv "order-form"
+            (mapClj
+              [kv "type" (kw "limit")
+              ,kv "reduce-only" (bool false)
+              ,kv "tp" (leg true "110")
+              ,kv "sl" (leg true "90")])
+         ,kv "order-form-ui" (mapClj [kv "tpsl-panel-open?" (bool true)])])
+       twapTransition]
 
 def leverageVectors : Clj :=
   vec
@@ -481,6 +559,7 @@ def generatedSource : String :=
     ,("order-form-ui-state-vectors", orderFormUiStateVectors)
     ,("reduce-only-vectors", reduceOnlyVectors)
     ,("scale-vectors", scaleVectors)
+    ,("twap-vectors", twapVectors)
     ,("leverage-vectors", leverageVectors)
     ,("offset-cache-vectors", offsetCacheVectors)]
 

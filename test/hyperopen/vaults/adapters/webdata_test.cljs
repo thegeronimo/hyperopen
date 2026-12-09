@@ -146,3 +146,20 @@
                                      "0xaaa")]
     (is (= 1 (count rows)))
     (is (= "Deposit" (get-in rows [0 :type-label])))))
+
+(defn- roe-of
+  [return-on-equity]
+  (-> (webdata/positions {:clearinghouseState {:assetPositions [{:position {:coin "BTC"
+                                                                             :szi "0.5"
+                                                                             :positionValue "50"
+                                                                             :returnOnEquity return-on-equity}}]}})
+      first
+      :roe))
+
+(deftest positions-scales-return-on-equity-fraction-to-percent-test
+  (is (= 150 (roe-of "1.5")))
+  (is (= -120 (roe-of "-1.2")))
+  (is (= 100 (roe-of "1")))
+  (is (= 99 (roe-of "0.99")))
+  (is (< (roe-of "0.99") (roe-of "1.5")))
+  (is (nil? (roe-of nil))))
