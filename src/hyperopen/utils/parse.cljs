@@ -25,12 +25,6 @@
                (js/isFinite num))
       num)))
 
-(defn- escape-regexp-literal
-  [value]
-  (str/replace (str value)
-               #"[.*+?^${}()|\[\]\\]"
-               "\\\\$&"))
-
 (def ^:private locale-decimal-symbols*
   (memoize
    (fn [locale]
@@ -104,9 +98,7 @@
                      minus-symbol
                      plus-symbol]} (locale-decimal-symbols* locale)
              without-group (if (seq group-symbol)
-                             (str/replace text
-                                          (re-pattern (escape-regexp-literal group-symbol))
-                                          "")
+                             (str/replace text group-symbol "")
                              text)
              without-space-group (if (re-find #"\s" group-symbol)
                                    (str/replace without-group #"\s+" "")
@@ -117,9 +109,7 @@
                                   (str/replace "−" "-"))
              canonical (if (and (seq decimal-symbol)
                                 (not= decimal-symbol "."))
-                         (str/replace with-ascii-signs
-                                      (re-pattern (escape-regexp-literal decimal-symbol))
-                                      ".")
+                         (str/replace with-ascii-signs decimal-symbol ".")
                          with-ascii-signs)]
          (when (and (valid-grouping? text group-symbol decimal-symbol)
                     (re-matches #"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$" canonical))
