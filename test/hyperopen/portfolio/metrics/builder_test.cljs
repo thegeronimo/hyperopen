@@ -352,3 +352,34 @@
     (is (= 0 (:longest-dd-days stats)))
     (is (nil? (:max-dd-date stats))))
   (is (nil? (metrics/max-drawdown-stats []))))
+
+(defn- months-before-ms
+  [time-ms months]
+  (let [date (js/Date. time-ms)]
+    (.setUTCMonth date (- (.getUTCMonth date) months))
+    (.getTime date)))
+
+(deftest a-fortnightly-series-measures-its-windows-from-the-boundary-test
+  (let [step-ms (* 14 test-day-ms)
+        start-ms (.getTime (js/Date. "2023-01-04T00:00:00.000Z"))
+        rows (mapv (fn [step]
+                     [(+ start-ms (* step step-ms))
+                      (* 100 (- (js/Math.pow 1.01 step) 1))])
+                   (range 60))
+        last-ms (first (peek rows))
+        steady-return (fn [from-ms]
+                        (- (js/Math.pow 1.01 (/ (- last-ms from-ms) step-ms)) 1))
+        metrics* (metrics/compute-performance-metrics {:strategy-cumulative-rows rows})]
+    (testing "six months and one year compound at the steady rate from the boundary, not from the sample before it"
+      (is (approx= (steady-return (months-before-ms last-ms 6)) (:m6 metrics*) 1e-9))
+      (is (approx= (steady-return (months-before-ms last-ms 12)) (:y1 metrics*) 1e-9)))
+    (testing "the windows stay available"
+      (is (= :ok (get-in metrics* [:metric-status :m6])))
+      (is (= :ok (get-in metrics* [:metric-status :y1]))))))
+
+(deftest a-sample-on-the-boundary-is-the-window-base-test
+  (let [rows [[(.getTime (js/Date. "2024-02-15T00:00:00.000Z")) 0]
+              [(.getTime (js/Date. "2024-03-01T00:00:00.000Z")) 5]
+              [(.getTime (js/Date. "2024-03-02T00:00:00.000Z")) 5]]
+        metrics* (metrics/compute-performance-metrics {:strategy-cumulative-rows rows})]
+    (is (approx= 0 (:mtd metrics*) 1e-12))))

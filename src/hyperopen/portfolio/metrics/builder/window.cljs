@@ -4,8 +4,31 @@
             [hyperopen.portfolio.metrics.history :as history]
             [hyperopen.portfolio.metrics.returns :as returns]))
 
+(defn- geometric-factor-at
+  [{t0 :time-ms f0 :factor} {t1 :time-ms f1 :factor} time-ms]
+  (when (and (history/finite-number? f0)
+             (history/finite-number? f1)
+             (pos? f0)
+             (pos? f1)
+             (< t0 time-ms t1))
+    (* f0 (js/Math.pow (/ f1 f0)
+                       (/ (- time-ms t0) (- t1 t0))))))
+
+(defn- boundary-row
+  [anchor-row first-window-row threshold-ms]
+  (if-let [factor (geometric-factor-at anchor-row first-window-row threshold-ms)]
+    {:time-ms threshold-ms
+     :percent (* 100 (- factor 1))
+     :factor factor}
+    anchor-row))
+
 (defn- cumulative-rows-since-ms
-  [rows threshold-ms]
+  "The rows of a trailing window, led by its base. With `interpolate-base?`
+  the base is the balance curve at the boundary, compounded geometrically
+  between the samples on either side, so a sparse series does not count the
+  return earned before the window. Otherwise the base is the last row before
+  the boundary, as a daily row stands for its whole day."
+  [rows threshold-ms interpolate-base?]
   (let [sorted-rows (->> rows
                          (filter (fn [{:keys [time-ms]}]
                                    (number? time-ms)))
@@ -16,8 +39,19 @@
                                  sorted-rows))
         window-rows (filter (fn [{:keys [time-ms]}]
                               (>= time-ms threshold-ms))
-                            sorted-rows)]
+                            sorted-rows)
+        first-window-row (first window-rows)]
     (cond
+      (and interpolate-base?
+           anchor-row
+           first-window-row
+           (= threshold-ms (:time-ms first-window-row)))
+      (vec window-rows)
+
+      (and interpolate-base? anchor-row first-window-row)
+      (vec (cons (boundary-row anchor-row first-window-row threshold-ms)
+                 window-rows))
+
       (and anchor-row (seq window-rows))
       (vec (cons anchor-row window-rows))
 
@@ -83,38 +117,42 @@
      :y10-ms (when (number? last-ms) (with-utc-years-offset last-ms -10))}))
 
 (defn- cumulative-window
-  [rows threshold-ms]
+  [rows threshold-ms interpolate-base?]
   (if (number? threshold-ms)
-    (cumulative-rows-since-ms rows threshold-ms)
+    (cumulative-rows-since-ms rows threshold-ms interpolate-base?)
     []))
 
 (defn build-window-context
-  [resolved-cumulative-rows gates]
-  (let [anchors (window-anchor-ms (some-> resolved-cumulative-rows last :time-ms))
-        mtd-cumulative (cumulative-window resolved-cumulative-rows (:month-start-ms anchors))
-        m3-cumulative (cumulative-window resolved-cumulative-rows (:m3-ms anchors))
-        m6-cumulative (cumulative-window resolved-cumulative-rows (:m6-ms anchors))
-        ytd-cumulative (cumulative-window resolved-cumulative-rows (:year-start-ms anchors))
-        y1-cumulative (cumulative-window resolved-cumulative-rows (:y1-ms anchors))
-        y3-cumulative (cumulative-window resolved-cumulative-rows (:y3-ms anchors))
-        y5-cumulative (cumulative-window resolved-cumulative-rows (:y5-ms anchors))
-        y10-cumulative (cumulative-window resolved-cumulative-rows (:y10-ms anchors))
-        rolling-min-fraction (:rolling-min-fraction gates)]
-    {:mtd-cumulative mtd-cumulative
-     :m3-cumulative m3-cumulative
-     :m6-cumulative m6-cumulative
-     :ytd-cumulative ytd-cumulative
-     :y1-cumulative y1-cumulative
-     :y3-cumulative y3-cumulative
-     :y5-cumulative y5-cumulative
-     :y10-cumulative y10-cumulative
-     :rolling-y3-ok? (>= (window-span-days y3-cumulative)
-                         (* 3 365.2425 rolling-min-fraction))
-     :rolling-y5-ok? (>= (window-span-days y5-cumulative)
-                         (* 5 365.2425 rolling-min-fraction))
-     :rolling-y10-ok? (>= (window-span-days y10-cumulative)
-                          (* 10 365.2425 rolling-min-fraction))
-     :all-time-cumulative-return (window-return-from-cumulative resolved-cumulative-rows)}))
+  ([resolved-cumulative-rows gates]
+   (build-window-context resolved-cumulative-rows gates {}))
+  ([resolved-cumulative-rows gates {:keys [interpolate-base?]}]
+   (let [window-since (fn [threshold-ms]
+                        (cumulative-window resolved-cumulative-rows threshold-ms interpolate-base?))
+         anchors (window-anchor-ms (some-> resolved-cumulative-rows last :time-ms))
+         mtd-cumulative (window-since (:month-start-ms anchors))
+         m3-cumulative (window-since (:m3-ms anchors))
+         m6-cumulative (window-since (:m6-ms anchors))
+         ytd-cumulative (window-since (:year-start-ms anchors))
+         y1-cumulative (window-since (:y1-ms anchors))
+         y3-cumulative (window-since (:y3-ms anchors))
+         y5-cumulative (window-since (:y5-ms anchors))
+         y10-cumulative (window-since (:y10-ms anchors))
+         rolling-min-fraction (:rolling-min-fraction gates)]
+     {:mtd-cumulative mtd-cumulative
+      :m3-cumulative m3-cumulative
+      :m6-cumulative m6-cumulative
+      :ytd-cumulative ytd-cumulative
+      :y1-cumulative y1-cumulative
+      :y3-cumulative y3-cumulative
+      :y5-cumulative y5-cumulative
+      :y10-cumulative y10-cumulative
+      :rolling-y3-ok? (>= (window-span-days y3-cumulative)
+                          (* 3 365.2425 rolling-min-fraction))
+      :rolling-y5-ok? (>= (window-span-days y5-cumulative)
+                          (* 5 365.2425 rolling-min-fraction))
+      :rolling-y10-ok? (>= (window-span-days y10-cumulative)
+                           (* 10 365.2425 rolling-min-fraction))
+      :all-time-cumulative-return (window-return-from-cumulative resolved-cumulative-rows)})))
 
 (defn add-drawdown-and-window-metrics
   [acc {:keys [drawdown-stats
