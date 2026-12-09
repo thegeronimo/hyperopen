@@ -57,3 +57,27 @@
         second-result (engine-context/expected-return-inputs-by-instrument changed)]
     (is (not (identical? first-result second-result))
         "the posterior consumes the Black-Litterman prior, so a prior change must recompute")))
+
+(def ^:private flat-asset-view-request
+  {:universe [{:instrument-id "A"}
+              {:instrument-id "B"}]
+   :return-model {:kind :black-litterman
+                  :views [{:id "a-view"
+                           :kind :absolute
+                           :weights {"A" 1}
+                           :return 0.2
+                           :confidence 0.5}]}
+   :risk-model {:kind :diagonal-shrink}
+   :periods-per-year 365
+   :history {:return-series-by-instrument {"A" [0.01 -0.02 0.03 0.01]
+                                           "B" [0 0 0 0]}}
+   :black-litterman-prior {:source :market-cap
+                           :weights-by-instrument {"A" 0.5 "B" 0.5}}})
+
+(deftest a-flat-priced-asset-under-a-view-does-not-break-the-return-inputs-test
+  (let [inputs (engine-context/expected-return-inputs-by-instrument flat-asset-view-request)
+        context (engine-context/optimization-context flat-asset-view-request)]
+    (is (= #{"A" "B"} (set (keys inputs))))
+    (is (every? js/isFinite (vals inputs)))
+    (is (nil? (get-in context [:return-result :status])))
+    (is (every? js/isFinite (:expected-returns context)))))

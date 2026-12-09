@@ -124,3 +124,56 @@
     (is (= 1 (get-in posterior [:diagnostics :view-count])))
     (is (= {"perp:BTC" -0.13}
            (:expected-returns-by-instrument posterior)))))
+
+(defn- absolute-view
+  [instrument-id return confidence]
+  {:id (str instrument-id "-view")
+   :kind :absolute
+   :weights {instrument-id 1}
+   :return return
+   :confidence confidence})
+
+(deftest posterior-returns-keep-the-prior-of-a-zero-variance-asset-test
+  (let [posterior (black-litterman/posterior-returns
+                   {:instrument-ids ["A" "B"]
+                    :covariance [[0.04 0]
+                                 [0 0]]
+                    :prior-returns [0.1 0.1]
+                    :views [(absolute-view "A" 0.2 0.5)]})]
+    (is (nil? (:status posterior)))
+    (is (near? 0.15 (get-in posterior [:expected-returns-by-instrument "A"]))
+        "one absolute view on its own asset gives (1 - c)·π + c·q")
+    (is (near? 0.1 (get-in posterior [:expected-returns-by-instrument "B"])))))
+
+(deftest posterior-returns-move-a-perfectly-correlated-asset-with-the-view-test
+  (let [posterior (black-litterman/posterior-returns
+                   {:instrument-ids ["A" "B"]
+                    :covariance [[1 1]
+                                 [1 1]]
+                    :prior-returns [0.1 0.1]
+                    :views [(absolute-view "A" 0.2 0.5)]})]
+    (is (nil? (:status posterior)))
+    (is (near? 0.15 (get-in posterior [:expected-returns-by-instrument "A"])))
+    (is (near? 0.15 (get-in posterior [:expected-returns-by-instrument "B"])))))
+
+(deftest posterior-returns-keep-the-prior-under-an-all-zero-covariance-test
+  (let [posterior (black-litterman/posterior-returns
+                   {:instrument-ids ["A" "B"]
+                    :covariance [[0 0]
+                                 [0 0]]
+                    :prior-returns [0.1 0.05]
+                    :views [(absolute-view "A" 0.2 0.5)]})]
+    (is (nil? (:status posterior)))
+    (is (= [0.1 0.05] (:expected-returns posterior)))))
+
+(deftest posterior-returns-report-an-unsolvable-view-system-as-invalid-test
+  (let [posterior (black-litterman/posterior-returns
+                   {:instrument-ids ["A" "B"]
+                    :covariance [[0.04 0]
+                                 [0 0]]
+                    :prior-returns [0.1 0.1]
+                    :views [(absolute-view "B" 0.2 0.999999)]})]
+    (is (= :invalid (:status posterior)))
+    (is (= [0.1 0.1] (:expected-returns posterior)))
+    (is (= [:black-litterman-posterior-unsolvable]
+           (mapv :code (:warnings posterior))))))

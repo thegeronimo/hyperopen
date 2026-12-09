@@ -80,7 +80,7 @@
   persistent vectors. The previous version rebuilt every row of [A | I] on
   every one of the n column steps, which is O(n^3) persistent-vector
   allocations for O(n^3) arithmetic; at n=100 that measured 883 ms against
-  2.65 ms here. Black-Litterman calls this three times per evaluation and the
+  2.65 ms here. Black-Litterman inverts its view matrix on every evaluation and the
   panel re-evaluates as a view is typed, so it is on an interactive path.
 
   Bit-identical to the version it replaced, and

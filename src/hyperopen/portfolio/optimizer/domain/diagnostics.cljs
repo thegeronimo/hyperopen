@@ -30,11 +30,19 @@
            :net-exposure 0}
           weights))
 
+(defn- gross
+  [weights]
+  (reduce + 0 (map abs-num weights)))
+
 (defn- effective-n
+  "Effective number of positions, (Σ|w|)² / Σw². Reads the same for a book
+  and for any levered or signed copy of it, and is 1/Σw² for a long-only book
+  summing to one."
   [weights]
   (let [denom (reduce + 0 (map #(* % %) weights))]
     (when (pos? denom)
-      (/ 1 denom))))
+      (let [gross* (gross weights)]
+        (/ (* gross* gross*) denom)))))
 
 (defn- turnover
   [current target]
@@ -67,22 +75,29 @@
                       :bound upper}]))))
        vec))
 
-(defn- renormalize
-  [weights]
-  (let [total (reduce + 0 weights)]
-    (if (zero? total)
+(defn- rescale-to-gross
+  [weights target-gross]
+  (let [gross* (gross weights)]
+    (if (zero? gross*)
       weights
-      (mapv #(/ % total) weights))))
+      (mapv #(/ (* % target-gross) gross*) weights))))
 
 (defn- perturb
+  "Moves the size of position `idx` by `delta` (a fraction of equity) on its
+  own side, never through zero, then rescales the book back to its original
+  gross exposure. A long-only book summing to one is perturbed and
+  renormalized exactly as before; a short leg grows or shrinks as a short,
+  and a levered or near-zero-net book keeps its own scale."
   [weights idx delta]
-  (renormalize
+  (rescale-to-gross
    (mapv (fn [i weight]
            (if (= i idx)
-             (max 0 (+ weight delta))
+             (let [side (if (neg? weight) -1 1)]
+               (* side (max 0 (+ (abs-num weight) delta))))
              weight))
          (range)
-         weights)))
+         weights)
+   (gross weights)))
 
 (defn weight-sensitivity
   [{:keys [instrument-ids weights expected-returns shock top-n]}]

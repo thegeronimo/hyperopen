@@ -79,3 +79,65 @@
     (is (near? 0.1303030303 (:down-expected-return (first result))))
     (is (near? 0.1297029703 (:up-expected-return (first result))))
     (is (near? 0.01 (:shock (first result))))))
+
+(defn- sensitivity-rows
+  [weights expected-returns]
+  (into {}
+        (map (juxt :instrument-id identity))
+        (diagnostics/weight-sensitivity {:instrument-ids ["A" "B" "C"]
+                                         :weights weights
+                                         :expected-returns expected-returns
+                                         :shock 0.01
+                                         :top-n 3})))
+
+(defn- gross-preserving-closed-form
+  [gross base side mu shock]
+  {:up (/ (* gross (+ base (* side shock mu))) (+ gross shock))
+   :down (/ (* gross (- base (* side shock mu))) (- gross shock))})
+
+(defn- straddles-base?
+  [{:keys [base-expected-return up-expected-return down-expected-return]}]
+  (or (<= down-expected-return base-expected-return up-expected-return)
+      (<= up-expected-return base-expected-return down-expected-return)))
+
+(deftest weight-sensitivity-perturbs-short-legs-on-their-own-side-test
+  (let [rows (sensitivity-rows [0.5 -0.5] [0.1 0.05])
+        a (gross-preserving-closed-form 1 0.025 1 0.1 0.01)
+        b (gross-preserving-closed-form 1 0.025 -1 0.05 0.01)]
+    (is (near? 0.025 (get-in rows ["A" :base-expected-return])))
+    (is (near? (:up a) (get-in rows ["A" :up-expected-return])))
+    (is (near? (:down a) (get-in rows ["A" :down-expected-return])))
+    (is (near? (:up b) (get-in rows ["B" :up-expected-return])))
+    (is (near? (:down b) (get-in rows ["B" :down-expected-return])))
+    (is (every? straddles-base? (vals rows)))))
+
+(deftest weight-sensitivity-keeps-a-levered-book-at-its-own-gross-test
+  (let [rows (sensitivity-rows [1.5 1.5] [0.1 0.05])
+        a (gross-preserving-closed-form 3 0.225 1 0.1 0.01)
+        b (gross-preserving-closed-form 3 0.225 1 0.05 0.01)]
+    (is (near? 0.225 (get-in rows ["A" :base-expected-return])))
+    (is (near? (:up a) (get-in rows ["A" :up-expected-return])))
+    (is (near? (:down a) (get-in rows ["A" :down-expected-return])))
+    (is (near? (:up b) (get-in rows ["B" :up-expected-return])))
+    (is (near? (:down b) (get-in rows ["B" :down-expected-return])))
+    (is (every? straddles-base? (vals rows)))))
+
+(deftest weight-sensitivity-closes-a-small-short-without-flipping-it-long-test
+  (let [rows (sensitivity-rows [0.6 0.405 -0.005] [0.1 0.05 0.2])]
+    (is (near? (/ (* 1.01 (+ 0.06 0.02025)) 1.005)
+               (get-in rows ["C" :down-expected-return])))))
+
+(deftest effective-n-is-invariant-to-leverage-and-sign-test
+  (let [effective-n (fn [weights]
+                      (let [n (count weights)]
+                        (:effective-n (diagnostics/portfolio-diagnostics
+                                       {:instrument-ids (vec (take n ["A" "B" "C"]))
+                                        :current-weights (vec (repeat n 0))
+                                        :target-weights weights
+                                        :covariance (mapv (fn [i]
+                                                            (mapv #(if (= i %) 1 0) (range n)))
+                                                          (range n))}))))]
+    (is (near? 2 (effective-n [1.5 1.5])))
+    (is (near? 2 (effective-n [0.5 -0.5])))
+    (is (near? (/ 4 1.42) (effective-n [0.9 0.6 -0.5])))
+    (is (near? (effective-n [0.6 0.3 0.1]) (effective-n [1.2 0.6 0.2])))))
