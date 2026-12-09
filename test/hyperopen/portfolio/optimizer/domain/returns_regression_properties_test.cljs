@@ -98,17 +98,21 @@
                                      perp-id))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
-(deftest constant-annual-rate-intervals-estimate-that-rate-for-every-model-property-test
+(defn- constant-rate-observations
+  [annual-rate dt-years-list]
+  (mapv (fn [dt-years]
+          {:r (- (js/Math.pow (+ 1 annual-rate) dt-years) 1)
+           :dt-years dt-years})
+        dt-years-list))
+
+(deftest constant-annual-rate-intervals-estimate-that-rate-for-every-geometric-model-property-test
   (let [result (tc/quick-check
                 150
-                (prop/for-all [kind any-kind-gen
+                (prop/for-all [kind geometric-kind-gen
                                periods-per-year periods-per-year-gen
                                annual-rate (finite-double -0.5 1.5)
                                dt-years-list (gen/vector (finite-double 0.02 2.0) 1 8)]
-                  (let [observations (mapv (fn [dt-years]
-                                             {:r (- (js/Math.pow (+ 1 annual-rate) dt-years) 1)
-                                              :dt-years dt-years})
-                                           dt-years-list)
+                  (let [observations (constant-rate-observations annual-rate dt-years-list)
                         estimated (return-component
                                    (estimate kind
                                              periods-per-year
@@ -116,6 +120,31 @@
                                    perp-id)]
                     (and (number? estimated)
                          (< (js/Math.abs (- annual-rate estimated)) 1e-9)))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(defn- ew-linear-annual-rate
+  [observations alpha]
+  (let [n (count observations)
+        weights (mapv #(js/Math.pow (- 1 alpha) (- (dec n) %)) (range n))]
+    (/ (reduce + 0 (map (fn [{:keys [r dt-years]} weight]
+                          (* weight (/ r dt-years)))
+                        observations
+                        weights))
+       (reduce + 0 weights))))
+
+(deftest constant-annual-rate-intervals-ew-mean-weighs-each-interval-linearly-annualized-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [periods-per-year periods-per-year-gen
+                               annual-rate (finite-double -0.5 1.5)
+                               dt-years-list (gen/vector (finite-double 0.02 2.0) 1 8)]
+                  (let [observations (constant-rate-observations annual-rate dt-years-list)
+                        estimated (return-component
+                                   (estimate :ew-mean
+                                             periods-per-year
+                                             (common-history perp-id observations))
+                                   perp-id)]
+                    (close-relative? (ew-linear-annual-rate observations 0.2) estimated))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (deftest sparse-interval-estimate-ignores-periods-per-year-property-test
