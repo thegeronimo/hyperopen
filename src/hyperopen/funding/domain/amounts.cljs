@@ -51,6 +51,18 @@
     (js/parseFloat (.toFixed value float-noise-decimals))
     value))
 
+(defn decimal-difference
+  "`left` minus `right`. Computed exactly in decimal when both are plain
+   non-negative decimal text (\"297580.91\" minus \"0.09\" is 297580.82, not
+   297580.81999999995), so the result is the double nearest the true
+   difference; otherwise float subtraction with `clean-float-noise`."
+  [left right]
+  (let [left-units (when (string? left) (units/parse-units left float-noise-decimals))
+        right-units (when (string? right) (units/parse-units right float-noise-decimals))]
+    (if (and left-units right-units)
+      (js/parseFloat (units/format-units (- left-units right-units) float-noise-decimals))
+      (clean-float-noise (- (parse-num left) (parse-num right))))))
+
 (defn smallest-amount-text
   "The smallest positive amount at `decimals` (6 -> \"0.000001\")."
   [decimals]

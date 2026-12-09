@@ -20,12 +20,14 @@
 
 (defn derived-balance-row-available
   [row]
-  (let [total (or (amounts/parse-num (:total row))
-                  (amounts/parse-num (:totalBalance row)))
+  (let [total-raw (if (some? (amounts/parse-num (:total row)))
+                    (:total row)
+                    (:totalBalance row))
+        total (amounts/parse-num total-raw)
         hold (amounts/parse-num (:hold row))]
     (when (amounts/finite-number? total)
       (if (amounts/finite-number? hold)
-        (amounts/clean-float-noise (- total hold))
+        (amounts/decimal-difference total-raw (:hold row))
         total))))
 
 (defn balance-row-available

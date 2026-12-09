@@ -224,9 +224,10 @@
                               (count (filter #(asset-matches-term? % term) all-assets))))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
-(def ^:private non-usdc-withdraw-symbols
-  (vec (keep (fn [{:keys [key symbol]}]
-               (when (not= :usdc key) symbol))
+(def ^:private non-usdc-withdraw-coins
+  (vec (keep (fn [{:keys [key symbol spot-coin]}]
+               (when (not= :usdc key)
+                 {:key key :coin (or spot-coin symbol)}))
              (assets-domain/withdraw-assets {}))))
 
 (def ^:private spot-holding-gen
@@ -253,7 +254,7 @@
   (cond
     (not present?) 0
     (= :available shape) (cents->amount total-cents)
-    :else (max 0 (- (cents->amount total-cents) (cents->amount hold-cents)))))
+    :else (cents->amount (max 0 (- total-cents hold-cents)))))
 
 (defn- row-annotation-matches?
   [row expected]
@@ -267,18 +268,18 @@
                 150
                 (prop/for-all [source withdrawable-source-gen
                                placement (gen/elements [:root :nested])
-                               holdings (gen/vector spot-holding-gen (count non-usdc-withdraw-symbols))]
-                  (let [holding-by-symbol (zipmap non-usdc-withdraw-symbols holdings)
+                               holdings (gen/vector spot-holding-gen (count non-usdc-withdraw-coins))]
+                  (let [holding-by-key (zipmap (map :key non-usdc-withdraw-coins) holdings)
                         state (assoc-in (withdraw-state {:mode :classic :placement placement :source source})
                                         [:spot :clearinghouse-state :balances]
-                                        (vec (keep (fn [[symbol holding]]
+                                        (vec (keep (fn [[{:keys [coin]} holding]]
                                                      (when (:present? holding)
-                                                       (holding-row symbol holding)))
-                                                   holding-by-symbol)))
-                        expected-for (fn [{:keys [key symbol]}]
+                                                       (holding-row coin holding)))
+                                                   (map vector non-usdc-withdraw-coins holdings))))
+                        expected-for (fn [{:keys [key]}]
                                        (if (= :usdc key)
                                          (source->expected-withdrawable source)
-                                         (holding-expected (get holding-by-symbol symbol))))
+                                         (holding-expected (get holding-by-key key))))
                         rows (availability/withdraw-assets state)
                         vm-rows (:withdraw-assets
                                  (funding-actions/funding-modal-view-model

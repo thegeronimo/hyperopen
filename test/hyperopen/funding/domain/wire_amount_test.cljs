@@ -55,6 +55,12 @@
   (is (= "0.12345678" (amounts/amount->text 0.12345678 8)))
   (is (= "0" (amounts/amount->text js/NaN))))
 
+(deftest total-minus-hold-is-exact-for-large-balances-test
+  (is (= 297580.82 (availability/derived-balance-row-available {:total "297580.91" :hold "0.09"})))
+  (is (= 12345678.12345678 (availability/derived-balance-row-available {:total "12345678.12345678" :hold "0"})))
+  (is (= 99.9 (availability/derived-balance-row-available {:total "100.1" :hold "0.2"})))
+  (is (= 99.9 (availability/derived-balance-row-available {:total 100.1 :hold 0.2}))))
+
 (deftest send-wires-the-typed-amount-floored-at-the-token-precision-test
   (testing "an 8-decimal full balance is sent exactly, not rounded above the max"
     (let [result (send-wire {:send-token hype-wire-id
