@@ -1,5 +1,6 @@
 (ns hyperopen.api.projections.orders-test
   (:require [cljs.test :refer-macros [deftest is]]
+            [hyperopen.account.rest-fill-aggregates :as rest-fill-aggregates]
             [hyperopen.api.projections.orders :as orders]))
 
 (deftest named-dex-snapshot-carries-its-request-time-only-when-given-test
@@ -50,3 +51,27 @@
            (get-in base [:orders :open-orders-hydrated?])))
     (is (= true
            (get-in per-dex [:orders :open-orders-hydrated?])))))
+
+(deftest a-rest-page-keeps-websocket-fills-that-arrived-while-it-was-in-flight-test
+  (let [earlier-ws {:tid 1 :coin "BTC" :oid 10 :time 1000}
+        arrived-ws {:tid 3 :coin "BTC" :oid 30 :time 4000}
+        same-instant-ws {:tid 6 :coin "SOL" :oid 60 :time 3500}
+        summarised-ws {:tid 4 :coin "ETH" :oid 40 :time 3500}
+        page [{:tid 5 :coin "ETH" :oid 40 :time 3500}
+              {:tid 2 :coin "BTC" :oid 20 :time 2000}]
+        state {:orders {:fills [arrived-ws same-instant-ws summarised-ws earlier-ws]}}
+        fills (get-in (orders/apply-user-fills-success state page) [:orders :fills])]
+    (is (= [3 6 5 2] (mapv :tid fills))
+        "rows from the page's newest instant on lead unless the page summarises their order; older rows go")
+    (is (= [2 3 5 6] (sort (mapv :tid (get-in (orders/apply-user-fills-success state "0xabc" page)
+                                            [:orders :fills])))))))
+
+(deftest a-second-rest-page-replaces-the-first-test
+  (let [first-page (get-in (orders/apply-user-fills-success {:orders {:fills []}}
+                                                            [{:tid 1 :coin "BTC" :oid 1 :time 1000}])
+                           [:orders :fills])
+        fills (get-in (orders/apply-user-fills-success {:orders {:fills first-page}}
+                                                       [{:tid 2 :coin "BTC" :oid 2 :time 900}])
+                      [:orders :fills])]
+    (is (= [2] (mapv :tid fills)))
+    (is (= [] (rest-fill-aggregates/outside-rest-aggregates fills [{:coin "BTC" :oid 2 :time 900}])))))

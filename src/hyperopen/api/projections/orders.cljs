@@ -52,10 +52,10 @@
   that is effective now: that history is a union of pages, so a late response
   for a previous account would otherwise stay mixed in for the session."
   ([state rows]
-   (assoc-in state [:orders :fills] (rest-fill-aggregates/mark-rest-rows rows)))
+   (update-in state [:orders :fills] rest-fill-aggregates/merge-rest-page rows))
   ([state requested-address rows]
    (let [effective (account-context/effective-account-address state)]
-     (cond-> (assoc-in state [:orders :fills] (rest-fill-aggregates/mark-rest-rows rows))
+     (cond-> (update-in state [:orders :fills] rest-fill-aggregates/merge-rest-page rows)
        (and (some? (chart-fill-history/normalize-address requested-address))
             (= (chart-fill-history/normalize-address requested-address)
                (chart-fill-history/normalize-address effective)))

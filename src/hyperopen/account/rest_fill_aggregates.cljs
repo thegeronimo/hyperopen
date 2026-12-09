@@ -38,3 +38,25 @@
     (if (empty? covered)
       (vec incoming)
       (filterv #(not (contains? covered (aggregate-key %))) incoming))))
+
+(defn- fill-time
+  [row]
+  (when (and (map? row) (number? (:time row)))
+    (:time row)))
+
+(defn merge-rest-page
+  "The rows `[:orders :fills]` holds once a REST page lands: the page, marked,
+  led by the websocket rows of `existing` that arrived while it was in
+  flight. Those are the unmarked rows no older than the newest page row whose
+  order instant no page row summarises."
+  [existing page]
+  (let [marked (mark-rest-rows page)]
+    (if-not (sequential? marked)
+      marked
+      (let [newest-page-time (reduce max 0 (keep fill-time marked))
+            arrived (filterv (fn [row]
+                               (and (not (rest-aggregate? row))
+                                    (when-let [time (fill-time row)]
+                                      (>= time newest-page-time))))
+                             existing)]
+        (into (outside-rest-aggregates marked arrived) marked)))))
