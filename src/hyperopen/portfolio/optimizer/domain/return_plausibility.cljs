@@ -134,7 +134,9 @@
   return's i-1, i, i+1 sweep, or - for a print lasting several bars - inside
   the run that print keeps once the sweep has settled its own sides. When
   neither or both runs close that way the evidence does not pick a side, and
-  both go."
+  both go. A run's closing step - the jump back to level - always goes: it is
+  corrupt whichever level is the true one, so a run kept as clean never lets
+  the jump into the next print through."
   [returns]
   (let [returns (vec returns)
         rejected (filterv #(implausible-return? (nth returns %)) (range (count returns)))
@@ -165,7 +167,10 @@
                                     settled)))]
     (into #{}
           (concat (mapcat (fn [idx] [(dec idx) idx (inc idx)]) rejected)
-                  (mapcat val (kept-runs in-other-print?))))))
+                  (mapcat val (kept-runs in-other-print?))
+                  (mapcat (fn [{:keys [forward backward]}]
+                            (keep peek [forward backward]))
+                          (vals runs-by-idx))))))
 
 (defn contaminated-return-indices
   "Indices to discard from a sequential return series in which the return at

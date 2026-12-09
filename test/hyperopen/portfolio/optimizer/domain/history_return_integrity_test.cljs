@@ -75,6 +75,11 @@
             (day-rows [[0 100] [1 101] [2 0.25] [3 102] [4 103] [5 104] [6 105]
                        [7 0.26] [8 0.27] [9 0.26] [10 106] [11 107]])))
         "the second collapse lasting several bars"))
+  (testing "a jump between two prints that each read the other's run as clean is still dropped"
+    (let [returns (history-series/simple-return-series
+                   (day-rows (map-indexed vector [40000 40000 40000 100 100 100 40000 40000 40000
+                                                  100 100 100 40000 40000 40000 100 100])))]
+      (is (not-any? #(>= (js/Math.abs %) 0.9) returns))))
   (testing "the point path drops the collapse leg before a rejected return"
     (let [points (mapv (fn [idx r] {:time-ms (inc idx) :return r}) (range) [0.01 -0.9999 9999.0 0.02 0.01])]
       (is (= {1 0.01 5 0.01} (calendar/point-return-map points)))))
