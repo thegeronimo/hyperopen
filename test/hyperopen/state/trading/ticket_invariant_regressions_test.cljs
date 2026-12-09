@@ -84,8 +84,9 @@
                         :asks [{:px ask :sz "100000000"}]}}
    :spot {:clearinghouse-state {:balances [{:coin "USDC" :total usdc :hold usdc-hold}
                                            {:coin "PURR" :total base :hold base-hold}]}}
-   :order-form (assoc (trading/default-order-form)
-                      :side side :type order-type :entry-mode order-type)
+   :order-form (cond-> (assoc (trading/default-order-form)
+                              :side side :type order-type :entry-mode order-type)
+                 (= :limit order-type) (assoc :price ask))
    :order-form-ui (assoc (trading/default-order-form-ui) :entry-mode order-type)
    :order-form-runtime (trading/default-order-form-runtime)})
 
@@ -107,11 +108,12 @@
 
 (deftest spot-order-at-100-percent-passes-the-affordability-gate-test
   (testing "an exact fit whose double product reads one ulp over"
-    (let [result (slider-at-100-gate {:ask "0.1" :usdc "1000.3" :sz-decimals 0})]
+    (let [result (slider-at-100-gate {:ask "0.1" :usdc "1000.3" :sz-decimals 0 :order-type :limit})]
       (is (= "10003" (:size result)))
       (is (= [] (:codes result)))))
   (testing "an exact fit whose available USDC reads one ulp under after the hold"
-    (let [result (slider-at-100-gate {:ask "1" :usdc "50.3" :usdc-hold "0.2" :sz-decimals 2})]
+    (let [result (slider-at-100-gate {:ask "1" :usdc "50.3" :usdc-hold "0.2" :sz-decimals 2
+                                      :order-type :limit})]
       (is (= "50.1" (:size result)))
       (is (= [] (:codes result)))))
   (testing "a 100% sell whose available base reads one ulp under after the hold"
@@ -119,6 +121,21 @@
                                       :sz-decimals 2 :side :sell})]
       (is (= "50.1" (:size result)))
       (is (= [] (:codes result))))))
+
+(deftest spot-market-buy-at-100-percent-is-affordable-at-the-price-it-is-sent-at-test
+  (let [state (spot-state {:ask "10" :usdc "1000" :sz-decimals 2})
+        transition (transitions/set-order-size-percent state 100)
+        state* (merge state (select-keys transition [:order-form :order-form-ui :order-form-runtime]))
+        form (trading/order-form-draft state*)
+        sent-price (js/parseFloat (:price (trading/apply-market-price state* form)))
+        size (js/parseFloat (:size form))]
+    (testing "the IOC goes out at the best ask raised by the default 5% slippage"
+      (is (= 10.5 sent-price)))
+    (testing "the size times that price fits the USDC available"
+      (is (= "95.23" (:size form)))
+      (is (<= (* size sent-price) 1000)))
+    (testing "and passes the ticket's own affordability gate"
+      (is (= [] (mapv :code (:errors (trading/submit-policy state* form {:mode :view}))))))))
 
 (deftest spot-order-one-lot-over-the-balance-is-still-refused-test
   (is (= [:spot/insufficient-usdc]

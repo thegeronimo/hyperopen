@@ -423,10 +423,21 @@
                (pos? mid-price))
       (canonical-order-price-string context mid-price))))
 
+(defn- spot-buy-sizing-price
+  "The price a spot buy's USDC must cover: for a market order the slippage-
+   bounded limit it is sent at, since the venue may hold the balance at that
+   price rather than at the fill; otherwise the reference price."
+  [context form ref-price]
+  (or (when (= :market (core/normalize-order-type (:type form)))
+        (some-> (apply-market-price context form) :price core/parse-num))
+      ref-price))
+
 (defn- max-order-base-size
   "Maximum order size in BASE units for the current side.
    - perp: notional capacity (available * leverage) / price
-   - spot buy: USDC available / price (no leverage)
+   - spot buy: USDC available / sizing price, where a market order is sized
+     at the limit it is sent at (no leverage; the fee is paid in the bought
+     token)
    - spot sell: base-token available (no leverage, no price division)
    Returns nil when it can't be computed (e.g. no reference price)."
   [context form]
@@ -435,9 +446,11 @@
       (if (= (:side form) :sell)
         (let [base-available (spot-base-available context)]
           (when (pos? base-available) base-available))
-        (when (and (number? ref-price) (pos? ref-price))
-          (let [usdc (spot-usdc-available context)]
-            (when (pos? usdc) (/ usdc ref-price)))))
+        (let [price (spot-buy-sizing-price context form ref-price)]
+          (when (and (number? price) (pos? price))
+            (let [usdc (spot-usdc-available context)]
+              (when (pos? usdc)
+                (/ usdc price))))))
       (let [available (available-to-trade context)
             leverage (core/normalize-ui-leverage context (:ui-leverage form))
             capacity (* available leverage)]

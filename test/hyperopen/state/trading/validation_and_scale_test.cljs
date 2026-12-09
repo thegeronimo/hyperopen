@@ -164,7 +164,7 @@
         committed (support/apply-order-form-transition
                    state0
                    (transitions/set-order-size-percent state0 100))
-        ticked (support/set-active-best-ask committed "1.05")
+        ticked (support/set-active-best-ask committed "1.10")
         frozen-form (trading/order-form-draft ticked)]
     (is (contains? (validation-codes
                     (trading/validate-order-form ticked frozen-form))
