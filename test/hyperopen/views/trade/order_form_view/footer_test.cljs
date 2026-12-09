@@ -46,3 +46,14 @@
     (is (= "79.00" (metric-value-text footer-node "End")))
     (is (contains? strings liquidation-price-tooltip-text))
     (is (contains? strings "Fees"))))
+
+(deftest footer-metrics-explains-an-unprojected-liquidation-price-test
+  (let [display {:liquidation-price "N/A"
+                 :liquidation-unprojected? true
+                 :order-value "$100.00"
+                 :fees {:effective "0.0450% / 0.0150%"}}
+        strings (set (collect-strings (footer/footer-metrics display true false false
+                                                             (footer/fee-row-copy (:fees display))
+                                                             nil)))]
+    (is (not (contains? strings liquidation-price-tooltip-text)))
+    (is (some #(re-find #"liquidated on the whole portfolio" %) strings))))

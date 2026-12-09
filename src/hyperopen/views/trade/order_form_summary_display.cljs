@@ -65,6 +65,7 @@
    {:available-to-trade (format-usdc (:available-to-trade summary))
     :current-position (format-position-label (:current-position summary) sz-decimals position-label)
     :liquidation-price (format-trade-price-or-na (:liquidation-price summary))
+    :liquidation-unprojected? (boolean (:liquidation-unprojected? summary))
     :order-value (format-currency-or-na (:order-value summary))
     :margin-required (format-currency-or-na (:margin-required summary))
     :slippage (format-slippage (:slippage-est summary) (:slippage-max summary))

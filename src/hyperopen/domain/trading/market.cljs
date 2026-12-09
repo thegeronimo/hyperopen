@@ -534,10 +534,11 @@
          margin-required (when (and (not spot?) (not portfolio-margin?) (number? order-value) (pos? leverage))
                            (/ order-value leverage))
          position (current-position-summary context)
+         liquidation-projectable? (not (or portfolio-margin? (unified-account-mode? context)))
          liquidation-price (when-not spot?
                              (liquidation/order-liquidation-price
                               context form ref-price (position-for-market context)
-                              (not (or portfolio-margin? (unified-account-mode? context)))))
+                              liquidation-projectable?))
          market-order? (= :market requested-type)
          slippage-est (if market-order?
                         (market-slippage-estimate-pct context form)
@@ -548,6 +549,10 @@
       :order-value order-value
       :margin-required margin-required
       :liquidation-price liquidation-price
+      :liquidation-unprojected? (and (not spot?)
+                                     (not liquidation-projectable?)
+                                     (number? size)
+                                     (pos? size))
       :slippage-est slippage-est
       :slippage-max core/default-max-slippage-pct
       :fees (fee-quote fee-context*)})))

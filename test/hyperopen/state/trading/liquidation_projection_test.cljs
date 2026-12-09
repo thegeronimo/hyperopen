@@ -69,3 +69,11 @@
         half (liquidation/liquidation-price {:size 2 :order-size -1 :price 100 :max-leverage 40
                                              :leverage 10 :margin-mode :isolated :position-margin 20})]
     (is (near? full half 1e-3) "halving the size and its margin leaves the price where it was")))
+
+(deftest a-unified-account-flags-the-order-it-cannot-project-test
+  (let [state (assoc (btc-state []) :account {:mode :unified})
+        summary (trading/order-summary state (form :sell "0.01" :cross 20))]
+    (is (nil? (:liquidation-price summary)))
+    (is (true? (:liquidation-unprojected? summary)))
+    (is (false? (:liquidation-unprojected? (trading/order-summary state (form :sell "" :cross 20)))))
+    (is (false? (:liquidation-unprojected? (trading/order-summary (btc-state []) (form :sell "0.01" :cross 20)))))))

@@ -4,6 +4,9 @@
 (def ^:private liquidation-price-tooltip
   "Position risk is low, so there is no liquidation price for the time being. Note that increasing the position or reducing the margin will increase the risk.")
 
+(def ^:private unprojected-liquidation-tooltip
+  "Unified and portfolio margin accounts are liquidated on the whole portfolio, so the ticket does not project a liquidation price for this order. Watch the account ratio below instead.")
+
 (defn submit-row [{:keys [submitting? submit-disabled? submit-tooltip
                           submit-label submitting-label submit-recap on-submit]}]
   [:div {:class ["relative" "group"]
@@ -145,8 +148,9 @@
 (defn footer-metrics
   [display show-liquidation-row? show-margin-row? show-slippage-row? fee-copy scale-preview-lines]
   (let [liquidation-price (:liquidation-price display)
-        liquidation-tooltip (when (= liquidation-price "N/A")
-                              liquidation-price-tooltip)]
+        liquidation-tooltip (cond
+                              (:liquidation-unprojected? display) unprojected-liquidation-tooltip
+                              (= liquidation-price "N/A") liquidation-price-tooltip)]
     (into
      [:div {:class ["border-t" "border-base-300" "pt-2" "space-y-1.5" "sm:pt-2.5" "sm:space-y-2"]}]
      (concat

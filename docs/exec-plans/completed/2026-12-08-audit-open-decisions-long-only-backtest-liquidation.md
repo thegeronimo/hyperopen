@@ -58,3 +58,12 @@ Durable context: on 2026-12-08 the maintainer asked for work to continue through
 - [x] Backtest floor at total loss.
 - [x] Post-fill liquidation projection.
 - [x] history-5 kept, with reasons.
+
+## Browser check (2026-12-08)
+
+Spectating public mainnet accounts on the dev build:
+
+- Unified account, HYPE cross short, no order: the ticket showed $90.42, the exchange's own liquidationPx.
+- Classic account, 10M USDC BTC short at 47,399 over an existing 0.3 BTC cross long: $56,647.63, equal to the hand formula from the app's account value (2,166,143.53) and cross maintenance (68,677.69).
+- Classic account, 10,000 USDC ETH isolated 20x long at 1,432.30 (maxLeverage 25): $1,388.45, equal to the hand formula.
+- Unified account with an order: the blank price carried the "position risk is low" tooltip, which read as a safety claim. The summary now flags `:liquidation-unprojected?` and the footer says the ticket does not project a price for unified and portfolio-margin accounts.

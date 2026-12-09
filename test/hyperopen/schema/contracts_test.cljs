@@ -28,6 +28,7 @@
                   :display {:available-to-trade "0.00 USDC"
                             :current-position "0.0000 BTC"
                             :liquidation-price "N/A"
+                            :liquidation-unprojected? false
                             :order-value "N/A"
                             :margin-required "N/A"
                             :slippage "Est 0.0000% / Max 8.00%"
