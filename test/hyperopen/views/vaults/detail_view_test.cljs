@@ -317,7 +317,10 @@
     (is (contains? text "Time in Market"))
     (is (some? time-in-market-row))
     (is (nil? sharpe-row))
-    (is (nil? max-drawdown-row))))
+    (is (some #{"0.00%"} (collect-strings (find-first-node max-drawdown-row
+                                                          #(= "vault-detail-performance-metric-max-drawdown-vault-value"
+                                                              (get-in % [1 :data-role])))))
+        "a vault that never fell shows a 0% drawdown, not a hidden row")))
 
 (deftest vault-detail-view-renders-background-benchmark-sync-banner-when-history-is-pending-test
   (let [state (-> sample-state
