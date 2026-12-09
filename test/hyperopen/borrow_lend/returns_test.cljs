@@ -143,3 +143,17 @@
     (is (= :7d (:id week)))
     (is (approx= (* 6.5 24) (:hours week) 1e-9))
     (is (approx= 6.5 (:interest week) 1e-9))))
+
+(deftest interest-on-a-dust-balance-stays-out-of-the-realized-rate-test
+  (let [rate 0.00001
+        after-three-hours (* 100 (js/Math.pow (+ 1 rate) 3))
+        sim (simulate {:rate rate :hours 5 :start 100 :deposits {3 (- 0.005 after-three-hours)}})
+        {:keys [status periods]} (run sim)
+        {:keys [realized-apy interest hours]} (last periods)]
+    (is (= :ok status))
+    (testing "the two hours on a half-cent balance add no balance-hours"
+      (is (= 3 hours)))
+    (testing "the rate is the rate paid on the supplied balance"
+      (is (approx= (* rate 8760) realized-apy 1e-12)))
+    (testing "the dust interest still counts as interest received"
+      (is (approx= (reduce + (map :supply (:interest sim))) interest 1e-12)))))

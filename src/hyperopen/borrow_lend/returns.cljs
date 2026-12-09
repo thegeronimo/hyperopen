@@ -118,13 +118,19 @@
 
 (defn- summarize
   "Totals over the exposure rows after `from-ms`, prorating a row that
-  straddles it."
+  straddles it. Interest from a row with no supplied balance behind it counts
+  in `:interest` but not in `:realized-apy`, whose denominator it adds
+  nothing to."
   [rows from-ms]
   (let [weighted (keep (fn [row]
                          (let [w (in-window from-ms row)]
                            (when (pos? w) [w row])))
                        rows)
         interest (reduce + 0 (map (fn [[w row]] (* w (:interest row))) weighted))
+        accrued-interest (reduce + 0 (keep (fn [[w row]]
+                                             (when (pos? (:hours row))
+                                               (* w (:interest row))))
+                                           weighted))
         hours (reduce + 0 (map (fn [[w row]] (* w (:hours row))) weighted))
         balance-hours (reduce + 0 (map (fn [[w row]] (* w (:balance row) (:hours row))) weighted))]
     (when (pos? hours)
@@ -132,7 +138,7 @@
        :hours hours
        :avg-balance (/ balance-hours hours)
        :realized-apy (when (pos? balance-hours)
-                       (/ (* interest hours-per-year) balance-hours))})))
+                       (/ (* accrued-interest hours-per-year) balance-hours))})))
 
 (defn realized-returns
   "Realized returns for one supplied token.
