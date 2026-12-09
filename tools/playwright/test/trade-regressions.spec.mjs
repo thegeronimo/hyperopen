@@ -1935,7 +1935,7 @@ test("two-sided outcome side selector switches chart and order book market @regr
   await expect(sides.filter({ hasText: "San Antonio" })).toHaveAttribute("aria-pressed", "true");
   await expect(orderForm.getByText("Pick a side", { exact: true })).toBeVisible();
   await expect(orderForm.getByRole("tab", { name: "Sell", exact: true })).toHaveCount(0);
-  await expect(page.locator('[data-parity-id="orderbook-panel"]')).toContainText("0.3724");
+  await expect(page.locator('[data-parity-id="orderbook-panel"]')).toContainText("37.240");
 
   await sides.filter({ hasText: "New York" }).click();
   await waitForIdle(page, { quietMs: 250, timeoutMs: 6_000, pollMs: 50 });
@@ -1943,8 +1943,8 @@ test("two-sided outcome side selector switches chart and order book market @regr
   await waitForIdle(page, { quietMs: 150, timeoutMs: 4_000, pollMs: 50 });
 
   await expect(sides.filter({ hasText: "New York" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator('[data-parity-id="orderbook-panel"]')).toContainText("0.6176");
-  await expect(page.locator('[data-parity-id="orderbook-panel"]')).not.toContainText("0.3724");
+  await expect(page.locator('[data-parity-id="orderbook-panel"]')).toContainText("61.760");
+  await expect(page.locator('[data-parity-id="orderbook-panel"]')).not.toContainText("37.240");
   await expect.poll(async () => {
     return page.evaluate(() => {
       const c = globalThis.cljs?.core;
@@ -2034,7 +2034,7 @@ test("outcome market tooltip uses adaptive readable width and glows on hover @re
   const summary = tooltip.locator('[data-role="outcome-tooltip-summary-scroll"]');
   await expect(summary).toContainText("If BTC settles above 78213, YES pays $1.");
   await expect(tooltip.getByText("$1.00")).toBeVisible();
-  await expect(tooltip.getByText("Payouts are in USDH. Venue: Hyperliquid.")).toBeVisible();
+  await expect(tooltip.getByText("Payouts are in USDC. Venue: Hyperliquid.")).toBeVisible();
   await expect(tooltip.getByText("Learn more")).toHaveCount(0);
 });
 
@@ -2137,7 +2137,7 @@ test("outcome market tooltip scrolls long outcome details without becoming narro
   expect(geometry.scrollOverflowY).toBe("auto");
   expect(geometry.scrollScrollHeight).toBeGreaterThan(geometry.scrollClientHeight);
   expect(geometry.footerBottom).toBeLessThanOrEqual(geometry.panelBottom);
-  await expect(scrollContainer).toContainText("Payouts are in USDH.");
+  await expect(scrollContainer).toContainText("Payouts are in USDC.");
 });
 
 test("disconnected stop spectate clears stale account surfaces @regression", async ({ page }) => {
