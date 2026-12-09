@@ -30,7 +30,7 @@
   [mode]
   (let [funded (assoc-in (fixture/state) [:router :path] "/portfolio")]
     (-> (merge portfolio-support/sample-state
-               (select-keys funded [:wallet :spot :webdata2 :asset-selector :hyperevm :router]))
+               (select-keys funded [:wallet :spot :webdata2 :asset-selector :hyperevm :router :borrow-lend]))
         (assoc :account {:mode mode}))))
 
 (defn- with-vaults
