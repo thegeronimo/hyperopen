@@ -15,14 +15,13 @@ Red checks:
 
 - trading-core-7 already passed: an earlier high-severity fix had covered it.
 - funding-transfers-7 was stale. cd5b38983 already reads the Unit spot coin (UBTC) for withdraw availability.
-- 39 were live. After the second decision follow-up, 33 are fixed as stated and 6 are partly addressed. None are held.
+- 39 were live. After the third decision follow-up, 34 are fixed as stated and 5 are partly addressed. None are held.
   - The first pass reported "34 fixed, 5 partial, 4 untouched", which sums to 43. The correct first-pass count was 30 fixed, 5 partial and 4 untouched.
 - Partly addressed:
   - trading-core-3: the displayed max now matches what is sent. The 5% default stays. The estimate's reference price is left open.
   - trading-core-9: only float slack is fixed. The finding's own case, size × the slippage-raised IOC price (and margin + fee) exceeding the balance, is not addressed.
   - account-equity-9: daily rows are fixed. The tolerance shadow is left, as recommended.
   - fills-ledger-12: the misleading copy is fixed. The mixed-market grouping the finding objected to is kept.
-  - portfolio-metrics-5: a flow that swamps a dust balance is fixed. A dust balance with no flow still records its raw ratio.
   - portfolio-metrics-8: on a sampled balance curve the window base is now the curve at the boundary, so a sample on the boundary is the base. Between samples the base is an estimate, so dropping a pre-window sample can still move a window's return.
 
 | Commit | Findings |
@@ -41,6 +40,7 @@ Red checks:
 | d9b50e6e6, edefec1e3 | vol-range-plan-3 (perp dex on disabled accounts) |
 | a45cadeff | portfolio-metrics-8 (window base at the boundary) |
 | bd576aaae | portfolio-metrics-9 (popover rebate scaling) |
+| 10d36d8c9 | portfolio-metrics-5 (periods starting under $1 record 0) |
 
 ## Behaviour changes worth knowing
 
@@ -55,7 +55,7 @@ Red checks:
 - Send and Hyperunit-withdraw payloads now carry the token's spotMeta `weiDecimals` precision. This is not verified against the venue.
 - The vault deposit modal states the policy lock-up (1 day, 4 for HLP) whatever the depositor's history.
 - Every tear sheet built by the metrics engine (portfolio, vaults, optimizer) shows a never-falling series as a 0% max drawdown over 0 days, flagged low-confidence where the drawdown gate says so. The row used to be hidden.
-- A period that starts from a balance under $1 and takes in a flow larger than half that balance now counts as 0, not as a huge return.
+- A period that starts from a balance under $1 counts as 0, with or without a flow. It used to record its raw ratio, e.g. +40,000% from $0.001 to $0.401.
 - MTD, 3M, 6M, YTD, 1Y and the 3/5/10-year annualized rows on a supplied balance curve (portfolio, vaults, optimizer tear sheets) start from the curve at the window boundary. The value there is compounded at a steady rate between the samples on either side. They used to start from the last sample before the boundary, up to 14 days early on HLP's all-time history. Rows rebuilt from daily returns keep counting a day stamped inside the window in full.
 - The fee-schedule popover scales the maker rebate as Hyperliquid's fee docs and the order ticket do (stable pair ×0.2, growth mode ×0.1, aligned quote ×1.5), and then adds it to each row's maker fee. This replaces the flat rebate copied from Hyperliquid's own popover on 2026-04-17, and the popover's figures will now differ from Hyperliquid's popover on those market types.
 
@@ -70,7 +70,7 @@ Applied:
 - trading-core-3 default: stays at 5%. No code change.
 
 Applied in part:
-- portfolio-metrics-5 (7d3156231): the flow screen divides by the real starting balance instead of `max(balance, 1)`, so a flow that swamps a dust balance makes the period indeterminate. A dust balance with no flow still records its raw ratio; a test pins that. Counting periods that start below $1 as 0 is a further decision. The Lean model's denominator follows: positive balance, else 0. Its whole-dollar vectors are unchanged, since every balance at or below zero already returned 0. `formal:sync` and `formal.clj verify` pass.
+- portfolio-metrics-5 (7d3156231): the flow screen divides by the real starting balance instead of `max(balance, 1)`, so a flow that swamps a dust balance makes the period indeterminate. A dust balance with no flow still records its raw ratio; a test pins that. On 2026-12-09 the maintainer chose to count periods that start below $1 as 0 (10d36d8c9). The Lean model's denominator follows: positive balance, else 0. Its whole-dollar vectors are unchanged, since every balance at or below zero already returned 0. `formal:sync` and `formal.clj verify` pass.
 
 Held after the first follow-up, then applied at the maintainer's request on 2026-12-09:
 - portfolio-metrics-8 (a45cadeff): a flat "base row more than 7 days old" rule would have hidden 6M, 1Y and 3Y on vault all-time histories. HLP's all-time series is sampled every 14 days, and on 2026-12-08 those base rows were 12.1 days before their boundaries. Instead, a series supplied as cumulative rows interpolates its base at the boundary geometrically between the samples on either side. Rows rebuilt from daily returns are left alone, so the QuantStats-parity and timestamp-anchor tests hold. Tests: a fortnightly steady series gives the steady rate from the boundary for 6M and 1Y, and a sample on the boundary is the MTD base. Both fail with interpolation switched off.
@@ -85,17 +85,20 @@ Still open from the first pass:
 - opt-history-13: the shock is in equity-weight units with gross preserved. A cash-funded or gross-scaled shock are the alternatives.
 - fills-ledger-12: mixed-market consolidation is kept, as the toast ExecPlan designs it.
 
-## Follow-ups noted, not done
+## Follow-ups noted, then done on 2026-12-09
 
-- `utils/parse` `escape-regexp-literal` never strips a "." group separator, so de-DE "1.234,56" is rejected.
-- fills-ledger-3: in the reverse race, a REST page replacing `[:orders :fills]` drops websocket rows that arrived during the request.
-- `state/batch-coverage` and the slice's `:batch-available-pools` are unused in src.
+- 4065404ad: `utils/parse` escaped the group symbol with two backslashes, so a "." separator never matched and de-DE "1.234,56" was rejected. Symbols are now replaced as literal strings.
+- 91db2d9c9 (fills-ledger-3 reverse race): a REST fills page keeps the websocket rows no older than its newest row, unless a page row already summarises their order instant.
+- 090b03710: removed `state/batch-coverage` and the slice's `:batch-available-pools`; `state/batch-available-pools` stays, as the plan uses it.
+
+Each fix's new test fails with its source change reversed, except the removal, which has none.
 
 ## Validation
 
 - `npm run gates` and `npm run test:vol-range` were run on the final tree.
 - The decision follow-up was red-checked: each new test fails with its source change reversed.
 - Browser, read-only spectate: HLP's deposit modal reads "The deposit lock-up period is 4 days." The 0% drawdown row is unit-tested only.
+- After the third follow-up (dust periods and the three noted bugs): `npm run gates` passed 34/34 (8,813 tests in `npm test`) and `npm run test:vol-range` ran 1,666 tests with 0 failures. `formal.clj verify` passes for portfolio-returns-estimator; the Lean model works in whole dollars, where a balance below $1 already returns 0, so it is unchanged.
 - After the 2026-12-09 follow-up: `npm run gates` passed 34/34 and `npm run test:vol-range` ran 1,666 tests with 0 failures. No vault or tear-sheet view test moved. The Playwright fee-schedule assertion was updated but not run.
 - After the decision follow-up: `npm run gates` passed 34/34 (9,637 tests) and `npm run test:vol-range` ran 1,666 tests with 0 failures. Three vault-page view tests that pinned the old lock-up and the hidden drawdown row were updated (53c04c404).
 - `npm run gates`: 34/34 pass (9,629 tests). `npm run test:vol-range`: 1,663 tests, 0 failures.
