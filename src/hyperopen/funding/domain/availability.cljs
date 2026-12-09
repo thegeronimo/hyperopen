@@ -25,7 +25,7 @@
         hold (amounts/parse-num (:hold row))]
     (when (amounts/finite-number? total)
       (if (amounts/finite-number? hold)
-        (- total hold)
+        (amounts/clean-float-noise (- total hold))
         total))))
 
 (defn balance-row-available

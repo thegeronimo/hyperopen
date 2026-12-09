@@ -137,12 +137,13 @@
                  :protocol-address "bc1qprotocol"
                  :source-address "0xabc"
                  :destination-address "0xdestination"}
-                @withdraw-opts))
+                (dissoc @withdraw-opts :not-before-ms)))
+         (is (number? (:not-before-ms @withdraw-opts)))
          (is (= {:asset-key :btc
                  :protocol-address "bc1qprotocol"
                  :source-address nil
                  :destination-address "0xabc"}
-                @deposit-opts))
+                (dissoc @deposit-opts :not-before-ms)))
          (done))
        0))))
 

@@ -120,6 +120,26 @@
                               str/upper-case))
         mainnet-usdc-token)))
 
+(defn- entry-wei-decimals
+  [entry]
+  (let [value (or (:weiDecimals entry) (get entry "weiDecimals"))]
+    (when (and (number? value) (js/Number.isInteger value) (<= 0 value 18))
+      value)))
+
+(defn wei-decimals
+  "`weiDecimals` of the spotMeta token named by `{:coin :token}` (matched the
+   way `resolve-with` matches), or nil when spot metadata has not loaded or
+   names no such token."
+  [state {:keys [coin token]}]
+  (let [index (token-index token)
+        names (set (keep #(some-> % str/upper-case)
+                         [(token-symbol token) (non-blank-text coin)]))]
+    (or (when (some? index)
+          (some #(when (= index (entry-index %)) (entry-wei-decimals %))
+                (meta-tokens state)))
+        (some #(when (contains? names (entry-name %)) (entry-wei-decimals %))
+              (meta-tokens state)))))
+
 (defn wire-token-id
   "Wire token id for `{:coin :token}` read from app `state`, or nil.
 

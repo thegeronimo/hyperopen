@@ -36,16 +36,43 @@
       (timestamp->ms (:op-created-at op))
       0))
 
+(def operation-clock-skew-tolerance-ms
+  "How far before the local start of polling a Hyperunit operation may be
+   stamped and still count as the one being polled for, allowing for the gap
+   between the local clock and Hyperunit's."
+  120000)
+
+(defn- op-created-ms
+  [op]
+  (or (timestamp->ms (:op-created-at op))
+      (timestamp->ms (:state-started-at op))
+      (timestamp->ms (:state-updated-at op))))
+
+(defn- created-since?
+  [not-before-ms op]
+  (let [created-ms (op-created-ms op)]
+    (or (not (number? not-before-ms))
+        (nil? created-ms)
+        (>= created-ms (- not-before-ms operation-clock-skew-tolerance-ms)))))
+
 (defn select-operation
-  [operations {:keys [asset-key protocol-address source-address destination-address]}]
+  "The Hyperunit operation a deposit or withdrawal is tracking: the latest
+   one for the asset, preferring a protocol-address match, then source and
+   destination, then either. With `:not-before-ms` (when polling started),
+   operations stamped before it are ignored, so an earlier operation at a
+   reused address is never mistaken for the new one. An operation with no
+   timestamp at all cannot be dated and is kept."
+  [operations {:keys [asset-key protocol-address source-address destination-address
+                      not-before-ms]}]
   (let [asset-token (some-> asset-key name canonical-token)
         protocol-token (canonical-token protocol-address)
         source-token (canonical-token source-address)
         destination-token (canonical-token destination-address)
         for-asset (->> (or operations [])
                        (filter (fn [op]
-                                 (= asset-token
-                                    (canonical-token (:asset op)))))
+                                 (and (= asset-token
+                                         (canonical-token (:asset op)))
+                                      (created-since? not-before-ms op))))
                        vec)
         protocol-matches (if (seq protocol-token)
                            (filterv #(= protocol-token

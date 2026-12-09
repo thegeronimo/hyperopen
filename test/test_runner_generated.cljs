@@ -205,6 +205,7 @@
             [hyperopen.funding.domain.evm-transfer-amounts-test]
             [hyperopen.funding.domain.evm-transfer-preview-test]
             [hyperopen.funding.domain.hyperunit-fee-test]
+            [hyperopen.funding.domain.lifecycle-operations-test]
             [hyperopen.funding.domain.named-dex-transfer-preview-test]
             [hyperopen.funding.domain.policy-preview-test]
             [hyperopen.funding.domain.policy-test]
@@ -214,6 +215,7 @@
             [hyperopen.funding.domain.transfer-review-fixes-test]
             [hyperopen.funding.domain.transfer-route-test]
             [hyperopen.funding.domain.transfer-run-test]
+            [hyperopen.funding.domain.wire-amount-test]
             [hyperopen.funding.effects-api-wrappers-test]
             [hyperopen.funding.effects.common-test]
             [hyperopen.funding.effects.facade-test]
@@ -1403,6 +1405,7 @@
              'hyperopen.funding.domain.evm-transfer-amounts-test
              'hyperopen.funding.domain.evm-transfer-preview-test
              'hyperopen.funding.domain.hyperunit-fee-test
+             'hyperopen.funding.domain.lifecycle-operations-test
              'hyperopen.funding.domain.named-dex-transfer-preview-test
              'hyperopen.funding.domain.policy-preview-test
              'hyperopen.funding.domain.policy-test
@@ -1412,6 +1415,7 @@
              'hyperopen.funding.domain.transfer-review-fixes-test
              'hyperopen.funding.domain.transfer-route-test
              'hyperopen.funding.domain.transfer-run-test
+             'hyperopen.funding.domain.wire-amount-test
              'hyperopen.funding.effects-api-wrappers-test
              'hyperopen.funding.effects.common-test
              'hyperopen.funding.effects.facade-test

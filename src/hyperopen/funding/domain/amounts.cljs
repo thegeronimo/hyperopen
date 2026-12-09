@@ -1,6 +1,7 @@
 (ns hyperopen.funding.domain.amounts
   (:require [clojure.string :as str]
             [hyperopen.domain.trading :as trading-domain]
+            [hyperopen.hyperevm.domain.units :as units]
             [hyperopen.i18n.locale :as i18n-locale]
             [hyperopen.utils.parse :as parse-utils]))
 
@@ -20,11 +21,40 @@
        (js/isFinite value)
        (not (js/isNaN value))))
 
+(def default-wire-decimals
+  "Decimals a funding amount carries on the wire when its asset names no
+   precision of its own: the USDC precision."
+  6)
+
+(def ^:private float-noise-decimals
+  "Decimals kept when reading a JS number as decimal text. HyperCore reports
+   at most 10 fractional digits, so float noise below that is dropped."
+  10)
+
 (defn amount->text
+  "A non-negative amount as decimal text FLOORED to `decimals` (default 6), so
+   the text never exceeds the amount and never rounds up to a larger value.
+   \"0\" for anything that is not a finite number."
+  ([value]
+   (amount->text value default-wire-decimals))
+  ([value decimals]
+   (or (when (finite-number? value)
+         (some-> (.toFixed (max 0 value) float-noise-decimals)
+                 (units/floor-to-decimals decimals)))
+       "0")))
+
+(defn clean-float-noise
+  "`value` with float noise past the tenth decimal removed
+   (99.89999999999999 -> 99.9), or `value` itself when it is not finite."
   [value]
   (if (finite-number? value)
-    (trading-domain/number->clean-string (max 0 value) 6)
-    "0"))
+    (js/parseFloat (.toFixed value float-noise-decimals))
+    value))
+
+(defn smallest-amount-text
+  "The smallest positive amount at `decimals` (6 -> \"0.000001\")."
+  [decimals]
+  (units/format-units (js/BigInt 1) decimals))
 
 (def ^:private canonical-amount-pattern
   #"^\d*(?:\.\d*)?$")
@@ -62,6 +92,19 @@
       (let [parsed (js/parseFloat text)]
         (when (finite-number? parsed)
           parsed)))))
+
+(defn wire-amount-text
+  "Typed amount text FLOORED to `decimals` exactly, as the decimal text an
+   exchange action carries, or nil when the text is not a canonical amount."
+  [input decimals]
+  (let [text (normalize-amount-input input)]
+    (when (and (re-matches canonical-amount-pattern text)
+               (re-find #"\d" text))
+      (units/floor-to-decimals text decimals))))
+
+(defn positive-amount-text?
+  [text]
+  (boolean (some-> (parse-input-amount text) pos?)))
 
 (def ^:private locale-decimal-symbol
   (memoize
