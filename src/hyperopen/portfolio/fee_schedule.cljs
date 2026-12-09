@@ -374,12 +374,6 @@
         (update :taker positive-fee-discount discount)
         (update :maker positive-fee-discount discount))))
 
-(defn- apply-maker-rebate-adjustment
-  [maker-rebate-tier row]
-  (if-let [maker-adjustment (option-maker-adjustment maker-rebate-tier)]
-    (update row :maker + maker-adjustment)
-    row))
-
 (defn- apply-referral-discount
   [referral-discount row]
   (let [discount (option-discount referral-discount-options referral-discount)]
@@ -387,23 +381,37 @@
         (update :taker positive-fee-discount discount)
         (update :maker positive-fee-discount discount))))
 
-(defn- apply-market-type
-  [market-type active-context row]
+(defn- market-fee-modifiers
+  [market-type active-context]
   (let [market-type* (available-market-type market-type active-context)
         spot? (contains? #{:spot
                            :spot-stable-pair
                            :spot-aligned-quote
                            :spot-aligned-stable-pair}
                          market-type*)]
-    (trading-fees/adjust-percentage-rates
-     row
-     {:market-type (if spot? :spot :perp)
-      :stable-pair? (market-type-stable-pair? market-type*)
-      :deployer-fee-scale (when (hip3-market-type? market-type*)
-                            (or (:deployer-fee-scale active-context)
-                                default-hip3-deployer-fee-scale))
-      :growth-mode? (market-type-growth-mode? market-type*)
-      :extra-adjustment? (market-type-aligned-quote? market-type*)})))
+    {:market-type (if spot? :spot :perp)
+     :stable-pair? (market-type-stable-pair? market-type*)
+     :deployer-fee-scale (when (hip3-market-type? market-type*)
+                           (or (:deployer-fee-scale active-context)
+                               default-hip3-deployer-fee-scale))
+     :growth-mode? (market-type-growth-mode? market-type*)
+     :extra-adjustment? (market-type-aligned-quote? market-type*)}))
+
+(defn- apply-market-type
+  [modifiers row]
+  (trading-fees/adjust-percentage-rates row modifiers))
+
+(defn- apply-maker-rebate
+  "Adds the selected maker rebate to each row's maker fee. The rebate is
+  scaled as Hyperliquid's fee formula scales a negative maker rate: by the
+  stable-pair, growth-mode and aligned-quote multipliers, and not by staking,
+  referral or the deployer's share."
+  [maker-rebate-tier modifiers row]
+  (if-let [maker-adjustment (option-maker-adjustment maker-rebate-tier)]
+    (update row :maker +
+            (:maker (trading-fees/adjust-percentage-rates {:taker 0 :maker maker-adjustment}
+                                                          modifiers)))
+    row))
 
 (defn fee-schedule-rows
   ([market-type]
@@ -417,6 +425,7 @@
          referral-discount* (normalize-referral-discount referral-discount)
          staking-tier* (normalize-staking-tier staking-tier)
          maker-rebate-tier* (normalize-maker-rebate-tier maker-rebate-tier)
+         modifiers (market-fee-modifiers market-type* active-context)
          base-rates (if (or (= :perps market-type*)
                             (hip3-market-type? market-type*))
                       perps-rates
@@ -424,9 +433,9 @@
      (mapv (fn [index row]
              (let [row* (->> row
                              (apply-staking-tier staking-tier*)
-                             (apply-market-type market-type* active-context)
+                             (apply-market-type modifiers)
                              (apply-referral-discount referral-discount*)
-                             (apply-maker-rebate-adjustment maker-rebate-tier*))]
+                             (apply-maker-rebate maker-rebate-tier* modifiers))]
                {:tier (str index)
                 :volume (nth volume-thresholds index)
                 :taker (format-rate (:taker row*))

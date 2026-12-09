@@ -3379,7 +3379,7 @@ test("portfolio fee schedule opens, switches market type, and restores focus @re
 
   await expect(marketTrigger).toContainText("Spot + Aligned Quote + Stable Pair");
   await expect(tierZero).toContainText("0.0065%");
-  await expect(tierZero).toContainText("0.0026%");
+  await expect(tierZero).toContainText("0.004%");
 
   await closeButton.click();
   await waitForIdle(page, { quietMs: 150, timeoutMs: 3_000, pollMs: 50 });
