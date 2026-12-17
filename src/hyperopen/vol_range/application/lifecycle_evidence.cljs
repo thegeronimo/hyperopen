@@ -83,6 +83,22 @@
           grid
           (vals (:operations grid))))
 
+(defn settle-terminal-cancels
+  "Reconcile cancel replies with final outcomes already recorded for the
+  same orders. Keep the original evidence times and any in-flight operations."
+  [grid]
+  (let [legs (filter #(and (:cancel-state %)
+                           (= :terminal (:order-state %))
+                           (contains? #{:canceled :filled :rejected :not-sent} (:terminal-reason %)))
+                     (vals (:legs grid)))]
+    (if (seq legs)
+      (refresh-operations
+       (reduce (fn [g leg]
+                 (let [at (max (or (:last-evidence-at-ms leg) 0) (or (:cancel-updated-at-ms leg) 0))]
+                   (assoc-in g [:legs (:cloid leg)] (terminal leg (:terminal-reason leg) at))))
+               grid legs))
+      grid)))
+
 (defn- apply-leg-result [leg {:keys [placement-state order-state oid filled-base reason]} at-ms]
   (let [oid (oid-string oid)
         current (:placement-state leg)]
@@ -231,8 +247,8 @@
                                        (terminal :canceled received-at-ms))
                              received-at-ms)
             :rejected (if (contains? #{:pending :unknown} (:placement-state leg))
-                        (touch g leg (assoc leg :placement-state :rejected :order-state :terminal
-                                            :terminal-reason :rejected :reason status)
+                        (touch g leg (terminal (assoc leg :placement-state :rejected :reason status)
+                                               :rejected received-at-ms)
                                received-at-ms)
                         g)
             :unknown-oid (assoc-in g [:legs (:cloid leg) :unknown-oid-at-ms] received-at-ms)

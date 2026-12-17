@@ -4,6 +4,7 @@
   cancel/fill race behaviour. VR-06, VR-09, VR-11, VR-13 to VR-17."
   (:require [cljs.test :refer-macros [async deftest is testing]]
             [hyperopen.platform.locks :as locks]
+            [hyperopen.vol-range.application.dock-model :as dock]
             [hyperopen.vol-range.application.journal-records :as jr]
             [hyperopen.vol-range.application.lifecycle :as lifecycle]
             [hyperopen.vol-range.fixtures :as fixtures]
@@ -194,6 +195,60 @@
                                   (is (= :filled (get-in grid [:legs (:cloid leg) :terminal-reason])))
                                   (is (= :closed status))
                                   (done)))))))
+          (.catch (fail done))))))
+
+(deftest manual-cancel-then-status-before-ladder-cancel-reply-test
+  (async done
+    (let [s (fresh)
+          deps (sim/deps s)
+          before-reply! (fn [reply]
+                          (-> (ex/reconcile! deps (first (jr/grids (sim/records s) nil)))
+                              (.then (fn [{:keys [counts status]}]
+                                       (is (= 4 (:canceled counts)))
+                                       (is (= :canceling status) "the send is still in flight")
+                                       reply))))
+          delayed-send! (fn [action opts] (.then ((:send! deps) action opts) before-reply!))]
+      (swap! s assoc :draft (assoc-in fixtures/draft-13-2 [:sell :enabled?] false))
+      (-> (place! s)
+          (.then (fn [{:keys [grid]}]
+                   (let [oid (:oid (first (vals (:orders @s))))]
+                     (swap! s assoc-in [:orders oid :status] "canceled")
+                     (ex/reconcile! deps grid))))
+          (.then (fn [{:keys [grid counts reads]}]
+                   (is (= 1 (:status-lookups reads)))
+                   (is (= {:live 3 :canceled 1 :checking 0} (select-keys counts [:live :canceled :checking])))
+                   (cancel/cancel! (assoc deps :send! delayed-send!) {:grid grid})))
+          (.then (fn [{:keys [status grid counts]}]
+                   (is (= {:live 0 :canceled 4 :checking 0} (select-keys counts [:live :canceled :checking])))
+                   (is (= :closed status))
+                   (is (:closed? (dock/grid-row {} grid)))
+                   (is (= 3 (count (mapcat :cancels (sim/cancel-sends s)))))
+                   (is (empty? (ex/placement-blockers {:records (sim/records s)} (:scope-key grid))))
+                   (done)))
+          (.catch (fail done))))))
+
+(deftest reload-repairs-already-terminal-orders-with-stale-cancel-state-test
+  (async done
+    (let [s (fresh)
+          deps (sim/deps s)]
+      (-> (place! s)
+          (.then (fn [{:keys [grid]}] (cancel/cancel! deps {:grid grid})))
+          (.then (fn [{:keys [grid]}]
+                   (let [op (first (filter #(= :cancel (:kind %)) (vals (:operations grid))))
+                         stuck (reduce (fn [g [c state]] (assoc-in g [:legs c :cancel-state] state))
+                                       (assoc-in grid [:operations (:operation-id op) :state] :unresolved)
+                                       (map vector (:cloids op) [:acknowledged :not-resting :unknown]))]
+                     (is (= :checking (lifecycle/status stuck)))
+                     (-> ((get-in deps [:journal :commit!]) [(jr/grid-record stuck (sim/now s))])
+                         (.then (fn [_] (ex/recover! deps (select-keys grid [:scope :scope-key]))))))))
+          (.then (fn [{:keys [grids blockers]}]
+                   (let [grid (first grids)]
+                     (is (empty? blockers))
+                     (is (= :closed (lifecycle/status grid)))
+                     (is (every? #(= :confirmed (:cancel-state %)) (vals (:legs grid))))
+                     (is (= grid (ex/stored-grid (sim/records s) (:grid-id grid))))
+                     (is (= 1 (count (sim/cancel-sends s))))
+                     (done))))
           (.catch (fail done))))))
 
 (deftest unknown-cancel-blocks-replacement-test

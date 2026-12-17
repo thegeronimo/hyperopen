@@ -3,28 +3,14 @@
   (HO-SPEC-014 v2.1 sections 7.6, 8.1, 8.2; VR-13, VR-17)."
   (:require [hyperopen.domain.trading.precision :as precision]
             [hyperopen.vol-range.application.lifecycle
-             :refer [in-flight-operations new-leg oid-string recovery-margin-ms]]))
+             :refer [in-flight-operations new-leg oid-string recovery-margin-ms]]
+            [hyperopen.vol-range.application.lifecycle-evidence :as evidence]))
 
 (def ^:private zero (precision/parse-decimal "0"))
 (defn- d [x] (if (map? x) x (or (some-> x precision/parse-decimal) zero)))
 (defn- ds [x] (precision/decimal->string x))
 
-(defn recover-after-reload
-  "Spec 7.6, 8.1: decide in-flight operations that nobody is finishing.
-  `attempted` is the set of operation ids with a committed send-attempt
-  record: such an operation is treated as possibly sent whatever the grid
-  record says.
-
-  - Committed WITHOUT a send attempt and past its deadline: provably never
-    sent (the attempt record is committed before any HTTP call, and the
-    deadline is checked before HTTP), so its legs are not sent.
-  - Send attempt committed and past its deadline plus the HTTP timeout: it may
-    have reached the venue, so pending legs become unknown and cancels
-    unknown.
-  - A cancel is best effort and may be sent without an attempt record, so an
-    unfinished cancel is always unknown, never provably unsent.
-  - Anything younger is left in flight: another tab may still be sending it."
-  [grid now-ms attempted]
+(defn- recover-in-flight [grid now-ms attempted]
   (reduce
    (fn [g {:keys [operation-id kind state cloids expires-after-ms]}]
      (let [unsent? (and (= :committed state) (not (contains? attempted operation-id)))
@@ -54,6 +40,25 @@
                    g cloids)))))
    grid
    (in-flight-operations grid)))
+
+(defn recover-after-reload
+  "Spec 7.6, 8.1: decide in-flight operations that nobody is finishing.
+  `attempted` is the set of operation ids with a committed send-attempt
+  record: such an operation is treated as possibly sent whatever the grid
+  record says.
+
+  - Committed WITHOUT a send attempt and past its deadline: provably never
+    sent (the attempt record is committed before any HTTP call, and the
+    deadline is checked before HTTP), so its legs are not sent.
+  - Send attempt committed and past its deadline plus the HTTP timeout: it may
+    have reached the venue, so pending legs become unknown and cancels
+    unknown.
+  - A cancel is best effort and may be sent without an attempt record, so an
+    unfinished cancel is always unknown, never provably unsent.
+  - Anything younger is left in flight: another tab may still be sending it.
+  A recorded terminal order settles its cancel even in older journal copies."
+  [grid now-ms attempted]
+  (evidence/settle-terminal-cancels (recover-in-flight grid now-ms attempted)))
 
 (defn recovered-grid
   "A grid for live Vol Range-prefixed orders found for this exact account and
@@ -119,11 +124,12 @@
 (defn- merge-leg [a b]
   (cond (nil? a) b
         (nil? b) a
-        :else (let [winner (if (pos? (compare (leg-rank b) (leg-rank a))) b a)]
+        :else (let [winner (if (pos? (compare (leg-rank b) (leg-rank a))) b a)
+                    cancel (cancel-newest a b)]
                 (assoc winner
-                       :cancel-state (:cancel-state (cancel-newest a b))
-                       :cancel-prior (:cancel-prior (cancel-newest a b))
-                       :cancel-updated-at-ms (:cancel-updated-at-ms (cancel-newest a b))
+                       :cancel-state (:cancel-state cancel)
+                       :cancel-prior (:cancel-prior cancel)
+                       :cancel-updated-at-ms (:cancel-updated-at-ms cancel)
                        :oid (or (:oid winner) (:oid a) (:oid b))
                        :reported-filled-base (let [x (d (:reported-filled-base a)) y (d (:reported-filled-base b))]
                                                (ds (precision/dec-max x y)))
@@ -132,12 +138,7 @@
 
 (defn- merge-cloids [a b] (vec (distinct (concat a b))))
 
-(defn merge-grids
-  "Merge two copies of the same grid written by different flows or tabs.
-  Monotonic: membership, operations, fills and releases are unions; an
-  operation only advances; a leg keeps its most advanced evidence (terminal
-  over open, definitive over unknown over pending, then newest)."
-  [stored ours]
+(defn- merge-copies [stored ours]
   (if (nil? stored)
     ours
     (let [union-by (fn [k f] (merge-with f (get stored k) (get ours k)))]
@@ -157,3 +158,11 @@
 
         (and (nil? (:predecessor ours)) (some? (:predecessor stored)))
         (assoc :predecessor (:predecessor stored))))))
+
+(defn merge-grids
+  "Merge two copies of the same grid written by different flows or tabs.
+  Monotonic: membership, operations, fills and releases are unions; an
+  operation only advances; a leg keeps its most advanced evidence (terminal
+  over open, definitive over unknown over pending, then newest)."
+  [stored ours]
+  (evidence/settle-terminal-cancels (merge-copies stored ours)))

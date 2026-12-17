@@ -92,6 +92,42 @@
 
 (def flat {:position "0" :withdrawable "1000" :leverage 5 :type "cross"})
 
+(deftest manual-perp-cancels-need-a-definitive-status-for-each-missing-order-test
+  (async done
+    (let [s (fresh)
+          calls (atom [])
+          d (deps s (atom flat) calls flat)
+          lookups #(keep (fn [body] (when (= "orderStatus" (get body "type")) (get body "oid"))) @calls)
+          miss-one! (fn [body opts]
+                      (if (and (= "orderStatus" (get body "type")) (= 9001 (get body "oid")))
+                        (js/Promise.resolve {:status "unknownOid"})
+                        ((:post-info! d) body opts)))]
+      (-> (place/place! d {:frozen-plan (frozen-plan s flat) :frozen-scope scope})
+          (.then (fn [{:keys [grid]}]
+                   (swap! s assoc-in [:orders 9000 :status] "canceled")
+                   (ex/reconcile! d grid)))
+          (.then (fn [{:keys [grid status counts]}]
+                   (is (= [9000] (lookups)))
+                   (is (= :live status))
+                   (is (= {:live 6 :canceled 1} (select-keys counts [:live :canceled])))
+                   (doseq [oid (keys (:orders @s))]
+                     (swap! s assoc-in [:orders oid :status] "canceled"))
+                   (ex/reconcile! (assoc d :post-info! miss-one!) grid)))
+          (.then (fn [{:keys [grid status counts]}]
+                   (is (= :checking status))
+                   (is (= {:live 0 :checking 1 :canceled 6} (select-keys counts [:live :checking :canceled])))
+                   (is (= [:grid/active-in-market] (ex/placement-blockers {:records (sim/records s)} (:scope-key grid))))
+                   (reset! calls [])
+                   (ex/reconcile! d grid)))
+          (.then (fn [{:keys [grid status counts]}]
+                   (is (= [9001] (lookups)))
+                   (is (= :closed status))
+                   (is (= 7 (:canceled counts)))
+                   (is (empty? (ex/placement-blockers {:records (sim/records s)} (:scope-key grid))))
+                   (is (empty? (sim/cancel-sends s)))
+                   (done)))
+          (.catch (fail done))))))
+
 (deftest a-hip3-ladder-is-placed-tracked-reconciled-and-canceled-test
   (async done
     (let [s (fresh)

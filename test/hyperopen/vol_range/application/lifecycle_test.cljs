@@ -109,6 +109,43 @@
     (is (= :terminal (get-in merged [:legs c1 :order-state])) "an older copy never reopens a leg")
     (is (= :resolved (get-in merged [:operations "op" :state])))))
 
+(deftest cancel-reply-and-terminal-evidence-settle-in-either-order-test
+  (let [sending (-> (resting-response (grid))
+                    (lifecycle/add-cancel-operation {:operation-id "cx" :cloids [c1 c2]
+                                                     :expires-after-ms 40000 :now-ms 3000})
+                    (lifecycle/mark-sending "cx" "attempt" 3100))
+        reply (evidence/apply-cancel-delivery sending "cx" {:delivery :response
+                                                            :results [{:cloid c1 :cancel-state :not-resting}
+                                                                      {:cloid c2 :cancel-state :cancel-acknowledged}]}
+                                              5000)]
+    (doseq [at [4000 5000 6000]
+            :let [confirmed (evidence/apply-order-statuses sending [{:id "11" :status "canceled"}
+                                                                     {:id "12" :status "canceled"}] at)]
+            merged [(recovery/merge-grids confirmed reply) (recovery/merge-grids reply confirmed)]]
+      (is (= :canceling (lifecycle/status confirmed)))
+      (is (= :closed (lifecycle/status merged)))
+      (is (= :resolved (get-in merged [:operations "cx" :state])))
+      (is (empty? (lifecycle/status-lookup-ids merged))))))
+
+(deftest final-evidence-survives-a-late-cancel-for-only-the-settled-legs-test
+  (let [base (resting-response (grid))
+        filled (evidence/apply-order-statuses base [{:id "11" :status "filled"}] 4000)
+        late (-> base
+                 (lifecycle/add-cancel-operation {:operation-id "cx" :cloids [c1 c2]
+                                                  :expires-after-ms 40000 :now-ms 3000})
+                 (evidence/apply-cancel-delivery "cx" {:delivery :unknown} 5000))]
+    (doseq [merged [(recovery/merge-grids filled late) (recovery/merge-grids late filled)]]
+      (is (= :resolved (get-in merged [:legs c1 :cancel-state])))
+      (is (= :filled (get-in merged [:legs c1 :terminal-reason])))
+      (is (= :unknown (get-in merged [:legs c2 :cancel-state])))
+      (is (= ["12"] (lifecycle/status-lookup-ids merged)))
+      (is (= :unresolved (get-in merged [:operations "cx" :state])))
+      (is (= :checking (lifecycle/status merged)))
+      (let [closed (evidence/apply-order-statuses merged [{:id "12" :status "canceled"}] 6000)]
+        (is (= :closed (lifecycle/status closed)))
+        (is (= {:filled 1 :canceled 1 :checking 0}
+               (select-keys (lifecycle/counts (recovery/merge-grids closed late)) [:filled :canceled :checking])))))))
+
 (deftest a-not-resting-cancel-with-an-open-order-fails-after-its-deadline-test
   (let [g (-> (resting-response (grid))
               (lifecycle/add-cancel-operation {:operation-id "cx" :cloids [c1] :expires-after-ms 40000 :now-ms 10000})
