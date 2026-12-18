@@ -31,7 +31,7 @@ module.exports = {
     "xl:grid-cols-[minmax(0,1fr)_380px]",
     "xl:grid-cols-[minmax(300px,5fr)_minmax(0,12fr)_minmax(360px,7fr)]",
   ],
-  content: ["./src/**/*.{cljs,clj}", "./resources/public/**/*.html"],
+  content: ["./src/**/*.{cljs,clj}", "./resources/public/*.html"],
   theme: {
     extend: {
       fontSize: {
