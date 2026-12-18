@@ -316,6 +316,41 @@
     :time (recenter-time-range-on-live-edge range candles)
     range))
 
+(defn- anchor-logical-range-on-live-edge
+  [{:keys [from to] :as range} candles]
+  (let [candle-count (count candles)]
+    (when (pos? candle-count)
+      (let [to* (+ (dec candle-count) default-recent-right-offset-bars)
+            from* (max 0 (- to* (- to from)))]
+        (when (< from* to*)
+          (assoc range :from from* :to to*))))))
+
+(defn- anchor-time-range-on-live-edge
+  [{:keys [from to] :as range} candles]
+  (when-let [{:keys [first-time last-time interval]} (infer-candles-time-domain candles)]
+    (let [to* (+ last-time (* interval default-recent-right-offset-bars))
+          from* (max first-time (- to* (- to from)))]
+      (when (< from* to*)
+        (assoc range :from from* :to to*)))))
+
+(defn- anchor-persisted-range-on-live-edge
+  "Keeps the window's width, up to the loaded data, with its right edge on the newest bar."
+  [{:keys [kind] :as range} candles]
+  (case kind
+    :logical (anchor-logical-range-on-live-edge range candles)
+    :time (anchor-time-range-on-live-edge range candles)
+    nil))
+
+(defn- restorable-persisted-range
+  [persisted candles]
+  (when (and persisted (seq candles))
+    (let [candidate (if (persisted-range-valid-for-candles? persisted candles)
+                      (recenter-persisted-range-on-live-edge persisted candles)
+                      (anchor-persisted-range-on-live-edge persisted candles))]
+      (when (and candidate
+                 (persisted-range-valid-for-candles? candidate candles))
+        candidate))))
+
 (defn- apply-visible-range!
   [time-scale {:keys [kind from to]}]
   (try
@@ -426,10 +461,7 @@
    (let [time-scale (.timeScale ^js chart)]
      (-> (->promise (load-persisted-visible-range-fn asset timeframe {:storage-get storage-get}))
          (.then (fn [persisted]
-                  (let [persisted* (when (persisted-range-valid-for-candles? persisted candles)
-                                     (let [recentered (recenter-persisted-range-on-live-edge persisted candles)]
-                                       (when (persisted-range-valid-for-candles? recentered candles)
-                                         recentered)))
+                  (let [persisted* (restorable-persisted-range persisted candles)
                         can-apply? (boolean (allow-apply-fn))
                         persisted-applied? (if (and time-scale persisted* can-apply?)
                                              (do
