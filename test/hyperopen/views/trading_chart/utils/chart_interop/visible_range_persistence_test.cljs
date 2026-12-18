@@ -162,7 +162,7 @@
       (is (= {:kind "time" :from 11 :to 19} payload)))
     (cleanup)))
 
-(deftest apply-persisted-visible-range-invalid-logical-range-falls-back-to-fit-and-right-anchor-test
+(deftest apply-persisted-visible-range-oversized-logical-range-shows-loaded-data-on-live-edge-test
   (async done
     (let [requested-key (atom nil)
           applied-logical-ranges (atom [])
@@ -187,12 +187,13 @@
                                                                         (reset! requested-key key)
                                                                         "{\"kind\":\"logical\",\"from\":38.1045943304008,\"to\":169.33333333333331}")})
           (.then (fn [applied?]
-                   (is (false? applied?))
+                   (is (true? applied?))
                    (is (= (v2-storage-key :1d "xyz:SILVER") @requested-key))
-                   (is (empty? @applied-logical-ranges))
-                   (is (= 1 @fit-content-calls))
-                   (is (= [8] @right-offset-calls))
-                   (is (= 1 @scroll-to-realtime-calls))
+                   (is (= [{:from 0 :to 68}] @applied-logical-ranges)
+                       "a window wider than the loaded data shows all of it, right edge on the newest bar")
+                   (is (zero? @fit-content-calls))
+                   (is (empty? @right-offset-calls))
+                   (is (zero? @scroll-to-realtime-calls))
                    (done)))
           (.catch (async-support/unexpected-error done))))))
 
@@ -276,6 +277,53 @@
                    (is (true? applied?))
                    (is (= [{:from 124 :to 253}] @applied-logical-ranges)
                        "stale window shifts onto the live edge keeping its width")
+                   (done)))
+          (.catch (async-support/unexpected-error done))))))
+
+(deftest apply-persisted-visible-range-keeps-zoom-after-backfilled-history-is-gone-test
+  (async done
+    (let [applied-logical-ranges (atom [])
+          fit-content-calls (atom 0)
+          time-scale #js {:setVisibleLogicalRange (fn [range]
+                                                    (swap! applied-logical-ranges conj (js->clj range :keywordize-keys true)))
+                          :fitContent (fn []
+                                        (swap! fit-content-calls inc))}
+          chart #js {:timeScale (fn [] time-scale)}
+          candles (daily-candles 331)]
+      (-> (chart-interop/apply-persisted-visible-range! chart
+                                                        :1h
+                                                        {:asset "BTC"
+                                                         :candles candles
+                                                         :load-persisted-visible-range-fn (fn [_asset _timeframe _opts]
+                                                                                            (js/Promise.resolve {:kind :logical
+                                                                                                                 :from 100
+                                                                                                                 :to 400}))})
+          (.then (fn [applied?]
+                   (is (true? applied?))
+                   (is (= [{:from 38 :to 338}] @applied-logical-ranges)
+                       "a zoomed-out window saved over backfilled history keeps its width on the live edge")
+                   (is (zero? @fit-content-calls))
+                   (done)))
+          (.catch (async-support/unexpected-error done))))))
+
+(deftest apply-persisted-visible-range-anchors-out-of-domain-time-range-on-live-edge-test
+  (async done
+    (let [applied-range (atom nil)
+          time-scale #js {:setVisibleRange (fn [range]
+                                             (reset! applied-range (js->clj range :keywordize-keys true)))}
+          chart #js {:timeScale (fn [] time-scale)}]
+      (-> (chart-interop/apply-persisted-visible-range! chart
+                                                        :1h
+                                                        {:asset "BTC"
+                                                         :candles (mapv (fn [idx] {:time (* 100 (inc idx))}) (range 50))
+                                                         :load-persisted-visible-range-fn (fn [_asset _timeframe _opts]
+                                                                                            (js/Promise.resolve {:kind :time
+                                                                                                                 :from -9000
+                                                                                                                 :to -6000}))})
+          (.then (fn [applied?]
+                   (is (true? applied?))
+                   (is (= {:from 2800 :to 5800} @applied-range)
+                       "a time window outside the loaded candles keeps its span on the live edge")
                    (done)))
           (.catch (async-support/unexpected-error done))))))
 

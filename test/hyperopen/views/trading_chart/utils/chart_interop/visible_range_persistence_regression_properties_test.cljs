@@ -155,13 +155,17 @@
 (defn- logical-case-failure
   [{:keys [n from to missing?] :as sample}]
   (let [persisted {:kind :logical :from from :to to :missing? missing?}
-        valid? (and (not missing?) (< from to) (in-domain? n from) (in-domain? n to))
+        restorable? (and (not missing?) (< from to))
+        in-domain-range? (and (in-domain? n from) (in-domain? n to))
         last-index (dec n)
-        expected-to (if (< to last-index) (+ last-index right-offset) to)
-        expected {:from (- expected-to (- to from)) :to expected-to}]
+        expected (if in-domain-range?
+                   (let [expected-to (if (< to last-index) (+ last-index right-offset) to)]
+                     {:from (- expected-to (- to from)) :to expected-to})
+                   (let [expected-to (+ last-index right-offset)]
+                     {:from (max 0 (- expected-to (- to from))) :to expected-to}))]
     (-> (apply-persisted persisted (candles-at n 60 false))
         (.then (fn [{:keys [applied? calls]}]
-                 (let [ok? (if valid?
+                 (let [ok? (if restorable?
                              (and (true? applied?) (= [[:logical expected]] calls))
                              (and (false? applied?) (= (recent-default-calls n) calls)))]
                    (when-not ok? {:sample sample :applied? applied? :calls calls})))))))
@@ -171,13 +175,18 @@
   (let [step (if (= 1 n) 1 interval)
         at (fn [idx] (+ base-time-sec (* idx step)))
         persisted {:kind :time :from (at from) :to (at to) :missing? missing?}
-        valid? (and (not missing?) (< from to) (in-domain? n from) (in-domain? n to))
+        restorable? (and (not missing?) (< from to))
+        in-domain-range? (and (in-domain? n from) (in-domain? n to))
         last-time (+ base-time-sec (* (dec n) interval))
-        expected-to (if (< (at to) last-time) (+ last-time (* step right-offset)) (at to))
-        expected {:from (- expected-to (- (at to) (at from))) :to expected-to}]
+        width (- (at to) (at from))
+        expected (if in-domain-range?
+                   (let [expected-to (if (< (at to) last-time) (+ last-time (* step right-offset)) (at to))]
+                     {:from (- expected-to width) :to expected-to})
+                   (let [expected-to (+ last-time (* step right-offset))]
+                     {:from (max base-time-sec (- expected-to width)) :to expected-to}))]
     (-> (apply-persisted persisted (candles-at n interval ms?))
         (.then (fn [{:keys [applied? calls]}]
-                 (let [ok? (if valid?
+                 (let [ok? (if restorable?
                              (and (true? applied?) (= [[:time expected]] calls))
                              (and (false? applied?) (= (recent-default-calls n) calls)))]
                    (when-not ok? {:sample sample :applied? applied? :calls calls})))))))
@@ -187,7 +196,7 @@
   (-> (js/Promise.all (clj->js (mapv case-failure samples)))
       (.then (fn [results] (vec (remove nil? (array-seq results)))))))
 
-(deftest persisted-logical-range-applies-only-inside-the-candle-domain-property-test
+(deftest persisted-logical-range-keeps-its-width-on-the-live-edge-property-test
   (async done
     (-> (run-cases (gen/sample (with-missing-records logical-apply-gen) 150) logical-case-failure)
         (.then (fn [failures]
@@ -195,7 +204,7 @@
                  (done)))
         (.catch (async-support/unexpected-error done)))))
 
-(deftest persisted-time-range-applies-only-inside-the-candle-domain-property-test
+(deftest persisted-time-range-keeps-its-span-on-the-live-edge-property-test
   (async done
     (-> (run-cases (gen/sample (with-missing-records time-apply-gen) 150) time-case-failure)
         (.then (fn [failures]
