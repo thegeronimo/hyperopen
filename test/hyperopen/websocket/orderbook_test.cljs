@@ -17,7 +17,7 @@
                                      :l2-sides {}
                                      :books {}}))
 
-(deftest create-orderbook-data-handler-coalesces-burst-updates-per-frame-test
+(deftest create-orderbook-data-handler-coalesces-burst-updates-per-microtask-test
   (reset-orderbook-state!)
   (market-runtime/reset-market-projection-runtime!)
   (try
@@ -40,10 +40,10 @@
                  (fn [_ _ old-state new-state]
                    (when (not= old-state new-state)
                      (swap! store-write-count inc))))
-      (with-redefs [platform/request-animation-frame! (fn [f]
-                                                        (swap! schedule-count inc)
-                                                        (reset! scheduled-callback f)
-                                                        :raf-id)
+      (with-redefs [platform/queue-microtask! (fn [f]
+                                                (swap! schedule-count inc)
+                                                (reset! scheduled-callback f)
+                                                nil)
                     policy/sort-bids identity
                     policy/sort-asks identity]
         (let [handler (orderbook/create-orderbook-data-handler store)]
@@ -52,7 +52,7 @@
           (is (= 1 @schedule-count))
           (is (= 0 @store-write-count))
           (is (= 2 (get-in @orderbook/orderbook-state [:books "BTC" :timestamp])))
-          (@scheduled-callback 16)
+          (@scheduled-callback)
           (is (= 1 @store-write-count))
           (let [book (get-in @store [:orderbooks "BTC"])]
             (is (= [{:px "99" :sz "4"}] (:bids book)))
@@ -85,16 +85,16 @@
                      (transitions/set-order-size-display base "100"))
           store (atom committed)
           scheduled-callback (atom nil)]
-      (with-redefs [platform/request-animation-frame! (fn [f]
-                                                        (reset! scheduled-callback f)
-                                                        :raf-id)]
+      (with-redefs [platform/queue-microtask! (fn [f]
+                                                (reset! scheduled-callback f)
+                                                nil)]
         (let [handler (orderbook/create-orderbook-data-handler store)]
           (handler {:channel "l2Book"
                     :data {:coin "PURR"
                            :levels [[{:px "0.99" :sz "1000"}]
                                     [{:px "1.01" :sz "1000"}]]
                            :time 2}})
-          (@scheduled-callback 16)
+          (@scheduled-callback)
           (let [form (trading/order-form-draft @store)]
             (is (= [{:px "1.01" :sz "1000"}]
                    (:asks (get-in @store [:orderbooks "PURR"]))))
@@ -149,14 +149,14 @@
                  (fn [_ _ old-state new-state]
                    (when (not= old-state new-state)
                      (swap! store-write-count inc))))
-      (with-redefs [platform/request-animation-frame! (fn [f]
-                                                        (swap! schedule-count inc)
-                                                        (swap! scheduled-callbacks conj f)
-                                                        (keyword (str "raf-" @schedule-count)))]
+      (with-redefs [platform/queue-microtask! (fn [f]
+                                                (swap! schedule-count inc)
+                                                (swap! scheduled-callbacks conj f)
+                                                nil)]
         (let [handler (orderbook/create-orderbook-data-handler store)]
           (handler payload-a)
           (is (= 1 @schedule-count))
-          ((first @scheduled-callbacks) 16)
+          ((first @scheduled-callbacks))
           (is (= 1 @store-write-count))
           (is (= 1 (:timestamp (get-in @store [:orderbooks "BTC"]))))
           (handler payload-b)
@@ -206,21 +206,48 @@
     (finally
       (reset-orderbook-state!))))
 
-(deftest subscribe-orderbook-drops-the-fast-stream-for-aggregated-precision-test
+(deftest subscribe-orderbook-keeps-the-fast-stream-at-matching-aggregated-precision-test
   (reset-orderbook-state!)
   (try
     (with-redefs [platform/inflate-raw-base64-supported? (constantly true)]
       (with-redefs [ws-client/send-message! (fn [_] true)]
         (orderbook/subscribe-orderbook! "BTC" {}))
       (swap! orderbook/orderbook-state assoc-in [:l2-sides "BTC"] [[{:px "100" :sz "1"}] []])
+      (swap! orderbook/orderbook-state assoc-in [:l2-sides-at-ms "BTC"] 10)
       (let [sent (with-captured-sends
                    (fn [_] (orderbook/subscribe-orderbook! "BTC" {:nSigFigs 3})))]
-        (is (= [{:type "l2Book" :coin "BTC"} {:type "l2" :c "BTC"}]
-               (sent-subscriptions sent "unsubscribe")))
-        (is (= [{:type "l2Book" :coin "BTC" :nSigFigs 3}]
-               (sent-subscriptions sent "subscribe")))
-        (is (nil? (get-in @orderbook/orderbook-state [:l2-subscriptions "BTC"])))
-        (is (nil? (get-in @orderbook/orderbook-state [:l2-sides "BTC"])))))
+        (testing "both old subscriptions are removed and both grouped replacements are installed"
+          (is (= #{ {:type "l2Book" :coin "BTC"}
+                    {:type "l2" :c "BTC"}}
+                 (set (sent-subscriptions sent "unsubscribe"))))
+          (is (= 2 (count (sent-subscriptions sent "unsubscribe"))))
+          (is (= #{ {:type "l2Book" :coin "BTC" :nSigFigs 3}
+                    {:type "l2" :c "BTC" :s 3}}
+                 (set (sent-subscriptions sent "subscribe"))))
+          (is (= 2 (count (sent-subscriptions sent "subscribe")))))
+        (is (= {:type "l2" :c "BTC" :s 3}
+               (get-in @orderbook/orderbook-state [:l2-subscriptions "BTC"])))
+        (is (nil? (get-in @orderbook/orderbook-state [:l2-sides "BTC"])))
+        (is (nil? (get-in @orderbook/orderbook-state [:l2-sides-at-ms "BTC"])))
+        (testing "repeating the same grouping does not churn either stream"
+          (let [same-grouping-sent
+                (with-captured-sends
+                  (fn [_] (orderbook/subscribe-orderbook! "BTC" {:nSigFigs 3})))]
+            (is (empty? (sent-subscriptions same-grouping-sent "unsubscribe")))
+            (is (empty? (sent-subscriptions same-grouping-sent "subscribe")))))))
+    (finally
+      (reset-orderbook-state!))))
+
+(deftest subscribe-orderbook-keeps-l2book-as-the-grouped-fallback-when-inflate-is-unavailable-test
+  (reset-orderbook-state!)
+  (try
+    (let [sent (with-captured-sends
+                 (fn [_]
+                   (with-redefs [platform/inflate-raw-base64-supported? (constantly false)]
+                     (orderbook/subscribe-orderbook! "BTC" {:nSigFigs 3}))))]
+      (is (= [{:type "l2Book" :coin "BTC" :nSigFigs 3}]
+             (sent-subscriptions sent "subscribe")))
+      (is (nil? (get-in @orderbook/orderbook-state [:l2-subscriptions "BTC"]))))
     (finally
       (reset-orderbook-state!))))
 
@@ -247,9 +274,9 @@
   (try
     (let [store (atom {:orderbooks {}})
           scheduled-callback (atom nil)]
-      (with-redefs [platform/request-animation-frame! (fn [f]
-                                                        (reset! scheduled-callback f)
-                                                        :raf-id)]
+      (with-redefs [platform/queue-microtask! (fn [f]
+                                                (reset! scheduled-callback f)
+                                                nil)]
         (let [handler (orderbook/create-l2-data-handler store)]
           (handler {:channel "l2"
                     :data {:s {:coin "BTC"
@@ -259,7 +286,7 @@
           (is (= [[{:px "100" :sz "1"} {:px "99" :sz "2"}]
                   [{:px "101" :sz "4"} {:px "102" :sz "3"}]]
                  (get-in @orderbook/orderbook-state [:l2-sides "BTC"])))
-          (@scheduled-callback 16)
+          (@scheduled-callback)
           (is (= 10 (get-in @store [:orderbooks "BTC" :timestamp]))))))
     (finally
       (reset-orderbook-state!)
@@ -343,15 +370,15 @@
   (try
     (let [store (atom {:orderbooks {}})
           scheduled-callbacks (atom [])]
-      (with-redefs [platform/request-animation-frame! (fn [f]
-                                                        (swap! scheduled-callbacks conj f)
-                                                        :raf-id)]
+      (with-redefs [platform/queue-microtask! (fn [f]
+                                                (swap! scheduled-callbacks conj f)
+                                                nil)]
         (let [handler (orderbook/create-orderbook-data-handler store)]
           (handler {:channel "l2Book"
                     :data {:coin "BTC"
                            :levels [[{:px "100" :sz "1"}] [{:px "101" :sz "1"}]]
                            :time 100}})
-          ((first @scheduled-callbacks) 16)
+          ((first @scheduled-callbacks))
           (is (= 100 (get-in @store [:orderbooks "BTC" :timestamp])))
           (handler {:channel "l2Book"
                     :data {:coin "BTC"
@@ -375,7 +402,7 @@
   (market-runtime/reset-market-projection-runtime!)
   (try
     (let [store (atom {:orderbooks {}})]
-      (with-redefs [platform/request-animation-frame! (fn [_] :raf-id)]
+      (with-redefs [platform/queue-microtask! (fn [_] nil)]
         (let [handler (orderbook/create-l2-data-handler store)]
           (handler {:channel "l2"
                     :data {:s {:coin "THIN"

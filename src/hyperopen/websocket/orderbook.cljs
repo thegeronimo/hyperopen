@@ -3,6 +3,7 @@
             [hyperopen.telemetry :as telemetry]
             [hyperopen.trading.order-form-context-sync :as order-form-context-sync]
             [hyperopen.websocket.client :as ws-client]
+            [hyperopen.websocket.domain.model :as model]
             [hyperopen.websocket.market-projection-runtime :as market-projection-runtime]
             [hyperopen.websocket.orderbook-l2 :as l2]
             [hyperopen.websocket.orderbook-policy :as policy]))
@@ -18,19 +19,19 @@
 (defonce orderbook-state (atom {:subscriptions {}
                                 :l2-subscriptions {}
                                 :l2-sides {}
+                                :l2-sides-at-ms {}
+                                :l2-generations {}
                                 :books {}}))
 
 (defn- desired-l2-subscription
   "The fast `l2` subscription for this coin, or nil when it cannot serve the request.
 
-   `l2` ignores `nSigFigs`, so the coarse precision modes stay on `l2Book`. It also
-   needs raw-DEFLATE decoding, so a runtime without it stays on `l2Book` too. In both
-   cases the `l2Book` subscription below is the working fallback -- nothing else has
-   to detect the absence."
+   It needs raw-DEFLATE decoding for compressed diffs, so a runtime without it stays
+   on `l2Book` alone. The `l2Book` subscription below remains the working fallback."
   [symbol aggregation-config]
   (when (and (l2/eligible? aggregation-config)
              (platform/inflate-raw-base64-supported?))
-    (l2/build-subscription symbol)))
+    (l2/build-subscription symbol aggregation-config)))
 
 (defn- sync-l2-subscription! [symbol desired-l2]
   (let [current-l2 (get-in @orderbook-state [:l2-subscriptions symbol])]
@@ -43,6 +44,8 @@
              (fn [state]
                (-> state
                    (update :l2-sides dissoc symbol)
+                   (update :l2-sides-at-ms dissoc symbol)
+                   (update-in [:l2-generations symbol] (fnil inc 0))
                    (update :l2-subscriptions
                            (fn [subscriptions]
                              (if desired-l2
@@ -81,6 +84,8 @@
                  (update :subscriptions dissoc symbol)
                  (update :l2-subscriptions dissoc symbol)
                  (update :l2-sides dissoc symbol)
+                 (update :l2-sides-at-ms dissoc symbol)
+                 (update-in [:l2-generations symbol] (fnil inc 0))
                  (update :books dissoc symbol))))))
 
 (defn- publish-book!
@@ -104,10 +109,10 @@
                                next-state)))}))))
 
 (defn- stale-snapshot?
-  "Whether an incoming snapshot would drag the stored book backwards in time.
+  "Whether an incoming update would drag the stored book backwards in time.
 
-   Once `l2` deltas are flowing the stored book is usually newer than the 5s `l2Book`
-   snapshot, and replaying the older one would make the ladder stutter every 5s."
+   Once `l2` deltas are flowing the stored book is usually newer than the throttled
+   `l2Book` snapshot, and replaying the older one would make the ladder stutter."
   [coin incoming-time]
   (let [stored-time (get-in @orderbook-state [:books coin :timestamp])]
     (and (number? stored-time)
@@ -129,35 +134,107 @@
 (defn reset-l2-decode-chain! []
   (reset! l2-decode-chain nil))
 
-(defn- apply-l2-delta! [store delta]
-  (let [coin (:coin delta)
-        sides (get-in @orderbook-state [:l2-sides coin])]
-    (when (and coin sides)
-      (let [next-sides (l2/apply-delta sides delta)]
-        (swap! orderbook-state assoc-in [:l2-sides coin] next-sides)
-        (publish-book! store coin (first next-sides) (second next-sides) (:time delta))))))
+(defn- active-l2-subscription?
+  [coin]
+  (let [subscription (get-in @orderbook-state [:l2-subscriptions coin])]
+    (and (= l2/channel (:type subscription))
+         (= coin (:c subscription)))))
 
-(defn- queue-l2-delta! [store inflate-fn blob]
+(defn- acknowledged-l2-subscription?
+  [coin {:keys [socket-id l2-subscribe-acks]}]
+  (let [acknowledgement (get l2-subscribe-acks coin)
+        subscription (:subscription acknowledgement)]
+    (or (not= socket-id (:socket-id acknowledgement))
+        (= (get-in @orderbook-state [:l2-subscriptions coin])
+           (l2/build-subscription coin {:nSigFigs (:s subscription)})))))
+
+(defn- active-l2-context?
+  [coin {:keys [socket-id] :as context} generation]
+  (and (= generation (get-in @orderbook-state [:l2-generations coin]))
+       (or (nil? socket-id)
+           (and (= socket-id (:active-socket-id @ws-client/runtime-view))
+                (active-l2-subscription? coin)
+                (acknowledged-l2-subscription? coin context)))))
+
+(defn- record-l2-book-applied!
+  [coin {:keys [recv-at-ms socket-id] :as context} generation]
+  (when (and (active-l2-context? coin context generation)
+             (number? recv-at-ms)
+             (some? socket-id))
+    (let [s (get-in @orderbook-state [:l2-subscriptions coin :s])]
+      (ws-client/publish-control!
+       (cond-> {:msg/type :evt/l2-book-applied
+                :ts recv-at-ms
+                :recv-at-ms recv-at-ms
+                :socket-id socket-id
+                :coin coin}
+         (some? s) (assoc :s s))))))
+
+(defn- stale-l2-sides?
+  [coin incoming-time]
+  (let [sides-time (get-in @orderbook-state [:l2-sides-at-ms coin])]
+    (and (number? sides-time)
+         (< incoming-time sides-time))))
+
+(defn- apply-l2-delta! [store delta context generation]
+  (let [coin (:coin delta)
+        timestamp (:time delta)
+        sides (get-in @orderbook-state [:l2-sides coin])]
+    (when (and (string? coin) (number? timestamp) sides
+               (active-l2-context? coin context generation)
+               (not (stale-l2-sides? coin timestamp)))
+      (let [next-sides (l2/apply-delta sides delta)]
+        (swap! orderbook-state
+               (fn [state]
+                 (-> state
+                     (assoc-in [:l2-sides coin] next-sides)
+                     (assoc-in [:l2-sides-at-ms coin] timestamp))))
+        (when-not (stale-snapshot? coin timestamp)
+          (publish-book! store coin (first next-sides) (second next-sides) timestamp)
+          (record-l2-book-applied! coin context generation))))))
+
+(defn- queue-l2-delta! [store inflate-fn blob context generations]
   (swap! l2-decode-chain
          (fn [chain]
            (-> (or chain (js/Promise.resolve nil))
                (.then (fn [_] (inflate-fn blob)))
                (.then (fn [text]
                         (when-let [delta (l2/parse-delta text)]
-                          (apply-l2-delta! store delta))
+                          (apply-l2-delta! store delta context (get generations (:coin delta))))
                         nil))
                (.catch (fn [error]
                          (telemetry/log! "Failed to apply l2 order book delta:" error)
                          nil))))))
 
-(defn- apply-l2-snapshot! [store snapshot]
+(defn- queue-uncompressed-l2-delta! [store delta context generation]
+  (swap! l2-decode-chain
+         (fn [chain]
+           (-> (or chain (js/Promise.resolve nil))
+               (.then (fn [_]
+                        (apply-l2-delta! store delta context generation)
+                        nil))
+               (.catch (fn [error]
+                         (telemetry/log! "Failed to apply l2 order book delta:" error)
+                         nil))))))
+
+(defn- apply-l2-snapshot! [store snapshot context generation]
   (let [coin (:coin snapshot)
+        timestamp (:time snapshot)
         levels (:levels snapshot)
         [bids asks] (l2/snapshot-sides snapshot)]
-    (when (and coin levels (>= (count levels) 2))
-      (swap! orderbook-state assoc-in [:l2-sides coin] [bids asks])
-      (when-not (stale-snapshot? coin (:time snapshot))
-        (publish-book! store coin bids asks (:time snapshot))))))
+    (when (and (string? coin) (number? timestamp) levels (>= (count levels) 2)
+               (active-l2-context? coin context generation)
+               (not (stale-l2-sides? coin timestamp)))
+      (let [next-state (swap! orderbook-state
+                              (fn [state]
+                                (-> state
+                                    (assoc-in [:l2-sides coin] [bids asks])
+                                    (assoc-in [:l2-sides-at-ms coin] timestamp)
+                                    (update-in [:l2-generations coin] (fnil inc 0)))))
+            next-generation (get-in next-state [:l2-generations coin])]
+        (when-not (stale-snapshot? coin timestamp)
+          (publish-book! store coin bids asks timestamp)
+          (record-l2-book-applied! coin context next-generation))))))
 
 (defn create-l2-data-handler
   "Handler for the fast incremental `l2` channel.
@@ -168,11 +245,15 @@
   ([store inflate-fn]
    (fn [data]
      (when (and (map? data) (= (:channel data) l2/channel))
-       (let [payload (:data data)]
+       (let [payload (:data data)
+             context (model/envelope-context data)
+             generations (:l2-generations @orderbook-state)]
          (if-let [snapshot (l2/snapshot-payload payload)]
-           (apply-l2-snapshot! store snapshot)
-           (when-let [blob (l2/delta-blob payload)]
-             (queue-l2-delta! store inflate-fn blob))))))))
+           (apply-l2-snapshot! store snapshot context (get generations (:coin snapshot)))
+           (if-let [delta (l2/uncompressed-delta payload)]
+             (queue-uncompressed-l2-delta! store delta context (get generations (:coin delta)))
+             (when-let [blob (l2/delta-blob payload)]
+               (queue-l2-delta! store inflate-fn blob context generations)))))))))
 
 (defn get-subscriptions []
   (:subscriptions @orderbook-state))

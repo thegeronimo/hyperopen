@@ -1,6 +1,7 @@
 (ns hyperopen.websocket.market-projection-runtime-test
   (:require [clojure.string :as str]
             [cljs.test :refer-macros [deftest is]]
+            [hyperopen.platform :as platform]
             [hyperopen.websocket.market-projection-runtime :as market-runtime]))
 
 (defn- apply-store-with-count
@@ -36,6 +37,51 @@
                   dec
                   int)]
       (nth sorted idx))))
+
+(deftest queue-market-projection-defaults-to-microtasks-that-coalesce-and-reschedule-test
+  (market-runtime/reset-market-projection-runtime!)
+  (try
+    (let [store (atom {:orderbooks {}})
+          now-values (atom [100 101 102 103 104 105 106])
+          now-ms-fn (now-ms-seq-fn now-values)
+          microtask-callbacks (atom [])
+          microtask-schedule-count (atom 0)
+          frame-schedule-count (atom 0)
+          queue! (fn [coin timestamp]
+                   (market-runtime/queue-market-projection!
+                    {:store store
+                     :store-id "default-microtask-store"
+                     :coalesce-key [:orderbook coin]
+                     :now-ms-fn now-ms-fn
+                     :emit-fn (fn [_ _] nil)
+                     :apply-update-fn #(assoc-in % [:orderbooks coin] {:timestamp timestamp})}))]
+      (with-redefs [platform/queue-microtask! (fn [f]
+                                                (swap! microtask-schedule-count inc)
+                                                (swap! microtask-callbacks conj f)
+                                                nil)
+                    platform/request-animation-frame! (fn [_]
+                                                        (swap! frame-schedule-count inc)
+                                                        :withheld-frame)]
+        (queue! "BTC" 1)
+        (queue! "BTC" 2)
+        (is (= 1 @microtask-schedule-count))
+        (is (= 0 @frame-schedule-count))
+        (when-let [flush! (first @microtask-callbacks)]
+          (flush!))
+        (queue! "ETH" 3)
+        (when-let [flush! (second @microtask-callbacks)]
+          (flush!))
+        (is (= 2 @microtask-schedule-count))
+        (is (= 0 @frame-schedule-count))
+        (is (= {:timestamp 2} (get-in @store [:orderbooks "BTC"])))
+        (is (= {:timestamp 3} (get-in @store [:orderbooks "ETH"])))
+        (let [summary (telemetry-for-store-id "default-microtask-store")]
+          (is (= 2 (:flush-count summary)))
+          (is (= 3 (:queued-total summary)))
+          (is (= 1 (:overwrite-total summary)))
+          (is (= 1 (:last-queue-wait-ms summary))))))
+    (finally
+      (market-runtime/reset-market-projection-runtime!))))
 
 (deftest queue-market-projection-coalesces-multiple-keys-into-one-frame-write-test
   (market-runtime/reset-market-projection-runtime!)

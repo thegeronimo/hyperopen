@@ -5,14 +5,29 @@
   (some-> value str str/lower-case))
 
 (defn subscription-key [subscription]
-  (let [key-fields [(:type subscription)
-                    (:coin subscription)
+  (let [type (:type subscription)
+        key-fields [type
+                    (if (= "l2" type)
+                      (or (:c subscription) (:coin subscription))
+                      (:coin subscription))
                     (:user subscription)
                     (:dex subscription)
                     (:interval subscription)]]
     (if (some some? key-fields)
       key-fields
       [:raw (pr-str subscription)])))
+
+(def ^:private envelope-context-key
+  ::envelope-context)
+
+(defn with-envelope-context
+  [payload envelope]
+  (vary-meta payload assoc envelope-context-key
+             (select-keys envelope [:socket-id :recv-at-ms :ts :l2-subscribe-acks])))
+
+(defn envelope-context
+  [payload]
+  (get (meta payload) envelope-context-key))
 
 (defn apply-subscription-intent
   "Return updated desired-subscriptions map after applying one outbound message."
@@ -102,6 +117,7 @@
     :evt/timer-health-tick
     :evt/timer-market-flush-fired
     :evt/decoded-envelope
+    :evt/l2-book-applied
     :evt/parse-error
     :evt/subscription-rejected})
 

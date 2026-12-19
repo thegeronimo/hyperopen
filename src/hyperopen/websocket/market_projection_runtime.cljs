@@ -211,7 +211,7 @@
            apply-store!
            now-ms-fn
            emit-fn]
-    :or {schedule-animation-frame! platform/request-animation-frame!
+    :or {schedule-animation-frame! platform/queue-microtask!
          apply-store! default-apply-store!
          now-ms-fn platform/now-ms
          emit-fn default-emit-fn}}]
@@ -219,6 +219,7 @@
              (some? coalesce-key)
              (fn? apply-update-fn))
     (let [enqueue-at-ms (now-ms-fn)
+          schedule-flush! schedule-animation-frame!
           needs-frame-schedule? (volatile! false)]
       (swap! market-projection-runtime
              (fn [state]
@@ -250,18 +251,12 @@
                                             frame-handle)
                             :telemetry telemetry*}))))
       (when @needs-frame-schedule?
-        (let [frame-handle (schedule-animation-frame!
-                            (fn [_]
-                              (flush-store-updates! {:store store
-                                                     :apply-store! apply-store!
-                                                     :now-ms-fn now-ms-fn
-                                                     :emit-fn emit-fn})))]
-          (swap! market-projection-runtime
-                 (fn [state]
-                   (if (= scheduled-frame-handle
-                          (get-in state [:stores store :frame-handle]))
-                     (assoc-in state [:stores store :frame-handle] frame-handle)
-                     state))))))))
+        (schedule-flush!
+         (fn [& _]
+           (flush-store-updates! {:store store
+                                  :apply-store! apply-store!
+                                  :now-ms-fn now-ms-fn
+                                  :emit-fn emit-fn})))))))
 
 (defn market-projection-telemetry-snapshot
   []

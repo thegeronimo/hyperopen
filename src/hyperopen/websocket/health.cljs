@@ -141,14 +141,34 @@
            :freshness-pending-status pending-status
            :freshness-pending-count pending-count)))
 
+(defn effective-first-payload-at-ms
+  [stream]
+  (or (:first-payload-at-ms stream)
+      (:first-effective-payload-at-ms stream)))
+
+(defn effective-last-payload-at-ms
+  [stream]
+  (let [provider-at-ms (:last-payload-at-ms stream)
+        applied-at-ms (:last-effective-payload-at-ms stream)]
+    (cond
+      (and (number? provider-at-ms) (number? applied-at-ms))
+      (max provider-at-ms applied-at-ms)
+
+      (number? provider-at-ms)
+      provider-at-ms
+
+      :else
+      applied-at-ms)))
+
 (defn derive-stream-status
   [now-ms {:keys [subscribed?
                   subscribed-at-ms
                   rejected-at-ms
-                  first-payload-at-ms
-                  last-payload-at-ms
-                  stale-threshold-ms]}]
-  (let [valid-first-payload? (and (number? first-payload-at-ms)
+                  stale-threshold-ms]
+           :as stream}]
+  (let [first-payload-at-ms (effective-first-payload-at-ms stream)
+        last-payload-at-ms (effective-last-payload-at-ms stream)
+        valid-first-payload? (and (number? first-payload-at-ms)
                                   (or (nil? subscribed-at-ms)
                                       (>= first-payload-at-ms subscribed-at-ms)))
         payload-age-ms (age-ms now-ms last-payload-at-ms)]
@@ -404,7 +424,8 @@
                                                      status-candidate)
                                           group (or (:group stream)
                                                     (model/topic->group (:topic stream)))
-                                          last-payload-at-ms (:last-payload-at-ms stream)
+                                          first-payload-at-ms (effective-first-payload-at-ms stream)
+                                          last-payload-at-ms (effective-last-payload-at-ms stream)
                                           payload-age-ms (age-ms now-ms last-payload-at-ms)]
                                       [sub-key
                                        {:group group
@@ -412,7 +433,7 @@
                                         :status status
                                         :subscribed? (:subscribed? stream)
                                         :subscribed-at-ms (:subscribed-at-ms stream)
-                                        :first-payload-at-ms (:first-payload-at-ms stream)
+                                        :first-payload-at-ms first-payload-at-ms
                                         :last-payload-at-ms last-payload-at-ms
                                         :age-ms payload-age-ms
                                         :message-count (or (:message-count stream) 0)

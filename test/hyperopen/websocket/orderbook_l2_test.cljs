@@ -1,6 +1,8 @@
 (ns hyperopen.websocket.orderbook-l2-test
   (:require [cljs.test :refer-macros [async deftest is testing]]
             [hyperopen.platform :as platform]
+            [hyperopen.websocket.client :as ws-client]
+            [hyperopen.websocket.orderbook :as orderbook]
             [hyperopen.websocket.orderbook-l2 :as l2]))
 
 (def ^:private captured-delta-blob
@@ -13,19 +15,25 @@
 (defn- prices [side]
   (mapv #(js/parseFloat (:px %)) side))
 
-(deftest build-subscription-uses-the-short-coin-key-test
-  (is (= {:type "l2" :c "BTC"} (l2/build-subscription "BTC"))))
+(defn- reset-orderbook-state!
+  []
+  (orderbook/reset-l2-decode-chain!)
+  (reset! orderbook/orderbook-state {:subscriptions {}
+                                     :l2-subscriptions {}
+                                     :l2-sides {}
+                                     :books {}}))
 
-(deftest eligible-only-for-unaggregated-books-test
-  (testing "the default full-precision mode contributes no nSigFigs"
-    (is (true? (l2/eligible? {})))
-    (is (true? (l2/eligible? nil))))
-  (testing "every aggregated mode the subscription builder honours is ineligible"
-    (is (false? (l2/eligible? {:nSigFigs 2})))
-    (is (false? (l2/eligible? {:nSigFigs 3})))
-    (is (false? (l2/eligible? {:nSigFigs 4})))
-    (is (false? (l2/eligible? {:nSigFigs 5}))))
-  (testing "an nSigFigs the subscription builder would discard leaves the book unaggregated"
+(deftest build-subscription-uses-the-short-coin-and-supported-grouping-keys-test
+  (is (= {:type "l2" :c "BTC"} (l2/build-subscription "BTC")))
+  (doseq [precision (range 2 6)]
+    (is (= {:type "l2" :c "BTC" :s precision}
+           (l2/build-subscription "BTC" {:nSigFigs precision}))))
+  (testing "unsupported grouping is normalized away instead of sent to the provider"
+    (is (= {:type "l2" :c "BTC"}
+           (l2/build-subscription "BTC" {:nSigFigs 9}))))
+  (testing "the fast stream remains eligible for both supported and normalized modes"
+    (is (true? (l2/eligible? nil)))
+    (is (true? (l2/eligible? {:nSigFigs 3})))
     (is (true? (l2/eligible? {:nSigFigs 9})))))
 
 (deftest frame-discrimination-test
@@ -106,6 +114,117 @@
         [_ asks] (l2/apply-delta sides {:upserts [[] []]
                                         :removals [[] [0 2]]})]
     (is (= [102 104] (prices asks)))))
+
+(deftest uncompressed-delta-frame-applies-on-top-of-seeded-sides-test
+  (reset-orderbook-state!)
+  (async done
+    (let [handler (orderbook/create-l2-data-handler nil)]
+      (handler {:channel "l2"
+                :data {:s {:coin "BTC"
+                           :time 10
+                           :levels [[{:px "100" :sz "1"} {:px "99" :sz "2"}]
+                                    [{:px "101" :sz "4"}]]}}})
+      (handler {:channel "l2"
+                :data {:u {:c "BTC"
+                           :t 20
+                           :l [[{:p "98" :s "5"}] []]
+                           :r [[1] []]}}})
+      (js/setTimeout
+       (fn []
+         (try
+           (is (= [[{:px "100" :sz "1"} {:px "98" :sz "5"}]
+                   [{:px "101" :sz "4"}]]
+                  (get-in @orderbook/orderbook-state [:l2-sides "BTC"])))
+           (is (= 20 (get-in @orderbook/orderbook-state [:books "BTC" :timestamp])))
+           (finally
+             (reset-orderbook-state!)
+             (done))))
+       0))))
+
+(deftest late-delta-from-the-previous-grouping-cannot-mutate-a-new-seed-test
+  (reset-orderbook-state!)
+  (async done
+    (let [old-delta (js/JSON.stringify
+                     (clj->js {"c" "BTC" "t" 99
+                                "l" [[{"p" "98" "s" "5"}] []]
+                                "r" [[] []]}))
+          handler (orderbook/create-l2-data-handler
+                   nil
+                   (fn [_] (js/Promise.resolve old-delta)))]
+      (with-redefs [platform/inflate-raw-base64-supported? (constantly true)
+                    ws-client/send-message! (fn [_] true)]
+        (orderbook/subscribe-orderbook! "BTC" {})
+        (handler {:channel "l2"
+                  :data {:s {:coin "BTC"
+                             :time 10
+                             :levels [[{:px "100" :sz "1"}]
+                                      [{:px "101" :sz "1"}]]}}})
+        (handler {:channel "l2" :data {:c "old-full-precision-delta"}})
+        (orderbook/subscribe-orderbook! "BTC" {:nSigFigs 3})
+        (handler {:channel "l2"
+                  :data {:s {:coin "BTC"
+                             :time 30
+                             :levels [[{:px "110" :sz "7"}]
+                                      [{:px "111" :sz "8"}]]}}}))
+      (js/setTimeout
+       (fn []
+         (try
+           (is (= {:type "l2" :c "BTC" :s 3}
+                  (get-in @orderbook/orderbook-state [:l2-subscriptions "BTC"])))
+           (is (= [[{:px "110" :sz "7"}] [{:px "111" :sz "8"}]]
+                  (get-in @orderbook/orderbook-state [:l2-sides "BTC"])))
+           (is (= 30 (get-in @orderbook/orderbook-state [:books "BTC" :timestamp])))
+           (finally
+             (reset-orderbook-state!)
+             (done))))
+       0))))
+
+(deftest late-delta-updates-indexed-sides-without-rolling-back-a-newer-book-test
+  (reset-orderbook-state!)
+  (async done
+    (let [first-delta (js/JSON.stringify
+                       (clj->js {"c" "BTC" "t" 20
+                                  "l" [[{"p" "98" "s" "5"}] []]
+                                  "r" [[1] []]}))
+          second-delta (js/JSON.stringify
+                        (clj->js {"c" "BTC" "t" 40
+                                   "l" [[{"p" "97" "s" "6"}] []]
+                                   "r" [[] []]}))
+          l2-handler (orderbook/create-l2-data-handler
+                      nil
+                      (fn [blob]
+                        (if (= "first" blob)
+                          (js/Promise.resolve first-delta)
+                          (js/Promise.resolve second-delta))))
+          snapshot-handler (orderbook/create-orderbook-data-handler nil)]
+      (l2-handler {:channel "l2"
+                   :data {:s {:coin "BTC"
+                              :time 10
+                              :levels [[{:px "100" :sz "1"} {:px "99" :sz "2"}]
+                                       [{:px "101" :sz "3"}]]}}})
+      (l2-handler {:channel "l2" :data {:c "first"}})
+      (snapshot-handler {:channel "l2Book"
+                         :data {:coin "BTC"
+                                :time 30
+                                :levels [[{:px "105" :sz "9"}]
+                                         [{:px "106" :sz "9"}]]}})
+      (js/setTimeout
+       (fn []
+         (is (= 30 (get-in @orderbook/orderbook-state [:books "BTC" :timestamp])))
+         (is (= [{:px "100" :sz "1"} {:px "98" :sz "5"}]
+                (first (get-in @orderbook/orderbook-state [:l2-sides "BTC"]))))
+         (l2-handler {:channel "l2" :data {:c "second"}})
+         (js/setTimeout
+          (fn []
+            (is (= 40 (get-in @orderbook/orderbook-state [:books "BTC" :timestamp])))
+            (is (= [{:px "100" :sz "1"}
+                    {:px "98" :sz "5"}
+                    {:px "97" :sz "6"}]
+                   (:bids (get-in @orderbook/orderbook-state [:books "BTC"]))))
+            (reset-orderbook-state!)
+            (done))
+          0))
+       0))))
 
 (deftest test-runtime-can-inflate-raw-deflate-test
   (is (true? (platform/inflate-raw-base64-supported?))))

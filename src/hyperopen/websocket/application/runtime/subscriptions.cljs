@@ -34,6 +34,8 @@
                             :rejected-at-ms nil
                             :first-payload-at-ms nil
                             :last-payload-at-ms nil
+                            :first-effective-payload-at-ms nil
+                            :last-effective-payload-at-ms nil
                             :message-count 0
                             :status :idle
                             :status-pending-status nil
@@ -54,6 +56,8 @@
                             :subscribed-at-ms nil
                             :rejected-at-ms nil
                             :first-payload-at-ms nil
+                            :last-effective-payload-at-ms nil
+                            :first-effective-payload-at-ms nil
                             :status :idle
                             :status-pending-status nil
                             :status-pending-count 0
@@ -80,6 +84,16 @@
             (mark-subscribe acc subscription at-ms))
           state
           (vals (:desired-subscriptions state))))
+
+(defn- received-after-subscription?
+  [stream recv-at-ms]
+  (or (nil? (:subscribed-at-ms stream))
+      (>= recv-at-ms (:subscribed-at-ms stream))))
+
+(defn- accept-stream-payload?
+  [stream recv-at-ms]
+  (or (not (contains? #{"l2" "l2Book"} (:topic stream)))
+      (received-after-subscription? stream recv-at-ms)))
 
 (defn- update-stream-payload
   [stream recv-at-ms]
@@ -119,9 +133,47 @@
                 (update-in acc
                            [:streams sub-key]
                            (fn [stream]
-                             (-> stream
-                                 (update-stream-payload recv-at-ms)
-                                 (update-stream-seq seq-value recv-at-ms))))
+                             (if (accept-stream-payload? stream recv-at-ms)
+                               (-> stream
+                                   (update-stream-payload recv-at-ms)
+                                   (update-stream-seq seq-value recv-at-ms))
+                               stream)))
                 acc))
             state
             stream-keys)))
+
+(defn- active-fast-l2?
+  [stream s recv-at-ms]
+  (and (:subscribed? stream)
+       (= "l2" (:topic stream))
+       (= s (get-in stream [:descriptor :s]))
+       (received-after-subscription? stream recv-at-ms)))
+
+(defn- active-matching-book?
+  [stream s recv-at-ms]
+  (and (:subscribed? stream)
+       (= "l2Book" (:topic stream))
+       (= s (get-in stream [:descriptor :nSigFigs]))
+       (received-after-subscription? stream recv-at-ms)))
+
+(defn record-l2-book-applied
+  [state {:keys [coin recv-at-ms socket-id s]}]
+  (let [fast-l2-key (model/subscription-key {:type "l2" :c coin})
+        book-key (model/subscription-key {:type "l2Book" :coin coin})
+        fast-l2 (get-in state [:streams fast-l2-key])
+        book (get-in state [:streams book-key])]
+    (if (and (string? coin)
+             (number? recv-at-ms)
+             (some? socket-id)
+             (= socket-id (:active-socket-id state))
+             (active-fast-l2? fast-l2 s recv-at-ms)
+             (active-matching-book? book s recv-at-ms))
+      (update-in state [:streams book-key]
+                 (fn [stream]
+                   (assoc stream
+                          :first-effective-payload-at-ms
+                          (or (:first-effective-payload-at-ms stream) recv-at-ms)
+                          :last-effective-payload-at-ms
+                          (max (or (:last-effective-payload-at-ms stream) recv-at-ms)
+                               recv-at-ms))))
+      state)))

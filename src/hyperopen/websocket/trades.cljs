@@ -310,7 +310,7 @@
                                (swap! trades-buffer assoc :pending [] :timer nil)
                                (when (seq pending)
                                  (update-candles-from-normalized-trades! store pending))))
-                           500)]
+                           16)]
           (swap! trades-buffer assoc :timer timeout-id))))))
 
 (defn create-trades-handler [store]

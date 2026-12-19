@@ -12,7 +12,7 @@
                                               :coins-by-owner {}
                                               :contexts {}}))
 
-(deftest create-active-asset-data-handler-coalesces-burst-updates-per-frame-test
+(deftest create-active-asset-data-handler-coalesces-burst-updates-per-microtask-test
   (reset-active-asset-ctx-state!)
   (market-runtime/reset-market-projection-runtime!)
   (try
@@ -59,16 +59,16 @@
                  (fn [_ _ old-state new-state]
                    (when (not= old-state new-state)
                      (swap! store-write-count inc))))
-      (with-redefs [platform/request-animation-frame! (fn [f]
-                                                        (swap! schedule-count inc)
-                                                        (reset! scheduled-callback f)
-                                                        :raf-id)]
+      (with-redefs [platform/queue-microtask! (fn [f]
+                                                (swap! schedule-count inc)
+                                                (reset! scheduled-callback f)
+                                                nil)]
         (let [handler (active-ctx/create-active-asset-data-handler store)]
           (handler payload-a)
           (handler payload-b)
           (is (= 1 @schedule-count))
           (is (= 0 @store-write-count))
-          (@scheduled-callback 16)
+          (@scheduled-callback)
           (is (= 1 @store-write-count))
           (is (= false (get-in @store [:active-assets :loading])))
           (is (= 101.5 (get-in @store [:active-assets :contexts "BTC" :mark])))
@@ -124,11 +124,11 @@
                                 :prevDayPx "0.55"
                                 :dayNtlVlm "415908.3249700002"
                                 :circulatingSupply "204692.0"}}}]
-      (with-redefs [platform/request-animation-frame! (fn [f]
-                                                        (reset! scheduled-callback f)
-                                                        :raf-id)]
+      (with-redefs [platform/queue-microtask! (fn [f]
+                                                (reset! scheduled-callback f)
+                                                nil)]
         ((active-ctx/create-active-asset-data-handler store) payload)
-        (@scheduled-callback 16)
+        (@scheduled-callback)
         (is (= false (get-in @store [:active-assets :loading])))
         (is (= 0.65012 (get-in @store [:active-assets :contexts "#0" :mark])))
         (is (= 204692 (get-in @store [:active-assets :contexts "#0" :openInterest])))

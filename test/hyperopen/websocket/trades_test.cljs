@@ -159,8 +159,10 @@
                      :chart-options {:selected-timeframe :1m}
                      :candles {"BTC" {:1m []}}})
         timeout-callback (atom nil)
+        timeout-delays (atom [])
         flushed-pending (atom nil)]
-    (with-redefs [platform/set-timeout! (fn [f _delay-ms]
+    (with-redefs [platform/set-timeout! (fn [f delay-ms]
+                                          (swap! timeout-delays conj delay-ms)
                                           (reset! timeout-callback f)
                                           :timer-1)
                   trades/update-candles-from-normalized-trades! (fn [_ pending]
@@ -171,6 +173,7 @@
       (is (= [1700000001000 1700000002000 1700000003000]
              (mapv :time-ms (:pending @trades/trades-buffer))))
       (is (= :timer-1 (:timer @trades/trades-buffer)))
+      (is (= [16] @timeout-delays))
       (@timeout-callback))
     (is (= [1700000001000 1700000002000 1700000003000]
            (mapv :time-ms @flushed-pending)))

@@ -21,10 +21,28 @@
       (catch :default _
         false))))
 
-(defrecord AsyncTopicRouter [bus-ch topic-pub handlers topic->tier config]
+(defn- l2-subscribe-acknowledgement
+  [envelope]
+  (let [payload (:payload envelope)
+        response (:data payload)
+        subscription (:subscription response)]
+    (when (and (= "subscriptionResponse" (:topic envelope))
+               (= "subscribe" (model/normalize-method (:method response)))
+               (= "l2" (:type subscription))
+               (string? (:c subscription)))
+      {:coin (:c subscription)
+       :socket-id (:socket-id envelope)
+       :subscription subscription})))
+
+(defrecord AsyncTopicRouter [bus-ch topic-pub handlers topic->tier config l2-subscribe-acks]
   IMessageRouter
   (route-domain-message! [_ envelope]
-    (safe-put! bus-ch envelope))
+    (when-let [{:keys [coin] :as acknowledgement} (l2-subscribe-acknowledgement envelope)]
+      (swap! l2-subscribe-acks assoc coin acknowledgement))
+    (safe-put! bus-ch
+               (if (= "l2" (:topic envelope))
+                 (assoc envelope :l2-subscribe-acks @l2-subscribe-acks)
+                 envelope)))
   (register-topic-handler! [_ topic handler-fn]
     (when-let [{:keys [ch]} (get @handlers topic)]
       (async/unsub topic-pub topic ch)
@@ -39,9 +57,12 @@
       (go-loop []
         (when-let [envelope (<! ch)]
           (let [payload (:payload envelope)
-                payload* (if (contains? payload :channel)
-                           payload
-                           (assoc payload :channel (:topic envelope)))]
+                payload-with-channel (if (contains? payload :channel)
+                                       payload
+                                       (assoc payload :channel (:topic envelope)))
+                payload* (if (= "l2" (:topic envelope))
+                           (model/with-envelope-context payload-with-channel envelope)
+                           payload-with-channel)]
             (try
               (handler-fn payload*)
               (catch :default e
@@ -54,6 +75,7 @@
       (async/unsub topic-pub topic ch)
       (close! ch))
     (reset! handlers {})
+    (reset! l2-subscribe-acks {})
     (close! bus-ch)))
 
 (defn make-handler-router
@@ -62,8 +84,9 @@
          config {}}}]
   (let [bus-ch (chan (async/buffer (or (:lossless-buffer-size config) 4096)))
         topic-pub (async/pub bus-ch :topic)
-        handlers (atom {})]
-    (->AsyncTopicRouter bus-ch topic-pub handlers topic->tier config)))
+        handlers (atom {})
+        l2-subscribe-acks (atom {})]
+    (->AsyncTopicRouter bus-ch topic-pub handlers topic->tier config l2-subscribe-acks)))
 
 (defn create-runtime-channels
   [{:keys [mailbox-buffer-size effects-buffer-size metrics-buffer-size dead-letter-buffer-size]}]

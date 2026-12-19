@@ -389,10 +389,11 @@
                        (subscriptions/record-stream-payload envelope recv-at-ms)
                        (subscriptions/refresh-expected-traffic))]
         (if (= :market (:tier envelope))
-          (let [key (model/market-coalesce-key envelope)
+          (let [envelope* (assoc envelope :recv-at-ms recv-at-ms)
+                key (model/market-coalesce-key envelope*)
                 replacing? (contains? (get-in state0 [:market-coalesce :pending] {}) key)
                 state1 (-> state0
-                           (assoc-in [:market-coalesce :pending key] envelope)
+                           (assoc-in [:market-coalesce :pending key] envelope*)
                            (cond-> replacing? (update-in [:metrics :market-coalesced] (fnil inc 0))))
                 [state2 effects2] (if (:market-flush-active? state1)
                                     [state1 []]
@@ -405,7 +406,7 @@
           (let [state1 (update-in state0 [:metrics :lossless-dispatched] (fnil inc 0))]
             (emit-runtime-result-force-health msg-type state1
                                               [(model/make-runtime-effect :fx/router-dispatch-envelope
-                                                                          {:envelope envelope})])))))))
+                                                                          {:envelope (assoc envelope :recv-at-ms recv-at-ms)})])))))))
 
 (defmethod handle-runtime-msg :evt/timer-market-flush-fired
   [_ state msg]
@@ -413,6 +414,9 @@
         ts (:ts msg)
         [state1 effects1] (market/flush-market-pending (connection/with-now state ts) [])]
     (emit-runtime-result msg-type state1 effects1)))
+
+(defmethod handle-runtime-msg :evt/l2-book-applied [_ state msg]
+  (emit-runtime-result-force-health (:msg/type msg) (subscriptions/record-l2-book-applied state msg) []))
 
 (defmethod handle-runtime-msg :evt/parse-error
   [_ state msg]

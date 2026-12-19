@@ -108,16 +108,16 @@
           flush! (fn []
                    (let [pending @callbacks]
                      (reset! callbacks [])
-                     (doseq [f pending] (f 16))))
+                     (doseq [f pending] (f))))
           payload (fn [time bid-size]
                     {:channel "l2Book"
                      :data {:coin "BTC"
                             :levels [[{:px "100" :sz bid-size}]
                                      [{:px "101" :sz "3"}]]
                             :time time}})]
-      (with-redefs [platform/request-animation-frame! (fn [f]
-                                                        (swap! callbacks conj f)
-                                                        :raf)]
+      (with-redefs [platform/queue-microtask! (fn [f]
+                                                (swap! callbacks conj f)
+                                                nil)]
         (let [handler (orderbook/create-orderbook-data-handler store)]
           (handler (payload 1 "2"))
           (flush!)

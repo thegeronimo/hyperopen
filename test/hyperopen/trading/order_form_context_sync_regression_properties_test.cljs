@@ -77,17 +77,17 @@
   (let [scheduled (atom nil)]
     (reset-orderbook-runtime!)
     (try
-      (with-redefs [platform/request-animation-frame! (fn [f]
-                                                        (reset! scheduled f)
-                                                        :raf-id)]
+      (with-redefs [platform/queue-microtask! (fn [f]
+                                               (reset! scheduled f)
+                                               nil)]
         ((orderbook/create-orderbook-data-handler store)
          {:channel "l2Book"
           :data {:coin "PURR"
                  :levels [[{:px "0.0001" :sz "1000"}]
                           [{:px ask :sz "1000"}]]
                  :time 2}})
-        (when-let [frame @scheduled]
-          (frame 16)))
+        (when-let [flush! @scheduled]
+          (flush!)))
       (finally
         (reset-orderbook-runtime!)))
     @store))

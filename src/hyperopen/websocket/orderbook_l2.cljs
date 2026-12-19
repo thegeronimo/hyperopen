@@ -1,9 +1,8 @@
 (ns hyperopen.websocket.orderbook-l2
   "Pure policy for Hyperliquid's incremental `l2` order book channel.
 
-   The documented `l2Book` channel is throttled server-side to roughly one
-   snapshot every 5.4s. The `l2` channel carries the same book at roughly
-   550ms: one full snapshot followed by compressed deltas.
+  The documented `l2Book` channel is throttled server-side. The `l2` channel
+  carries the same book as one full snapshot followed by compressed deltas.
 
    Wire shapes (`:data` of an `l2` frame):
      snapshot  {:s {:coin \"BTC\" :time 1787316486464 :levels [[bid ...] [ask ...]]}}
@@ -29,17 +28,20 @@
 (defn build-subscription
   "The `l2` channel requires the short key `:c`. Sending `:coin` is rejected by
    the server with a JSON parse error."
-  [coin]
-  {:type channel :c coin})
+  ([coin]
+   (build-subscription coin nil))
+  ([coin aggregation-config]
+   (let [n-sig-figs (:nSigFigs (policy/normalize-aggregation-config aggregation-config))]
+     (cond-> {:type channel :c coin}
+       (some? n-sig-figs) (assoc :s n-sig-figs)))))
 
 (defn eligible?
   "True when the fast `l2` channel can serve this aggregation config.
 
-   `l2` silently ignores `nSigFigs`, so it can only back the default full-precision
-   mode. This mirrors the allow-list in `orderbook-policy/normalize-aggregation-config`
-   so the two paths agree on what counts as an aggregated subscription."
-  [aggregation-config]
-  (not (contains? #{2 3 4 5} (:nSigFigs aggregation-config))))
+   The provider accepts the same normalized 2--5 significant-figure modes as
+   `l2Book`; unsupported values normalize to the full-precision subscription."
+  [_aggregation-config]
+  true)
 
 (defn snapshot-payload
   "The snapshot map from an `l2` frame's `:data`, or nil when the frame is a delta."
@@ -92,19 +94,27 @@
                 (when (int? index) index)))
         (or side-indices [])))
 
+(defn- normalize-delta [raw]
+  (when (map? raw)
+    {:coin (:c raw)
+     :time (:t raw)
+     :upserts [(normalize-upserts (get-in raw [:l bid-side]))
+               (normalize-upserts (get-in raw [:l ask-side]))]
+     :removals [(normalize-removals (get-in raw [:r bid-side]))
+                (normalize-removals (get-in raw [:r ask-side]))]}))
+
+(defn uncompressed-delta
+  "The decoded diff nested under `:u`, or nil when this is not an uncompressed diff."
+  [data]
+  (when (map? data)
+    (normalize-delta (:u data))))
+
 (defn parse-delta
   "Decoded-delta JSON text -> `{:coin :time :upserts [[bid ...] [ask ...]]
    :removals [[idx ...] [idx ...]]}`. Returns nil when the text is not a delta."
   [json-text]
   (when (and (string? json-text) (seq json-text))
-    (let [raw (js->clj (js/JSON.parse json-text) :keywordize-keys true)]
-      (when (map? raw)
-        {:coin (:c raw)
-         :time (:t raw)
-         :upserts [(normalize-upserts (get-in raw [:l bid-side]))
-                   (normalize-upserts (get-in raw [:l ask-side]))]
-         :removals [(normalize-removals (get-in raw [:r bid-side]))
-                    (normalize-removals (get-in raw [:r ask-side]))]}))))
+    (normalize-delta (js->clj (js/JSON.parse json-text) :keywordize-keys true))))
 
 (defn- remove-indices [levels indices]
   (if (empty? indices)
