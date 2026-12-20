@@ -80,6 +80,35 @@ test("only applied fast updates keep a quiet BTC snapshot stream fresh @regressi
   await expect.poll(() => bookHealth(page)).toEqual({ book: "delayed", age: 7000, market: "delayed" });
 });
 
+test("buffered BTC updates cannot clear a book delay until exchange time catches up @regression", async ({ page }) => {
+  const { feed, time, bestBid } = await openBook(page);
+  await expect.poll(() => bookHealth(page)).toMatchObject({ book: "live" });
+  await page.clock.setFixedTime(time + 15000);
+  await expect.poll(() => bookHealth(page)).toMatchObject({ book: "delayed" });
+
+  const expectStillDelayed = async now => {
+    await page.clock.setFixedTime(now);
+    await expect.poll(() => page.evaluate(() =>
+      window.HYPEROPEN_DEBUG.snapshot()["app-state"].websocket.health["generated-at-ms"]
+    )).toBeGreaterThanOrEqual(now);
+    expect(await bookHealth(page)).toMatchObject({ book: "delayed", market: "delayed" });
+  };
+  sendBid(feed, time + 500);
+  await expect(bestBid).toHaveText("50,101");
+  await expectStillDelayed(time + 16000);
+  await expectStillDelayed(time + 17000);
+
+  const levels = [[{ px: "50099", sz: "1" }], [{ px: "50102", sz: "2" }]];
+  feed.send(JSON.stringify({ channel: "l2Book", data: { coin: "BTC", time: time + 1000, levels } }));
+  await expect(bestBid).toHaveText("50,099");
+  await expectStillDelayed(time + 18000);
+  await expectStillDelayed(time + 19000);
+
+  sendBid(feed, time + 18900);
+  await expect(bestBid).toHaveText("50,101");
+  await expect.poll(() => bookHealth(page)).toMatchObject({ book: "live", market: "live" });
+});
+
 test("grouped BTC keeps a matching incremental feed while snapshots are quiet @regression", async ({ page }) => {
   const { feed, time, bestBid, subscriptions } = await openBook(page);
   await dispatch(page, [":actions/select-orderbook-price-aggregation", ":sf3"]);

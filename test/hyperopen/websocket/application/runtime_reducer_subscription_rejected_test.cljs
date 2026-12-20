@@ -67,7 +67,9 @@
                                         (cond-> {:socket-id socket-id
                                                  :coin coin
                                                  :recv-at-ms received-at-ms}
-                                          (contains? event :s) (assoc :s (:s event)))))))
+                                          (contains? event :s) (assoc :s (:s event))
+                                          (contains? event :exchange-at-ms)
+                                          (assoc :exchange-at-ms (:exchange-at-ms event)))))))
 
 (defn- health-tick
   [state now-ms]
@@ -87,6 +89,163 @@
                 :last-close (:last-close state)}
     :streams (:streams state)
     :config (:config state)}))
+
+(defn- connected-state-with-subscriptions
+  [at-ms subscriptions]
+  (reduce (fn [state subscription]
+            (:state (step state
+                          (model/make-runtime-msg
+                           :cmd/send-message
+                           at-ms
+                           {:data {:method "subscribe"
+                                   :subscription subscription}}))))
+          (-> (reducer/initial-runtime-state test-config)
+              (assoc :status :connected
+                     :active-socket-id 1
+                     :online? true)
+              (assoc-in [:transport :connected-at-ms] at-ms))
+          subscriptions))
+
+(defn- decoded-envelope
+  [state recv-at-ms topic tier payload]
+  (:state (step state
+                (model/make-runtime-msg
+                 :evt/decoded-envelope
+                 recv-at-ms
+                 {:socket-id 1
+                  :recv-at-ms recv-at-ms
+                  :envelope {:topic topic
+                             :tier tier
+                             :ts recv-at-ms
+                             :payload payload}}))))
+
+(defn- received-and-decoded-envelope
+  [state recv-at-ms topic tier payload]
+  (let [received (:state (step state
+                               (model/make-runtime-msg
+                                :evt/socket-message
+                                recv-at-ms
+                                {:socket-id 1
+                                 :recv-at-ms recv-at-ms})))]
+    (decoded-envelope received recv-at-ms topic tier payload)))
+
+(deftest l2-observation-casts-one-unrelated-trades-vote-test
+  (let [trades-subscription {:type "trades" :coin "BTC"}
+        trades-key (model/subscription-key trades-subscription)
+        l2-payload (fn [exchange-at-ms]
+                     {:channel "l2"
+                      :data {:u {:c "BTC"
+                                 :t exchange-at-ms
+                                 :l [[] []]
+                                 :r [[] []]}}})
+        initial (-> (connected-state-with-subscriptions
+                     10
+                     [grouped-l2-book-subscription grouped-l2-subscription trades-subscription])
+                    (received-and-decoded-envelope
+                     1000 "trades" :market
+                     {:channel "trades" :data [{:coin "BTC" :time 1000}]})
+                    (received-and-decoded-envelope
+                     1010 "l2Book" :market
+                     {:channel "l2Book"
+                      :data {:coin "BTC"
+                             :time 1010
+                             :levels [[{:px "100" :sz "1"}]
+                                      [{:px "101" :sz "1"}]]}}))
+        warm (fn [end-at-ms]
+               (reduce (fn [state tick-at-ms]
+                         (let [recv-at-ms (- tick-at-ms 100)]
+                           (-> state
+                               (received-and-decoded-envelope recv-at-ms "l2" :lossless
+                                                              (l2-payload recv-at-ms))
+                               (l2-book-applied {:socket-id 1
+                                                 :coin "BTC"
+                                                 :s 3
+                                                 :received-at-ms recv-at-ms})
+                               (health-tick tick-at-ms))))
+                       initial
+                       (range 1950 end-at-ms 1000)))]
+    (doseq [end-at-ms [10951 9951]]
+      (let [warmed (warm end-at-ms)
+            decoded (received-and-decoded-envelope warmed 11100 "l2" :lossless (l2-payload 11100))
+            applied (l2-book-applied decoded {:socket-id 1 :coin "BTC" :s 3 :received-at-ms 11100})
+            trades (get-in applied [:streams trades-key])
+            silence-trades (get-in (health-tick applied 11950) [:streams trades-key])]
+        (is (= :live (:status trades)))
+        (is (= :delayed (:status-pending-status trades)))
+        (is (= 1 (:status-pending-count trades)))
+        (is (= :delayed (:status silence-trades)))
+        (is (= 0 (:status-pending-count silence-trades)))))))
+
+(deftest old-l2book-exchange-times-received-now-remain-delayed-until-current-snapshots-arrive-test
+  (let [subscription {:type "l2Book" :coin "BTC"}
+        stream-key (model/subscription-key subscription)
+        subscribed-at-ms 1700000000000
+        snapshot (fn [exchange-at-ms]
+                   {:channel "l2Book"
+                    :data {:coin "BTC"
+                           :time exchange-at-ms
+                           :levels [[{:px "100" :sz "1"}]
+                                    [{:px "101" :sz "1"}]]}})
+        initial-exchange-at-ms (+ subscribed-at-ms 1000)
+        delayed (-> (connected-state-with-subscriptions subscribed-at-ms [subscription])
+                    (decoded-envelope initial-exchange-at-ms "l2Book" :market
+                                      (snapshot initial-exchange-at-ms))
+                    (health-tick (+ subscribed-at-ms 7000))
+                    (health-tick (+ subscribed-at-ms 8000)))
+        old-exchange-at-ms (+ subscribed-at-ms 3999)
+        newer-old-exchange-at-ms (+ subscribed-at-ms 4999)
+        after-old-snapshots (-> delayed
+                                (decoded-envelope (+ subscribed-at-ms 9000) "l2Book" :market
+                                                  (snapshot old-exchange-at-ms))
+                                (decoded-envelope (+ subscribed-at-ms 10000) "l2Book" :market
+                                                  (snapshot newer-old-exchange-at-ms)))
+        restored (-> after-old-snapshots
+                     (decoded-envelope (+ subscribed-at-ms 11000) "l2Book" :market
+                                       (snapshot (+ subscribed-at-ms 11000)))
+                     (decoded-envelope (+ subscribed-at-ms 12000) "l2Book" :market
+                                       (snapshot (+ subscribed-at-ms 12000))))]
+    (is (= :delayed (get-in delayed [:streams stream-key :status])))
+    (is (= :delayed (get-in after-old-snapshots [:streams stream-key :status])))
+    (is (= :live (get-in restored [:streams stream-key :status])))))
+
+(deftest fast-only-l2-first-payload-uses-receipt-for-admission-and-bounds-future-source-time-test
+  (let [book-key (model/subscription-key grouped-l2-book-subscription)
+        initial (connected-state-with-subscriptions
+                 10000
+                 [grouped-l2-book-subscription grouped-l2-subscription])
+        delayed (-> initial
+                    (l2-book-applied {:socket-id 1
+                                      :coin "BTC"
+                                      :s 3
+                                      :received-at-ms 20000
+                                      :exchange-at-ms 1000})
+                    (health-tick 25001)
+                    (health-tick 26001))
+        restored (-> delayed
+                     (l2-book-applied {:socket-id 1
+                                       :coin "BTC"
+                                       :s 3
+                                       :received-at-ms 30000
+                                       :exchange-at-ms 29000})
+                     (health-tick 31000))
+        five-second-window (health-tick restored 35000)
+        future-receipt-at-ms 40000
+        future-source-at-ms 100000
+        future (-> five-second-window
+                   (l2-book-applied {:socket-id 1
+                                     :coin "BTC"
+                                     :s 3
+                                     :received-at-ms future-receipt-at-ms
+                                     :exchange-at-ms future-source-at-ms})
+                   (health-tick 50001)
+                   (health-tick 51001))
+        future-stream (get-in future [:streams book-key])]
+    (is (= :delayed (get-in delayed [:streams book-key :status])))
+    (is (= :live (get-in restored [:streams book-key :status])))
+    (is (= :live (get-in five-second-window [:streams book-key :status])))
+    (is (= future-receipt-at-ms (:last-effective-payload-at-ms future-stream)))
+    (is (= :delayed (:status future-stream)))
+    (is (= 0 (:message-count future-stream)))))
 
 (deftest applied-fast-l2-book-keeps-the-matching-l2book-fresh-without-faking-a-provider-message-test
   (let [book-key (model/subscription-key l2-book-subscription)

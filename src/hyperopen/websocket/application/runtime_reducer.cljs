@@ -70,10 +70,14 @@
    :health-projection-fingerprint nil
    :health-projection-last-refresh-at-ms nil}))
 
+(defn- project-result [state effects]
+  {:state state
+   :effects (projections/append-runtime-view-projection state (vec effects))})
+
 (defn- result [state effects msg-type force-health-refresh?]
-  (let [state* (health-projection/maybe-refresh-health-hysteresis state msg-type force-health-refresh?)]
-    {:state state*
-     :effects (projections/append-runtime-view-projection state* (vec effects))}))
+  (project-result (health-projection/maybe-refresh-health-hysteresis
+                   state msg-type force-health-refresh?)
+                  effects))
 
 (defn- emit-runtime-result
   [msg-type state effects]
@@ -82,6 +86,11 @@
 (defn- emit-runtime-result-force-health
   [msg-type state effects]
   (result state effects msg-type true))
+
+(defn- refresh-book-health [state coin]
+  (health-projection/refresh-stream-health-hysteresis
+   state
+   (model/subscription-key {:type "l2Book" :coin coin})))
 
 (defmulti ^:private handle-runtime-msg
   (fn [_deps _state msg]
@@ -368,11 +377,11 @@
                        (connection/with-now recv-at-ms)
                        (assoc :last-activity-at-ms recv-at-ms)
                        (assoc-in [:transport :last-recv-at-ms] recv-at-ms))]
-        (emit-runtime-result msg-type state1
-                             [(model/make-runtime-effect :fx/parse-raw-message
-                                                         {:raw (:raw msg)
-                                                          :socket-id (:socket-id msg)
-                                                          :recv-at-ms recv-at-ms})]))
+        (project-result state1
+                        [(model/make-runtime-effect :fx/parse-raw-message
+                                                    {:raw (:raw msg)
+                                                     :socket-id (:socket-id msg)
+                                                     :recv-at-ms recv-at-ms})]))
       (emit-runtime-result msg-type state []))))
 
 (defmethod handle-runtime-msg :evt/decoded-envelope
@@ -416,7 +425,10 @@
     (emit-runtime-result msg-type state1 effects1)))
 
 (defmethod handle-runtime-msg :evt/l2-book-applied [_ state msg]
-  (emit-runtime-result-force-health (:msg/type msg) (subscriptions/record-l2-book-applied state msg) []))
+  (let [state* (subscriptions/record-l2-book-applied state msg)]
+    (if (identical? state state*)
+      (project-result state* [])
+      (project-result (refresh-book-health state* (:coin msg)) []))))
 
 (defmethod handle-runtime-msg :evt/parse-error
   [_ state msg]

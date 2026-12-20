@@ -151,6 +151,9 @@
   (let [provider-at-ms (:last-payload-at-ms stream)
         applied-at-ms (:last-effective-payload-at-ms stream)]
     (cond
+      (= "l2Book" (:topic stream))
+      (or applied-at-ms provider-at-ms)
+
       (and (number? provider-at-ms) (number? applied-at-ms))
       (max provider-at-ms applied-at-ms)
 

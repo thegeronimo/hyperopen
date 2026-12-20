@@ -95,13 +95,36 @@
   (or (not (contains? #{"l2" "l2Book"} (:topic stream)))
       (received-after-subscription? stream recv-at-ms)))
 
+(def ^:private exchange-receipt-skew-ms 1000)
+
+(defn- bounded-exchange-at-ms
+  [recv-at-ms exchange-at-ms]
+  (cond
+    (not (number? exchange-at-ms)) recv-at-ms
+    (> exchange-at-ms recv-at-ms) recv-at-ms
+    (<= (- recv-at-ms exchange-at-ms) exchange-receipt-skew-ms) recv-at-ms
+    :else exchange-at-ms))
+
+(defn- update-effective-payload
+  [stream recv-at-ms exchange-at-ms]
+  (let [effective-at-ms (bounded-exchange-at-ms recv-at-ms exchange-at-ms)]
+    (assoc stream
+           :first-effective-payload-at-ms
+           (or (:first-effective-payload-at-ms stream) recv-at-ms)
+           :last-effective-payload-at-ms
+           (max (or (:last-effective-payload-at-ms stream) effective-at-ms)
+                effective-at-ms))))
+
 (defn- update-stream-payload
-  [stream recv-at-ms]
+  [stream recv-at-ms exchange-at-ms]
   (if (and (map? stream) (:subscribed? stream))
-    (-> stream
-        (assoc :first-payload-at-ms (or (:first-payload-at-ms stream) recv-at-ms)
-               :last-payload-at-ms recv-at-ms)
-        (update :message-count (fnil inc 0)))
+    (let [stream* (-> stream
+                      (assoc :first-payload-at-ms (or (:first-payload-at-ms stream) recv-at-ms)
+                             :last-payload-at-ms recv-at-ms)
+                      (update :message-count (fnil inc 0)))]
+      (if (= "l2Book" (:topic stream))
+        (update-effective-payload stream* recv-at-ms exchange-at-ms)
+        stream*))
     stream))
 
 (defn- update-stream-seq
@@ -127,7 +150,8 @@
 (defn record-stream-payload
   [state envelope recv-at-ms]
   (let [stream-keys (health/match-stream-keys (:streams state) envelope)
-        seq-value (get-in envelope [:payload :seq])]
+        seq-value (get-in envelope [:payload :seq])
+        exchange-at-ms (get-in envelope [:payload :data :time])]
     (reduce (fn [acc sub-key]
               (if (contains? (:streams acc) sub-key)
                 (update-in acc
@@ -135,7 +159,7 @@
                            (fn [stream]
                              (if (accept-stream-payload? stream recv-at-ms)
                                (-> stream
-                                   (update-stream-payload recv-at-ms)
+                                   (update-stream-payload recv-at-ms exchange-at-ms)
                                    (update-stream-seq seq-value recv-at-ms))
                                stream)))
                 acc))
@@ -157,7 +181,7 @@
        (received-after-subscription? stream recv-at-ms)))
 
 (defn record-l2-book-applied
-  [state {:keys [coin recv-at-ms socket-id s]}]
+  [state {:keys [coin exchange-at-ms recv-at-ms socket-id s]}]
   (let [fast-l2-key (model/subscription-key {:type "l2" :c coin})
         book-key (model/subscription-key {:type "l2Book" :coin coin})
         fast-l2 (get-in state [:streams fast-l2-key])
@@ -170,10 +194,5 @@
              (active-matching-book? book s recv-at-ms))
       (update-in state [:streams book-key]
                  (fn [stream]
-                   (assoc stream
-                          :first-effective-payload-at-ms
-                          (or (:first-effective-payload-at-ms stream) recv-at-ms)
-                          :last-effective-payload-at-ms
-                          (max (or (:last-effective-payload-at-ms stream) recv-at-ms)
-                               recv-at-ms))))
+                   (update-effective-payload stream recv-at-ms exchange-at-ms)))
       state)))

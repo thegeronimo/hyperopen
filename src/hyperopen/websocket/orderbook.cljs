@@ -157,7 +157,7 @@
                 (acknowledged-l2-subscription? coin context)))))
 
 (defn- record-l2-book-applied!
-  [coin {:keys [recv-at-ms socket-id] :as context} generation]
+  [coin exchange-at-ms {:keys [recv-at-ms socket-id] :as context} generation]
   (when (and (active-l2-context? coin context generation)
              (number? recv-at-ms)
              (some? socket-id))
@@ -167,7 +167,8 @@
                 :ts recv-at-ms
                 :recv-at-ms recv-at-ms
                 :socket-id socket-id
-                :coin coin}
+                :coin coin
+                :exchange-at-ms exchange-at-ms}
          (some? s) (assoc :s s))))))
 
 (defn- stale-l2-sides?
@@ -191,7 +192,7 @@
                      (assoc-in [:l2-sides-at-ms coin] timestamp))))
         (when-not (stale-snapshot? coin timestamp)
           (publish-book! store coin (first next-sides) (second next-sides) timestamp)
-          (record-l2-book-applied! coin context generation))))))
+          (record-l2-book-applied! coin timestamp context generation))))))
 
 (defn- queue-l2-delta! [store inflate-fn blob context generations]
   (swap! l2-decode-chain
@@ -234,7 +235,7 @@
             next-generation (get-in next-state [:l2-generations coin])]
         (when-not (stale-snapshot? coin timestamp)
           (publish-book! store coin bids asks timestamp)
-          (record-l2-book-applied! coin context next-generation))))))
+          (record-l2-book-applied! coin timestamp context next-generation))))))
 
 (defn create-l2-data-handler
   "Handler for the fast incremental `l2` channel.

@@ -116,3 +116,14 @@
         (number? now-ms)
         (assoc :health-projection-last-refresh-at-ms now-ms)))
     state))
+
+(defn refresh-stream-health-hysteresis
+  [state sub-key]
+  (let [now-ms (:now-ms state)
+        stream (get-in state [:streams sub-key])]
+    (if (and (number? now-ms) stream)
+      (let [candidate-status (health/derive-stream-status now-ms stream)
+            state* (update-in state [:streams sub-key]
+                              #(health/advance-stream-status (:config state) % candidate-status))]
+        (assoc state* :health-projection-fingerprint (projection-health-fingerprint state*)))
+      state)))
