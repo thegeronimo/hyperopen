@@ -19,6 +19,7 @@
    :next-seq 1
    :dropped-count 0
    :session nil
+   :event-start 0
    :events []})
 
 (defn create-recorder
@@ -47,19 +48,32 @@
                                     :metadata (or session-metadata {})}))))
       true)))
 
+(defn- chronological-events
+  [events event-start]
+  (if (or (zero? (or event-start 0)) (empty? events))
+    events
+    (into [] (concat (subvec events event-start)
+                     (subvec events 0 event-start)))))
+
 (defn- append-event
   [state event]
   (let [capacity (:capacity state default-capacity)
-        next-event (assoc event :seq (:next-seq state 1))
-        next-events (conj (vec (:events state [])) next-event)
-        overflow (max 0 (- (count next-events) capacity))
-        trimmed-events (if (pos? overflow)
-                         (subvec next-events overflow)
-                         next-events)]
-    (-> state
-        (assoc :events trimmed-events
-               :next-seq (inc (:next-seq state 1)))
-        (update :dropped-count (fnil + 0) overflow))))
+        legacy-state? (nil? (:event-start state))
+        events (if legacy-state?
+                 (into [] (or (:events state) []))
+                 (or (:events state) []))
+        event-start (or (:event-start state) 0)
+        next-event (assoc event :seq (:next-seq state 1))]
+    (if (< (count events) capacity)
+      (assoc state
+             :events (conj events next-event)
+             :event-start event-start
+             :next-seq (inc (:next-seq state 1)))
+      (-> state
+          (assoc :events (assoc events event-start next-event)
+                 :event-start (mod (inc event-start) capacity)
+                 :next-seq (inc (:next-seq state 1)))
+          (update :dropped-count (fnil inc 0))))))
 
 (defn- record-event!
   [recorder kind payload]
@@ -94,12 +108,12 @@
 (defn snapshot
   [recorder]
   (when recorder
-    (let [{:keys [capacity dropped-count session events]} @(:state recorder)]
+    (let [{:keys [capacity dropped-count session events event-start]} @(:state recorder)]
       {:capacity capacity
        :dropped-count dropped-count
        :session session
        :event-count (count events)
-       :events (vec events)})))
+       :events (chronological-events events event-start)})))
 
 (defn redacted-snapshot
   [recorder]

@@ -15,6 +15,33 @@
             {:event :gap-detected :at-ms 3 :details {:group :market_data}}]
            (get-in result [:websocket-ui :diagnostics-timeline])))))
 
+(deftest diagnostics-timeline-retains-a-materialized-ordered-tail-after-repeated-wraps-test
+  (let [events [:diagnostic/zero
+                :diagnostic/one
+                :diagnostic/two
+                :diagnostic/three
+                :diagnostic/four
+                :diagnostic/five
+                :diagnostic/six
+                :diagnostic/seven
+                :diagnostic/eight
+                :diagnostic/nine
+                :diagnostic/ten]
+        result (reduce (fn [state [idx event]]
+                         (health-projection/append-diagnostics-event
+                          state
+                          event
+                          (+ 1000 idx)
+                          {:index idx}
+                          3))
+                       {:websocket-ui {:diagnostics-timeline []}}
+                       (map-indexed vector events))
+        timeline (get-in result [:websocket-ui :diagnostics-timeline])]
+    (is (instance? cljs.core/PersistentVector timeline))
+    (is (= [:diagnostic/eight :diagnostic/nine :diagnostic/ten] (mapv :event timeline)))
+    (is (= [1008 1009 1010] (mapv :at-ms timeline)))
+    (is (= [{:index 8} {:index 9} {:index 10}] (mapv :details timeline)))))
+
 (deftest gap-detected-transition-requires-new-gap-test
   (is (true? (health-projection/gap-detected-transition?
               {:gap/orders_oms false

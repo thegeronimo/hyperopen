@@ -391,6 +391,52 @@
     (finally
       (market-runtime/reset-market-projection-runtime!))))
 
+(deftest flush-telemetry-timing-windows-retain-materialized-ordered-tails-after-repeated-wraps-test
+  (market-runtime/reset-market-projection-runtime!)
+  (try
+    (let [store (atom {:orderbooks {}})
+          total 153
+          durations (mapv #(inc (mod % 47)) (range total))
+          queue-waits (mapv #(+ 5 (mod % 13)) (range total))
+          now-values (atom (reduce (fn [timeline [idx duration queue-wait]]
+                                     (let [enqueue-ms (* 1000 idx)
+                                           flush-start-ms (+ enqueue-ms queue-wait)]
+                                       (conj timeline
+                                             enqueue-ms
+                                             flush-start-ms
+                                             (+ flush-start-ms duration))))
+                                   []
+                                   (map vector (range total) durations queue-waits)))
+          now-ms-fn (now-ms-seq-fn now-values)
+          scheduled-callback (atom nil)
+          schedule-animation-frame! (fn [f]
+                                      (reset! scheduled-callback f)
+                                      :raf-id)]
+      (doseq [idx (range total)]
+        (market-runtime/queue-market-projection!
+         {:store store
+          :store-id "materialized-window-store"
+          :coalesce-key [:orderbook idx]
+          :apply-update-fn (fn [state]
+                             (assoc-in state [:orderbooks idx] {:mark idx}))
+          :schedule-animation-frame! schedule-animation-frame!
+          :now-ms-fn now-ms-fn
+          :emit-fn (fn [_ _] nil)})
+        (@scheduled-callback))
+      (let [telemetry (get-in @market-runtime/market-projection-runtime [:stores store :telemetry])
+            duration-window (vec (take-last 50 durations))
+            queue-wait-window (vec (take-last 50 queue-waits))]
+        (is (instance? cljs.core/PersistentVector (:flush-duration-samples telemetry)))
+        (is (instance? cljs.core/PersistentVector (:queue-wait-samples telemetry)))
+        (is (= duration-window (:flush-duration-samples telemetry)))
+        (is (= queue-wait-window (:queue-wait-samples telemetry)))
+        (is (= (expected-p95 duration-window) (:p95-flush-duration-ms telemetry)))
+        (is (= (expected-p95 queue-wait-window) (:p95-queue-wait-ms telemetry))))
+      (market-runtime/reset-market-projection-runtime!)
+      (is (= {:stores {}} @market-runtime/market-projection-runtime)))
+    (finally
+      (market-runtime/reset-market-projection-runtime!))))
+
 (deftest queue-market-projection-default-store-id-is-compact-and-readable-test
   (market-runtime/reset-market-projection-runtime!)
   (try

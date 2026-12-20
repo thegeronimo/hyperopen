@@ -23,6 +23,39 @@
       (is (= [:evt/two :evt/three]
              (mapv #(get-in % [:payload :msg-type]) (:events snap)))))))
 
+(deftest recorder-retains-a-materialized-tail-after-repeated-wraps-test
+  (let [recorder (flight-recorder/create-recorder {:capacity 3
+                                                   :now-ms (monotonic-now-ms 300)})
+        msg-types [:recorder/zero
+                   :recorder/one
+                   :recorder/two
+                   :recorder/three
+                   :recorder/four
+                   :recorder/five
+                   :recorder/six
+                   :recorder/seven
+                   :recorder/eight
+                   :recorder/nine
+                   :recorder/ten]]
+    (flight-recorder/start-session! recorder {:label "repeated-wraps"})
+    (doseq [msg-type msg-types]
+      (flight-recorder/record-runtime-msg! recorder {:msg/type msg-type}))
+    (let [raw-state @(:state recorder)
+          events (:events raw-state)
+          snapshot (flight-recorder/snapshot recorder)]
+      (is (instance? cljs.core/PersistentVector events))
+      (is (= 3 (count events)))
+      (is (= 8 (:dropped-count raw-state)))
+      (is (= #{:recorder/eight :recorder/nine :recorder/ten}
+             (set (map #(get-in % [:payload :msg-type]) events))))
+      (is (= [9 10 11] (mapv :seq (:events snapshot))))
+      (is (= [:recorder/eight :recorder/nine :recorder/ten]
+             (mapv #(get-in % [:payload :msg-type]) (:events snapshot)))))
+    (flight-recorder/clear-recorder! recorder)
+    (is (instance? cljs.core/PersistentVector (:events @(:state recorder))))
+    (is (= 0 (:dropped-count @(:state recorder))))
+    (is (= [] (:events @(:state recorder))))))
+
 (deftest redacted-snapshot-redacts-sensitive-runtime-message-fields-test
   (let [address "0x1234567890123456789012345678901234567890"
         recorder (flight-recorder/create-recorder {:capacity 8

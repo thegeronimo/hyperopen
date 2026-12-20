@@ -502,6 +502,27 @@ async function waitForAssetSelectorLoadSettled(page) {
   }), { timeout: 20_000 }).toBe(false);
 }
 
+async function readAssetSelectorListBodyRenderRoots(page) {
+  return page.evaluate(() => {
+    const c = globalThis.cljs?.core;
+    const state = globalThis.replicant?.dom?.state;
+
+    if (!c || !state) {
+      throw new Error("Replicant DOM state unavailable");
+    }
+
+    const hosts = c
+      .to_array(c.keys(c.deref(state)))
+      .filter((node) => node?.matches?.("[data-role='asset-selector-list-body-host']"));
+
+    return {
+      registeredHostCount: hosts.length,
+      connectedHostCount: hosts.filter((node) => node.isConnected).length,
+      detachedHostCount: hosts.filter((node) => !node.isConnected).length
+    };
+  });
+}
+
 async function stubAssetSelectorMarketInfo(page) {
   const emptyInfoResponses = new Map([
     ["perpDexs", []],
@@ -1747,6 +1768,45 @@ test("asset selector opens and selects ETH @regression", async ({ page }) => {
     },
     { args: { actionId: ":actions/select-asset" } }
   );
+});
+
+test("asset selector releases nested Replicant roots after close and selection @regression", async ({ page }) => {
+  await seedAssetSelectorMarketsCache(page);
+  await stubAssetSelectorMarketInfo(page);
+  await visitRoute(page, "/trade");
+
+  const openSelector = async () => {
+    await dispatch(page, [":actions/toggle-asset-dropdown", ":asset-selector"]);
+    await waitForIdle(page, { quietMs: 150, timeoutMs: 4_000, pollMs: 50 });
+    await expect(page.locator("[data-role='asset-selector-list-body-host']")).toBeVisible();
+    await expect.poll(() => readAssetSelectorListBodyRenderRoots(page)).toEqual({
+      registeredHostCount: 1,
+      connectedHostCount: 1,
+      detachedHostCount: 0
+    });
+  };
+
+  await openSelector();
+  await dispatch(page, [":actions/toggle-asset-dropdown", ":asset-selector"]);
+  await waitForIdle(page, { quietMs: 150, timeoutMs: 4_000, pollMs: 50 });
+  await expect.poll(() => readAssetSelectorListBodyRenderRoots(page)).toEqual({
+    registeredHostCount: 0,
+    connectedHostCount: 0,
+    detachedHostCount: 0
+  });
+
+  await openSelector();
+  await dispatch(page, [":actions/select-asset", "ETH"]);
+  await waitForIdle(page, { quietMs: 300, timeoutMs: 7_000, pollMs: 50 });
+  await expectOracle(page, "asset-selector", {
+    visibleDropdown: null,
+    activeAsset: "ETH"
+  });
+  await expect.poll(() => readAssetSelectorListBodyRenderRoots(page)).toEqual({
+    registeredHostCount: 0,
+    connectedHostCount: 0,
+    detachedHostCount: 0
+  });
 });
 
 test("asset selector outcome tab lists one row per event with answer buttons @regression", async ({ page }) => {

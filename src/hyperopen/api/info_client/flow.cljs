@@ -42,6 +42,27 @@
   [entry]
   {:generation (cache-generation entry)})
 
+(defn- expire-cache-entry
+  [cache cache-key entry]
+  (if (pos? (cache-generation entry))
+    (assoc cache cache-key (cache-generation-marker entry))
+    (dissoc cache cache-key)))
+
+(defn- expired-cache-entry?
+  [entry now-ms]
+  (and (map? entry)
+       (number? (:expires-at-ms entry))
+       (<= (:expires-at-ms entry) now-ms)))
+
+(defn- prune-expired-cache
+  [cache now-ms]
+  (reduce-kv (fn [next-cache cache-key entry]
+               (if (expired-cache-entry? entry now-ms)
+                 (expire-cache-entry next-cache cache-key entry)
+                 next-cache))
+             cache
+             cache))
+
 (defn cached-response-result
   [cache now-ms cache-key]
   (let [entry (get cache cache-key)
@@ -55,7 +76,7 @@
 
       (some? entry)
       {:cache (if (map? entry)
-                (assoc cache cache-key (cache-generation-marker entry))
+                (expire-cache-entry cache cache-key entry)
                 (dissoc cache cache-key))}
 
       :else
@@ -86,27 +107,31 @@
    (when (and cache-key
               (number? cache-ttl-ms)
               (pos? cache-ttl-ms))
-     (swap! response-cache
-            (fn [cache]
-              (let [entry (get cache cache-key)
-                    generation (cache-generation entry)]
-                (if (or (nil? expected-generation)
-                        (= expected-generation generation))
-                  (assoc cache
-                         cache-key
-                         {:value value
-                          :expires-at-ms (+ (now-ms-fn) cache-ttl-ms)
-                          :generation generation})
-                  cache)))))))
+     (let [now-ms (now-ms-fn)]
+       (swap! response-cache
+              (fn [cache]
+                (let [cache* (prune-expired-cache cache now-ms)
+                      entry (get cache* cache-key)
+                      generation (cache-generation entry)]
+                  (if (or (nil? expected-generation)
+                          (= expected-generation generation))
+                    (assoc cache*
+                           cache-key
+                           {:value value
+                            :expires-at-ms (+ now-ms cache-ttl-ms)
+                            :generation generation})
+                    cache*))))))))
 
 (defn- advance-cache-generation!
-  [response-cache cache-key]
-  (let [next-generation (atom nil)]
+  [response-cache now-ms-fn cache-key]
+  (let [now-ms (now-ms-fn)
+        next-generation (atom nil)]
     (swap! response-cache
            (fn [cache]
-             (let [generation (inc (cache-generation (get cache cache-key)))]
+             (let [cache* (prune-expired-cache cache now-ms)
+                   generation (inc (cache-generation (get cache* cache-key)))]
                (reset! next-generation generation)
-               (assoc cache cache-key {:generation generation}))))
+               (assoc cache* cache-key {:generation generation}))))
     @next-generation))
 
 (defn retryable-status?
@@ -313,7 +338,7 @@
            replace-response-cache-on-force?
            cache-key
            cache-ttl-ms)
-      (let [generation (advance-cache-generation! response-cache cache-key)]
+      (let [generation (advance-cache-generation! response-cache now-ms-fn cache-key)]
         (replace-single-flight!
          single-flight-promises
          flight-key

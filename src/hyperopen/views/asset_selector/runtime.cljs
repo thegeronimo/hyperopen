@@ -1,5 +1,6 @@
 (ns hyperopen.views.asset-selector.runtime
   (:require [hyperopen.asset-selector.list-metrics :as list-metrics]
+            [hyperopen.views.asset-selector.detachment :as detachment]
             [hyperopen.asset-selector.query :as query]
             [hyperopen.system :as app-system]
             [hyperopen.views.asset-selector.rows :as rows]
@@ -312,7 +313,9 @@
    :scrolling?*
    :scroll-settle-timeout*
    :render-limit-sync-timeout*
-   :live-subscription-resume-timeout*])
+   :live-subscription-resume-timeout*
+   :disposed?*
+   :detachment-observer*])
 
 (defn- build-asset-list-runtime-state
   [props node]
@@ -325,7 +328,9 @@
    :scrolling?* (atom false)
    :scroll-settle-timeout* (atom nil)
    :render-limit-sync-timeout* (atom nil)
-   :live-subscription-resume-timeout* (atom nil)})
+   :live-subscription-resume-timeout* (atom nil)
+   :disposed?* (atom false)
+   :detachment-observer* (atom nil)})
 
 (defn- hydrate-asset-list-runtime-state
   [props node memory]
@@ -388,6 +393,20 @@
       (sync-active-scroll-window! runtime-state host-node next-scroll-top)
       (ensure-asset-list-scroll-settle! runtime-state))))
 
+(defn- unmount-asset-list-runtime!
+  [node memory]
+  (when (detachment/dispose-once! memory)
+    (set-asset-list-scroll-active! false)
+    (set-asset-list-freeze-active! false)
+    (set-asset-list-live-market-subscriptions-paused! false)
+    (doseq [[event-type handler] [["wheel" (:on-wheel memory)]
+                                  ["scroll" (:on-scroll memory)]]
+            :when handler]
+      (.removeEventListener node event-type handler))
+    (detachment/each-timeout! memory clear-asset-list-timeout-atom!)
+    (when-let [host-node (some-> (:host-node* memory) deref)]
+      (r/unmount host-node))))
+
 (defn- mount-asset-list-runtime!
   [props node remember]
   (let [runtime-state (build-asset-list-runtime-state props node)
@@ -406,6 +425,7 @@
     (render-asset-list-body! @host-node* @props* @scroll-top*)
     (reset! last-window-state* (asset-list-window-state @props* @scroll-top*))
     (schedule-asset-list-render-limit-sync! @props* render-limit-sync-timeout*)
+    (detachment/watch-for-detachment! node memory #(unmount-asset-list-runtime! node memory))
     (remember-asset-list-runtime! remember memory)))
 
 (defn- update-asset-list-runtime!
@@ -439,24 +459,6 @@
                                 @scroll-top*)
         (schedule-asset-list-render-limit-sync! @props* render-limit-sync-timeout*)))
     (remember-asset-list-runtime! remember next-memory)))
-
-(defn- unmount-asset-list-runtime!
-  [node memory]
-  (set-asset-list-scroll-active! false)
-  (set-asset-list-freeze-active! false)
-  (set-asset-list-live-market-subscriptions-paused! false)
-  (when-let [on-wheel (:on-wheel memory)]
-    (.removeEventListener node "wheel" on-wheel))
-  (when-let [on-scroll (:on-scroll memory)]
-    (.removeEventListener node "scroll" on-scroll))
-  (when-let [timeout* (:scroll-settle-timeout* memory)]
-    (clear-asset-list-timeout-atom! timeout*))
-  (when-let [timeout* (:render-limit-sync-timeout* memory)]
-    (clear-asset-list-timeout-atom! timeout*))
-  (when-let [timeout* (:live-subscription-resume-timeout* memory)]
-    (clear-asset-list-timeout-atom! timeout*))
-  (when-let [host-node (some-> (:host-node* memory) deref)]
-    (r/unmount host-node)))
 
 (defn asset-list-on-render
   [props]

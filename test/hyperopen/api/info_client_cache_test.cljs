@@ -343,3 +343,61 @@
           (.catch (fn [err]
                     (is false (str "Unexpected error: " err))
                     (done)))))))
+
+(deftest historical-candle-response-writes-prune-expired-pages-and-preserve-forced-generations-test
+  (let [now-ms (atom 0)
+        response-cache (atom {})
+        ttl-ms 4000
+        page-key (fn [page]
+                   [:candle-snapshot "BTC" "1m" 330 (* 1000 (inc page))])
+        write-page! (fn [page]
+                      (flow/write-cached-response! response-cache
+                                                   (fn [] @now-ms)
+                                                   (page-key page)
+                                                   ttl-ms
+                                                   {:page page}))]
+    (write-page! 0)
+    (reset! now-ms 1000)
+    (write-page! 1)
+    (reset! now-ms 2000)
+    (write-page! 2)
+    (reset! now-ms 3500)
+    (write-page! 3)
+    (reset! now-ms 4500)
+    (write-page! 4)
+    (is (not (contains? @response-cache (page-key 0))))
+    (is (= (set (map page-key [1 2 3 4])) (set (keys @response-cache))))
+    (is (= {:page 1}
+           (flow/read-cached-response! response-cache (fn [] @now-ms) (page-key 1))))
+    (is (= {:page 4}
+           (flow/read-cached-response! response-cache (fn [] @now-ms) (page-key 4))))
+    (reset! now-ms 5001)
+    (write-page! 5)
+    (is (not (contains? @response-cache (page-key 1))))
+    (is (= {:page 2}
+           (flow/read-cached-response! response-cache (fn [] @now-ms) (page-key 2))))
+    (swap! response-cache assoc (page-key 7) {:generation 1})
+    (flow/write-cached-response! response-cache
+                                 (fn [] @now-ms)
+                                 (page-key 7)
+                                 ttl-ms
+                                 {:page :forced}
+                                 1)
+    (reset! now-ms 10000)
+    (write-page! 8)
+    (is (= {:generation 1} (get @response-cache (page-key 7))))
+    (flow/write-cached-response! response-cache
+                                 (fn [] @now-ms)
+                                 (page-key 7)
+                                 ttl-ms
+                                 {:page :stale}
+                                 0)
+    (is (= {:generation 1} (get @response-cache (page-key 7))))
+    (flow/write-cached-response! response-cache
+                                 (fn [] @now-ms)
+                                 (page-key 7)
+                                 ttl-ms
+                                 {:page :fresh}
+                                 1)
+    (is (= {:page :fresh}
+           (flow/read-cached-response! response-cache (fn [] @now-ms) (page-key 7))))))

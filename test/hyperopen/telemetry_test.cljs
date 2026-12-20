@@ -8,6 +8,12 @@
   (telemetry/clear-events!)
   (reset! @#'hyperopen.telemetry/event-seq 0))
 
+(defn- history-items
+  [history]
+  (if (map? history)
+    (:items history)
+    history))
+
 (use-fixtures
   :each
   {:before reset-telemetry-state!
@@ -85,6 +91,46 @@
                              :overwrite-total])
                (first diagnostics-events)))
         (is (not (contains? (first diagnostics-events) :ignored)))))))
+
+(deftest telemetry-histories-retain-materialized-tails-through-multiple-wraps-test
+  (with-redefs [hyperopen.telemetry/dev-enabled? (constantly true)
+                hyperopen.platform/now-ms (constantly 505)]
+    (let [general-total 4003]
+      (doseq [idx (range general-total)]
+        (telemetry/emit! :memory/general {:index idx}))
+      (let [entries (telemetry/events)
+            raw-history (history-items @@#'hyperopen.telemetry/event-log)]
+        (is (instance? cljs.core/PersistentVector raw-history))
+        (is (= 2000 (count raw-history)))
+        (is (= (set (range 2003 general-total)) (set (map :index raw-history))))
+        (is (= 2000 (count entries)))
+        (is (= (vec (range 2003 general-total)) (mapv :index entries)))
+        (is (= (vec (range 2004 (inc general-total))) (mapv :seq entries)))))
+    (telemetry/clear-events!)
+    (is (instance? cljs.core/PersistentVector
+                   (history-items @@#'hyperopen.telemetry/event-log)))
+    (is (= [] (telemetry/events)))
+    (let [limit telemetry/market-projection-flush-event-limit
+          flush-total (+ (* 3 limit) 3)]
+      (doseq [idx (range flush-total)]
+        (telemetry/emit! :websocket/market-projection-flush
+                         {:store-id "memory-store"
+                          :flush-count idx
+                          :ignored idx}))
+      (let [flush-events (telemetry/market-projection-flush-events)
+            diagnostics-events (telemetry/market-projection-flush-diagnostics-events)
+            raw-flush-history (history-items @@#'hyperopen.telemetry/market-projection-flush-event-log)
+            raw-diagnostics-history (history-items @@#'hyperopen.telemetry/market-projection-flush-diagnostics-event-log)
+            expected-indexes (vec (range (- flush-total limit) flush-total))]
+        (is (instance? cljs.core/PersistentVector raw-flush-history))
+        (is (instance? cljs.core/PersistentVector raw-diagnostics-history))
+        (is (= limit (count raw-flush-history)))
+        (is (= limit (count raw-diagnostics-history)))
+        (is (= (set expected-indexes) (set (map :flush-count raw-flush-history))))
+        (is (= (set expected-indexes) (set (map :flush-count raw-diagnostics-history))))
+        (is (= expected-indexes (mapv :flush-count flush-events)))
+        (is (= expected-indexes (mapv :flush-count diagnostics-events)))
+        (is (every? #(not (contains? % :ignored)) diagnostics-events))))))
 
 (deftest telemetry-noop-when-disabled-test
   (with-redefs [hyperopen.telemetry/dev-enabled? (constantly false)

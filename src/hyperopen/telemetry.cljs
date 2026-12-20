@@ -29,14 +29,48 @@
 (defonce ^:private event-seq
   (atom 0))
 
+(defn- empty-history []
+  {:items []
+   :start 0})
+
 (defonce ^:private event-log
-  (atom []))
+  (atom (empty-history)))
 
 (defonce ^:private market-projection-flush-event-log
-  (atom []))
+  (atom (empty-history)))
 
 (defonce ^:private market-projection-flush-diagnostics-event-log
-  (atom []))
+  (atom (empty-history)))
+
+(defn- history-items
+  [history]
+  (let [{:keys [items start]} (if (map? history)
+                                history
+                                {:items (or history []) :start 0})
+        items* (or items [])
+        start* (or start 0)]
+    (if (or (zero? start*) (empty? items*))
+      items*
+      (into [] (concat (subvec items* start*)
+                       (subvec items* 0 start*))))))
+
+(defn- normalize-history
+  [history]
+  (if (map? history)
+    history
+    {:items (into [] (or history []))
+     :start 0}))
+
+(defn- append-bounded-entry
+  [history entry limit]
+  (let [{:keys [items start]} (normalize-history history)
+        items* (or items [])
+        start* (or start 0)]
+    (if (< (count items*) limit)
+      {:items (conj items* entry)
+       :start start*}
+      {:items (assoc items* start* entry)
+       :start (mod (inc start*) limit)})))
 
 (defn dev-enabled?
   "Dev-only guard for local diagnostics logging."
@@ -45,25 +79,25 @@
 
 (defn clear-events!
   []
-  (reset! event-log [])
-  (reset! market-projection-flush-event-log [])
-  (reset! market-projection-flush-diagnostics-event-log []))
+  (reset! event-log (empty-history))
+  (reset! market-projection-flush-event-log (empty-history))
+  (reset! market-projection-flush-diagnostics-event-log (empty-history)))
 
 (defn events
   []
-  @event-log)
+  (history-items @event-log))
 
 (defn market-projection-flush-events
   []
-  @market-projection-flush-event-log)
+  (history-items @market-projection-flush-event-log))
 
 (defn market-projection-flush-diagnostics-events
   []
-  @market-projection-flush-diagnostics-event-log)
+  (history-items @market-projection-flush-diagnostics-event-log))
 
 (defn events-json
   []
-  (js/JSON.stringify (clj->js @event-log) nil 2))
+  (js/JSON.stringify (clj->js (events)) nil 2))
 
 (defn- safe-log-value
   [value]
@@ -77,12 +111,6 @@
       (pr-str value)
       (catch :default _
         "<unprintable>"))))
-
-(defn- append-bounded-entry
-  [entries entry limit]
-  (let [next-entries (conj (vec entries) entry)
-        trim-start (max 0 (- (count next-entries) limit))]
-    (subvec next-entries trim-start)))
 
 (defn- append-event!
   [entry]

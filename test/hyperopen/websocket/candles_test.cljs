@@ -265,3 +265,35 @@
                :l 19
                :c 21}]
              (:data data-entry))))))
+
+(deftest candle-handler-retains-a-materialized-tail-through-repeated-live-overflow-test
+  (let [store (atom {:candles {}})
+        handler (candles/create-candles-handler store)
+        capacity 5000
+        initial-rows (mapv (fn [idx]
+                             {:coin "BTC"
+                              :interval "1m"
+                              :time idx
+                              :open idx
+                              :high idx
+                              :low idx
+                              :close idx
+                              :volume 1})
+                           (range capacity))]
+    (handler {:channel "candle" :data initial-rows})
+    (doseq [idx (range capacity (+ capacity 4))]
+      (handler {:channel "candle"
+                :data [{:coin "BTC"
+                        :interval "1m"
+                        :time idx
+                        :open idx
+                        :high idx
+                        :low idx
+                        :close idx
+                        :volume 1}]}))
+    (let [rows (get-in @store [:candles "BTC" :1m])]
+      (is (instance? cljs.core/PersistentVector rows))
+      (is (= capacity (count rows)))
+      (is (= 4 (:t (first rows))))
+      (is (= 5003 (:t (last rows))))
+      (is (= (vec (range 4 (+ capacity 4))) (mapv :t rows))))))

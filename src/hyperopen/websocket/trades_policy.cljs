@@ -53,7 +53,7 @@
                           :v (or size 0)}
               extended (conj current new-candle)]
           (if (and max-count (> (count extended) max-count))
-            (subvec extended (- (count extended) max-count))
+            (into [] (subvec extended (- (count extended) max-count)))
             extended))
 
         :else

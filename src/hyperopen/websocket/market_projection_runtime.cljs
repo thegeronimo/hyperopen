@@ -81,7 +81,9 @@
   [values value max-size]
   (let [next-values (conj (vec (or values [])) value)
         trim-start (max 0 (- (count next-values) max-size))]
-    (subvec next-values trim-start)))
+    (if (pos? trim-start)
+      (into [] (subvec next-values trim-start))
+      next-values)))
 
 (defn- percentile
   [samples pct]

@@ -56,3 +56,19 @@
     (testing "invalid input returns current candles"
       (is (= base
              (policy/upsert-candle base interval-ms {:time-ms nil :price 10 :size 1} 100))))))
+
+(deftest upsert-candle-retains-a-materialized-ordered-tail-after-repeated-rollovers-test
+  (let [interval-ms 60000
+        candles (reduce (fn [current idx]
+                          (policy/upsert-candle current
+                                                interval-ms
+                                                {:time-ms (+ 1 (* idx interval-ms))
+                                                 :price (+ 100 idx)
+                                                 :size idx}
+                                                3))
+                        [{:t 0 :o 100 :h 100 :l 100 :c 100 :v 0}]
+                        (range 1 11))]
+    (is (instance? cljs.core/PersistentVector candles))
+    (is (= [480000 540000 600000] (mapv :t candles)))
+    (is (= [108 109 110] (mapv :c candles)))
+    (is (= [8 9 10] (mapv :v candles)))))

@@ -33,7 +33,9 @@
                 (map? details) (assoc :details details))
         timeline (conj (vec (get-in state [:websocket-ui :diagnostics-timeline] [])) entry)
         max-start (max 0 (- (count timeline) timeline-limit))
-        bounded (subvec timeline max-start)]
+        bounded (if (pos? max-start)
+                  (into [] (subvec timeline max-start))
+                  timeline)]
     (assoc-in state [:websocket-ui :diagnostics-timeline] bounded)))
 
 (defn stream-age-ms

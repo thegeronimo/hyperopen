@@ -287,7 +287,7 @@
                      vec)
         count* (count deduped)]
     (if (> count* max-candle-count)
-      (subvec deduped (- count* max-candle-count))
+      (into [] (subvec deduped (- count* max-candle-count)))
       deduped)))
 
 (defn- tail-merged-rows
@@ -311,7 +311,7 @@
                      (into existing incoming*))
             count* (count merged)]
         (if (> count* max-candle-count)
-          (subvec merged (- count* max-candle-count))
+          (into [] (subvec merged (- count* max-candle-count)))
           merged)))))
 
 (defn- merge-candle-rows

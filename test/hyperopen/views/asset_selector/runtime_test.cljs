@@ -252,7 +252,7 @@
                         :scrolling?*
                         :scroll-settle-timeout*
                         :render-limit-sync-timeout*
-                        :live-subscription-resume-timeout*}]
+                        :live-subscription-resume-timeout* :disposed?* :detachment-observer*}]
     (with-redefs [r/render (fn [& _] nil)
                   runtime/schedule-asset-list-render-limit-sync! (fn [& _] nil)]
       (let [on-render (get-in (runtime/asset-list assets nil nil #{} #{} #{} 120 0 false)
@@ -261,8 +261,7 @@
                     :replicant/node node
                     :replicant/remember (fn [memory]
                                           (reset! remembered* memory))})
-        (is (= expected-keys
-               (set (keys @remembered*))))))))
+        (is (= expected-keys (set (keys @remembered*))))))))
 
 (deftest asset-list-runtime-preserves-listener-identities-across-update-test
   (let [assets (vec (for [n (range 20)]
@@ -290,10 +289,8 @@
                              :replicant/memory mount-memory
                              :replicant/remember (fn [memory]
                                                    (reset! remembered* memory))})
-          (is (identical? (:on-wheel mount-memory)
-                          (:on-wheel @remembered*)))
-          (is (identical? (:on-scroll mount-memory)
-                          (:on-scroll @remembered*))))))))
+          (doseq [key [:on-wheel :on-scroll :disposed?* :detachment-observer*]]
+            (is (identical? (key mount-memory) (key @remembered*)))))))))
 
 (deftest schedule-asset-list-render-limit-sync-uses-injected-timeout-test
   (let [required-assets #js [{:key "perp:T0"} {:key "perp:T1"} {:key "perp:T2"}]
@@ -466,13 +463,13 @@
                        :market-type :perp}))
         remembered* (atom nil)
         cleared-timeouts* (atom [])
-        unmounted-host* (atom nil)
+        unmounted-hosts* (atom [])
         {node :node host-node :host-node listeners* :listeners*} (support/fake-scroll-node)]
     (with-redefs [r/render
                   (fn [& _] nil)
                   r/unmount
                   (fn [runtime-host]
-                    (reset! unmounted-host* runtime-host))
+                    (swap! unmounted-hosts* conj runtime-host))
                   runtime/schedule-asset-list-render-limit-sync!
                   (fn [& _] nil)
                   runtime/asset-list-clear-timeout!
@@ -492,9 +489,12 @@
         (on-render {:replicant/life-cycle :replicant.life-cycle/unmount
                     :replicant/node node
                     :replicant/memory @remembered*})
+        (on-render {:replicant/life-cycle :replicant.life-cycle/unmount
+                    :replicant/node node
+                    :replicant/memory @remembered*})
         (is (= {} @listeners*))
         (is (= [:scroll-timeout :render-timeout :resume-timeout]
                @cleared-timeouts*))
-        (is (= host-node @unmounted-host*))
+        (is (= [host-node] @unmounted-hosts*))
         (is (false? (runtime/asset-list-scroll-active?)))
         (is (false? (runtime/asset-list-freeze-active?)))))))
