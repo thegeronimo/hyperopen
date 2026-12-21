@@ -2013,7 +2013,7 @@ test("delayed ETH catalog keeps revised GMX details and grouping after selection
 
 test("asset selector releases nested Replicant roots after close and selection @regression", async ({ page }) => {
   await seedAssetSelectorMarketsCache(page);
-  await stubAssetSelectorMarketInfo(page);
+  await installDelayedEthCatalogFixture(page);
   await visitRoute(page, "/trade");
 
   const openSelector = async () => {

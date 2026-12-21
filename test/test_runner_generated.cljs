@@ -347,6 +347,7 @@
             [hyperopen.order.outcome-ticket-entry-test]
             [hyperopen.order.toast-payloads-test]
             [hyperopen.orderbook.actions-test]
+            [hyperopen.orderbook.net-size-test]
             [hyperopen.orderbook.price-aggregation-test]
             [hyperopen.orderbook.settings-test]
             [hyperopen.outcome-side-market-switch-test]
@@ -693,6 +694,7 @@
             [hyperopen.portfolio.vault-attribution-selector-test]
             [hyperopen.portfolio.vault-attribution-test]
             [hyperopen.portfolio.worker-test]
+            [hyperopen.position-risk.analytics-test]
             [hyperopen.referrals.actions-test]
             [hyperopen.referrals.effects-test]
             [hyperopen.referrals.vm-regression-properties-test]
@@ -1063,6 +1065,7 @@
             [hyperopen.views.chart.d3.model-test]
             [hyperopen.views.chart.d3.runtime-test]
             [hyperopen.views.chart.range-strip-model-test]
+            [hyperopen.views.chart.soft-area-test]
             [hyperopen.views.chart.tooltip-core-test]
             [hyperopen.views.degen.illustrations-test]
             [hyperopen.views.degen.order-form-test]
@@ -1917,6 +1920,7 @@
              'hyperopen.order.outcome-ticket-entry-test
              'hyperopen.order.toast-payloads-test
              'hyperopen.orderbook.actions-test
+             'hyperopen.orderbook.net-size-test
              'hyperopen.orderbook.price-aggregation-test
              'hyperopen.orderbook.settings-test
              'hyperopen.outcome-side-market-switch-test
@@ -2263,6 +2267,7 @@
              'hyperopen.portfolio.vault-attribution-selector-test
              'hyperopen.portfolio.vault-attribution-test
              'hyperopen.portfolio.worker-test
+             'hyperopen.position-risk.analytics-test
              'hyperopen.referrals.actions-test
              'hyperopen.referrals.effects-test
              'hyperopen.referrals.vm-regression-properties-test
@@ -2633,6 +2638,7 @@
              'hyperopen.views.chart.d3.model-test
              'hyperopen.views.chart.d3.runtime-test
              'hyperopen.views.chart.range-strip-model-test
+             'hyperopen.views.chart.soft-area-test
              'hyperopen.views.chart.tooltip-core-test
              'hyperopen.views.degen.illustrations-test
              'hyperopen.views.degen.order-form-test

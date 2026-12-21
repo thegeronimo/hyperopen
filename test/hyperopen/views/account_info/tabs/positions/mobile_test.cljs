@@ -60,7 +60,7 @@
             tpsl-footer-anchor (nth tpsl-footer-action 2)]
         (is (some? mobile-viewport))
         (is (= 2 (count mobile-cards)))
-        (is (= true (get-in expanded-button [1 :aria-expanded])))
+        (is (= "true" (get-in expanded-button [1 :aria-expanded])))
         (is (= [[:actions/toggle-account-info-mobile-card :positions expanded-row-id]]
                (get-in expanded-button [1 :on :click])))
         (is (contains? expanded-card-classes "bg-[#08161f]"))
@@ -122,7 +122,7 @@
         (is (= 932 (:viewport-height tpsl-footer-anchor)))
         (is (contains? (hiccup/node-class-set margin-button) "text-trading-green"))
         (is (contains? (hiccup/node-class-set tpsl-button) "text-trading-green"))
-        (is (= false (get-in collapsed-button [1 :aria-expanded])))
+        (is (= "false" (get-in collapsed-button [1 :aria-expanded])))
         (is (contains? collapsed-strings "SOL"))
         (is (not (contains? collapsed-strings "Entry Price")))))))
 

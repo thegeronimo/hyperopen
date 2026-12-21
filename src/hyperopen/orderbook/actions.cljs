@@ -20,6 +20,9 @@
 (def select-orderbook-tab
   orderbook-settings/select-orderbook-tab)
 
+(def toggle-net-size orderbook-settings/toggle-net-size)
+(def select-net-size-window orderbook-settings/select-net-size-window)
+
 (defn set-orderbook-hover-level
   [state side depth]
   (let [level {:side (keyword side) :depth depth}]

@@ -163,6 +163,10 @@
                                      next-by-coin
                                      anchor-changed?
                                      next-anchor)]
+         (and visible? current-pinned-id (not= current-pinned-id tooltip-id*)
+              (or (str/starts-with? current-pinned-id "volatility-")
+                  (str/starts-with? tooltip-id* "volatility-")))
+         (conj [:effects/save [:funding-ui :tooltip :pinned-id] nil])
          (and (true? visible?) (seq sync-coin))
          (conj [:effects/sync-active-asset-funding-predictability sync-coin]))))))
 

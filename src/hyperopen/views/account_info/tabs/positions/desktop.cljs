@@ -1,5 +1,6 @@
 (ns hyperopen.views.account-info.tabs.positions.desktop
-  (:require [hyperopen.account.history.position-margin :as position-margin]
+  (:require [hyperopen.views.account-info.risk-format :as risk-format]
+            [hyperopen.account.history.position-margin :as position-margin]
             [hyperopen.account.history.position-reduce :as position-reduce]
             [hyperopen.account.history.position-tpsl :as position-tpsl]
             [hyperopen.margin-rec.state :as margin-rec-state]
@@ -13,7 +14,7 @@
             [hyperopen.views.account-info.tabs.positions.layout :as positions-layout]
             [hyperopen.views.account-info.tabs.positions.shared :as positions-shared]))
 
-(defn- position-coin-click-actions
+(defn position-coin-click-actions
   [coin positions-state]
   (when-let [coin* (shared/non-blank-text coin)]
     (if (true? (:navigate-to-trade-on-coin-click? positions-state))
@@ -91,7 +92,8 @@
                 [:span {:class chip-classes} dex-label])]
              {:extra-classes ["w-full" "justify-start" "overflow-hidden" "text-left"]
               :click-actions coin-click-actions
-              :attrs {:data-role "positions-coin-select"}})]
+              :attrs {:data-role "positions-coin-select"}})
+            (risk-format/standard-preview (:analytics row-vm))]
            [:div {:class ["min-w-0" "truncate" "text-left" "font-semibold" "num" size-tone-class]
                   :title (:size-display row-vm)}
             (:size-display row-vm)]

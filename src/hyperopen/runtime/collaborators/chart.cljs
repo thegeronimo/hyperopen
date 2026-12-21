@@ -92,6 +92,8 @@
    :select-orderbook-price-aggregation orderbook-actions/select-orderbook-price-aggregation
    :select-orderbook-tab orderbook-actions/select-orderbook-tab
    :set-orderbook-hover-level orderbook-actions/set-orderbook-hover-level
+   :toggle-orderbook-net-size orderbook-actions/toggle-net-size
+   :select-orderbook-net-size-window orderbook-actions/select-net-size-window
    :clear-orderbook-hover-level orderbook-actions/clear-orderbook-hover-level
    :select-trade-mobile-surface trade-layout-actions/select-trade-mobile-surface
    :toggle-trade-mobile-asset-details trade-layout-actions/toggle-trade-mobile-asset-details

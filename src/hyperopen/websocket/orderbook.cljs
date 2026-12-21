@@ -1,5 +1,6 @@
 (ns hyperopen.websocket.orderbook
-  (:require [hyperopen.platform :as platform]
+  (:require [hyperopen.orderbook.net-size :as net-size]
+            [hyperopen.platform :as platform]
             [hyperopen.telemetry :as telemetry]
             [hyperopen.trading.order-form-context-sync :as order-form-context-sync]
             [hyperopen.websocket.client :as ws-client]
@@ -76,7 +77,11 @@
            (when current-subscription
              (send-unsubscribe! current-subscription))
            (send-subscribe! desired-subscription)
-           (swap! orderbook-state assoc-in [:subscriptions symbol] desired-subscription)
+           (swap! orderbook-state
+                  (fn [state]
+                    (cond-> (assoc-in state [:subscriptions symbol] desired-subscription)
+                      (= symbol (first (get-in state [:net-size-history :scope])))
+                      (dissoc :net-size-history))))
            (telemetry/log! "Subscribed to order book for:" symbol desired-subscription)))
        (sync-l2-subscription! symbol (desired-l2-subscription symbol aggregation-config))))))
 
@@ -92,29 +97,54 @@
     (swap! orderbook-state
            (fn [state]
              (-> state
+                 (cond-> (= symbol (first (get-in state [:net-size-history :scope])))
+                   (dissoc :net-size-history))
                  (update :subscriptions dissoc symbol)
                  (update :l2-subscriptions dissoc symbol)
                  (invalidate-l2-sides symbol)
                  (update :l2-recovery-tokens dissoc symbol)
                  (update :books dissoc symbol))))))
 
+(defn- track-size [runtime state coin book]
+  (let [ui (:orderbook-ui state)]
+    (when (:net-size? ui)
+      (let [mode (get-in ui [:price-aggregation-by-coin coin] :full)
+            scope [coin mode (:active-socket-id @ws-client/runtime-view)]
+            history (net-size/observe (:net-size-history runtime) scope book)
+            seconds (or (:net-size-seconds ui) net-size/default-window)
+            baseline (net-size/reference history seconds)]
+        [history (when baseline
+                   {:coin coin :mode mode :seconds seconds :sizes baseline})]))))
+
 (defn- publish-book!
   "Build the book from canonically ordered sides and hand it to the store."
   [store coin bids asks timestamp]
-  (let [previous-book (get-in @orderbook-state [:books coin])
-        next-book (policy/annotate-level-changes
-                   previous-book
-                   (assoc (policy/build-book bids asks)
-                          :timestamp timestamp))
-        render-changed? (not (policy/same-render-book? previous-book next-book))]
-    (swap! orderbook-state assoc-in [:books coin] next-book)
-    (when (and store render-changed?)
+  (let [runtime @orderbook-state
+        previous-book (get-in runtime [:books coin])
+        next-book (assoc (policy/build-book bids asks) :timestamp timestamp)
+        render-changed? (not (policy/same-render-book? previous-book next-book))
+        state (when store @store)
+        active? (= coin (:active-asset state))
+        [history reference] (when active? (track-size runtime state coin next-book))
+        reference-changed? (and active? (not= reference (get-in state [:orderbook-ui :net-size-reference])))]
+    (swap! orderbook-state
+           (fn [current]
+             (cond-> (assoc-in current [:books coin] next-book)
+               (and active? (or history (:net-size-history current)))
+               (assoc :net-size-history history))))
+    (when (and store (or render-changed? reference-changed?))
       (market-projection-runtime/queue-market-projection!
        {:store store
         :coalesce-key [:orderbook coin]
         :apply-update-fn (fn [state]
-                           (let [next-state (assoc-in state [:orderbooks coin] next-book)]
-                             (if (= coin (:active-asset next-state))
+                           (let [project-book? (or render-changed?
+                                                   (not (policy/same-render-book? (get-in state [:orderbooks coin]) next-book)))
+                                 next-state (cond-> state
+                                              project-book? (assoc-in [:orderbooks coin] next-book)
+                                              (and reference-changed? (= coin (:active-asset state)))
+                                              (assoc-in [:orderbook-ui :net-size-reference]
+                                                        (when (get-in state [:orderbook-ui :net-size?]) reference)))]
+                             (if (and project-book? (= coin (:active-asset next-state)))
                                (order-form-context-sync/reconcile-active-order-form next-state)
                                next-state)))}))))
 

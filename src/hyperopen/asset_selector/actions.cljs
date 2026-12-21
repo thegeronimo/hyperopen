@@ -377,6 +377,9 @@
                                           [[:active-asset] canonical-coin]
                                           [[:selected-asset] canonical-coin]
                                           [[:active-market] selected-market]]
+                                   (and switched-asset? (some #(and (string? %) (str/starts-with? % "volatility-"))
+                                                              (vals (get-in state [:funding-ui :tooltip]))))
+                                   (conj [[:funding-ui :tooltip] {}])
                                    reset-order-form
                                    (conj [[:order-form] reset-order-form])
                                    reset-order-form-ui

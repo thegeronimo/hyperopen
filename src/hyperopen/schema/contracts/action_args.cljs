@@ -477,6 +477,8 @@
    :actions/refine-portfolio-optimizer ::common/no-args
    :actions/stop-portfolio-optimizer-refinement ::common/no-args
    :actions/toggle-orderbook-size-unit-dropdown ::common/no-args
+   :actions/toggle-orderbook-net-size ::common/no-args
+   :actions/select-orderbook-net-size-window (s/tuple #{"1" "5" "10" "20" "30" "60"})
    :actions/select-orderbook-size-unit ::common/keyword-or-string-args
    :actions/toggle-orderbook-price-aggregation-dropdown ::common/no-args
    :actions/select-orderbook-price-aggregation ::common/keyword-or-string-args
@@ -520,6 +522,7 @@
    :actions/sort-trade-history ::common/sort-column-args
    :actions/toggle-trade-history-direction-filter-open ::common/no-args
    :actions/set-trade-history-direction-filter ::common/keyword-or-string-args
+   :actions/position-risk (s/tuple #{:view :expand :edit :inspect :dismiss :sort :reminder :clear-history} any?)
    :actions/sort-positions ::common/sort-column-args
    :actions/toggle-positions-direction-filter-open ::common/no-args
    :actions/set-positions-direction-filter ::common/keyword-or-string-args

@@ -354,7 +354,7 @@
           :impact (book-impact/market-impact state)
           :trading-settings (:trading-settings state)
           :show-surface-freshness-cues? show-surface-freshness-cues?
-          :websocket-health (when show-surface-freshness-cues?
+          :websocket-health (when (or show-surface-freshness-cues? (get-in state [:orderbook-ui :net-size?]))
                               websocket-health)
           :loading (and active-asset (nil? orderbook-data))}
          (ui-voice-state state)))
@@ -499,6 +499,12 @@
                     "max-lg:scrollbar-hide"
                     "overflow-y-auto"]
             :data-role "trade-scroll-shell"}
+      (when-let [notice (:risk-notice state)]
+        [:div {:role "alert" :class ["fixed" "z-[260]" "top-16" "right-3" "p-4" "shadow-lg" "rounded-lg"
+                                     "border" "border-base-300" "bg-base-200" "text-sm" "max-w-[90vw]"]}
+         [:strong (str "Review " (:coin notice) " · Your position stays open.")]
+         [:button {:type "button" :class ["text-ho-accent" "ml-3"]
+                   :on {:click [[:actions/position-risk :dismiss nil]]}} "Dismiss"]])
       (degen-widgets/stats-strip state)
       (shell/render-mobile-active-asset-strip state layout-context renderers)
       (shell/render-mobile-surface-tabs mobile-surface

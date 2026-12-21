@@ -14,13 +14,4 @@
    "duration-200"
    "ease-out"])
 
-(defn level-flash-class
-  "The flash class for a level that changed in the update numbered `flash-version`,
-   or nil when the level did not change."
-  [side flash-version]
-  (when (number? flash-version)
-    (case [(= side :ask) (even? flash-version)]
-      [true true] "ob-flash-ask-a"
-      [true false] "ob-flash-ask-b"
-      [false true] "ob-flash-bid-a"
-      [false false] "ob-flash-bid-b")))
+(def net-columns-class "ob-net-columns")

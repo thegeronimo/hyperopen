@@ -37,18 +37,6 @@ function sendBid(feed, time) {
   sendCompressedDelta(feed, { c: "BTC", t: time, r: [[0], []], l: [[{ p: "50101", s: "3" }], []] });
 }
 
-async function orderbookRowFlashes(page) {
-  return page.evaluate(() => Object.fromEntries(["bid", "ask"].map(side => {
-    const row = document.querySelector(`[data-role="orderbook-${side}s-pane"] [data-role="orderbook-level-row"]`);
-    const style = getComputedStyle(row);
-    return [side, {
-      className: [...row.classList].find(name => name.startsWith("ob-flash-")),
-      animationName: style.animationName,
-      animationDuration: style.animationDuration
-    }];
-  })));
-}
-
 test("BTC book follows compressed updates while animation frames are paused @regression", async ({ page }) => {
   const { feed, time, bestBid } = await openBook(page);
   await page.evaluate(() => {
@@ -88,33 +76,77 @@ test("BTC book resubscribes and accepts a fresh snapshot after a real socket rec
   await expect(bestBid).toHaveText("50,099");
 });
 
-test("real bid and ask changes flash for 120ms and honor reduced motion @regression", async ({ page }) => {
+test("net size compares price levels without flashes or new feeds @regression", async ({ page }, info) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  const { feed, time } = await openBook(page);
-  const bookTimestamp = () => page.evaluate(() => window.HYPEROPEN_DEBUG.snapshot()["app-state"].orderbooks.BTC.timestamp);
-  const update = (timestamp, bidSize, askSize) => sendCompressedDelta(feed, {
-    c: "BTC", t: timestamp, r: [[], []],
-    l: [[{ p: "50100", s: bidSize }], [{ p: "50102", s: askSize }]]
+  const { feed, time, subscriptions } = await openBook(page);
+  const control = page.getByRole("button", { name: "Net size", exact: true });
+  const interval = page.getByRole("combobox", { name: "Net size lookback" });
+  const bars = page.locator('[data-role="orderbook-net-bar"]');
+  const bid = page.locator('[data-role="orderbook-bids-pane"] [data-role="orderbook-level-row"]').first();
+  const ask = page.locator('[data-role="orderbook-asks-pane"] [data-role="orderbook-level-row"]').last();
+  const bar = row => row.locator('[data-role="orderbook-net-bar"] > span');
+  const update = (offset, b, a) => sendCompressedDelta(feed, {
+    c: "BTC", t: time + offset, r: [[], []],
+    l: [[{ p: "50100", s: b }], [{ p: "50102", s: a }]]
   });
-  const flash = (bid, ask) => ({
-    bid: { className: bid, animationName: `ob-level-flash-${bid.at(-1)}`, animationDuration: "0.12s" },
-    ask: { className: ask, animationName: `ob-level-flash-${ask.at(-1)}`, animationDuration: "0.12s" }
-  });
-
-  update(time + 1, "3", "4");
-  await expect.poll(bookTimestamp).toBe(time + 1);
-  await expect.poll(() => orderbookRowFlashes(page)).toEqual(flash("ob-flash-bid-b", "ob-flash-ask-b"));
-  update(time + 2, "5", "6");
-  await expect.poll(bookTimestamp).toBe(time + 2);
-  await expect.poll(() => orderbookRowFlashes(page)).toEqual(flash("ob-flash-bid-a", "ob-flash-ask-a"));
-
+  const before = subscriptions.length;
+  await expect(control).toHaveAttribute("aria-pressed", "false");
+  await expect(bars).toHaveCount(0);
+  update(1, "2", "3");
+  await expect(bid).toContainText("2");
+  await expect(bid).toHaveCSS("animation-name", "none");
+  await control.click();
+  await expect(interval).toHaveValue("1");
+  update(100, "3", "4");
+  await expect(bid).toContainText("3");
+  await expect(bars.first()).toHaveText("–");
+  update(1100, "6", "2");
+  await expect(bar(bid)).toHaveAttribute("style", /scaleX\(1\)/);
+  await expect(bar(ask)).toHaveAttribute("style", /scaleX\(-0/);
+  await expect(ask).toHaveCSS("animation-name", "none");
+  await expect(bar(bid)).toHaveCSS("transition-property", "transform");
+  await bid.hover();
+  const detail = page.locator('[data-role="orderbook-net-detail"]');
+  await expect(detail).toContainText("+3 BTC");
+  await expect(detail).toContainText("3 → 6 BTC");
+  await page.screenshot({ path: info.outputPath("net-size.png") });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  update(time + 3, "7", "8");
-  await expect.poll(bookTimestamp).toBe(time + 3);
-  await expect.poll(() => orderbookRowFlashes(page)).toEqual({
-    bid: { className: "ob-flash-bid-b", animationName: "none", animationDuration: "0s" },
-    ask: { className: "ob-flash-ask-b", animationName: "none", animationDuration: "0s" }
-  });
+  await expect(bar(bid)).toHaveCSS("transition-duration", "0s");
+  await expect(bid.locator(".ob-bid-bar")).toHaveCSS("transition-duration", "0s");
+  for (const seconds of ["5", "10", "20", "30", "60"]) {
+    await interval.selectOption(seconds);
+    await expect(interval).toHaveValue(seconds);
+    await expect(bar(bid)).toHaveCount(0);
+  }
+  await control.click();
+  await expect(interval).toHaveCount(0);
+  await expect(bars).toHaveCount(0);
+  await control.click();
+  await expect(interval).toHaveValue("60");
+  expect(subscriptions).toHaveLength(before);
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => window.HYPEROPEN_DEBUG?.snapshot()?.["app-state"]?.["orderbook-ui"]?.["net-size-seconds"])).toBe(60);
+  await expect.poll(() => page.evaluate(() => window.HYPEROPEN_DEBUG.snapshot()["app-state"]["orderbook-ui"]["net-size?"])).toBe(true);
+});
+
+test("split mobile book keeps both prices clickable with net size on @regression", async ({ page }, info) => {
+  const { feed, time } = await openBook(page);
+  await page.getByRole("button", { name: "Net size" }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobile = page.locator('[data-role="orderbook-mobile-split-panel"]');
+  if (!await mobile.isVisible()) {
+    await dispatch(page, [":actions/select-trade-mobile-surface", ":orderbook"]);
+  }
+  await expect(mobile).toBeVisible();
+  for (const [offset, size] of [[100, "4"], [1100, "8"]]) {
+    sendCompressedDelta(feed, { c: "BTC", t: time + offset, r: [[], []],
+      l: [[{ p: "50100", s: size }], [{ p: "50102", s: "2" }]] });
+  }
+  await expect(mobile.locator('[data-role="orderbook-net-bar"] > span')).toHaveCount(2);
+  for (const side of ["bid", "ask"]) {
+    await mobile.locator('[data-role="orderbook-mobile-' + side + '-level"]').first().click({ trial: true });
+  }
+  await page.screenshot({ path: info.outputPath("net-mobile.png") });
 });
 
 async function bookHealth(page) {

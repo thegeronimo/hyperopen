@@ -1,5 +1,6 @@
 (ns hyperopen.runtime.collaborators.account-history
-  (:require [hyperopen.account.history.actions :as account-history-actions]))
+  (:require [hyperopen.position-risk.controls :as risk]
+            [hyperopen.account.history.actions :as account-history-actions]))
 
 (defn action-deps []
   {:select-account-info-tab account-history-actions/select-account-info-tab
@@ -34,6 +35,7 @@
    :toggle-trade-history-direction-filter-open
    account-history-actions/toggle-trade-history-direction-filter-open
    :set-trade-history-direction-filter account-history-actions/set-trade-history-direction-filter
+   :position-risk risk/action
    :sort-positions account-history-actions/sort-positions
    :toggle-positions-direction-filter-open
    account-history-actions/toggle-positions-direction-filter-open

@@ -1,5 +1,6 @@
 (ns hyperopen.views.account-info.tabs.positions.mobile
-  (:require [clojure.string :as str]
+  (:require [hyperopen.views.account-info.risk-format :as risk-format]
+            [clojure.string :as str]
             [hyperopen.account.history.position-margin :as position-margin]
             [hyperopen.account.history.position-reduce :as position-reduce]
             [hyperopen.account.history.position-tpsl :as position-tpsl]
@@ -112,7 +113,7 @@
 
 (def ^:private mobile-position-card-summary-grid-classes
   ["grid"
-   "grid-cols-[minmax(0,1.75fr)_minmax(0,0.95fr)_minmax(0,1.05fr)_auto]"
+   "grid-cols-[minmax(0,1fr)_minmax(0,0.75fr)_minmax(max-content,1.1fr)_auto]"
    "items-start"
    "gap-x-2.5"
    "gap-y-2"])
@@ -137,8 +138,10 @@
       :expanded? expanded?
       :toggle-actions [[:actions/toggle-account-info-mobile-card :positions row-id]]
       :summary-grid-classes mobile-position-card-summary-grid-classes
+      :summary-label (str (:coin pos) " position actions")
       :summary-items [(mobile-cards/summary-item "Coin"
-                                                 (mobile-position-coin-node position-data side)
+                                                 [:div (mobile-position-coin-node position-data side)
+                                                  (risk-format/standard-preview (:analytics row-vm))]
                                                  {:root-classes ["pr-1"]
                                                   :value-classes ["font-medium" "leading-4"]})
                       (mobile-cards/summary-item "Size"
@@ -231,13 +234,12 @@
     (assoc overlay :anchor (positions-layout/mobile-position-overlay-anchor))
     overlay))
 
-(defn mobile-position-overlay-outlet
+(defn position-overlay-outlet
   ([visible-row-keys tpsl-modal reduce-popover margin-modal read-only?]
-   (mobile-position-overlay-outlet visible-row-keys tpsl-modal reduce-popover
+   (position-overlay-outlet visible-row-keys tpsl-modal reduce-popover
                                    margin-modal read-only? nil))
   ([visible-row-keys tpsl-modal reduce-popover margin-modal read-only? margin-rec]
-   (when (and (positions-layout/active-card-layout?)
-             (not read-only?))
+   (when-not read-only?
     (let [margin-modal* (ensure-active-layout-anchor margin-modal)
           reduce-popover* (ensure-active-layout-anchor reduce-popover)
           tpsl-modal* (ensure-active-layout-anchor tpsl-modal)]
@@ -261,3 +263,7 @@
 
         :else
         nil)))))
+
+(defn mobile-position-overlay-outlet [& args]
+  (when (positions-layout/active-card-layout?)
+    (apply position-overlay-outlet args)))

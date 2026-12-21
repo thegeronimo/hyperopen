@@ -408,6 +408,9 @@
                                         :navigate-to-trade-on-coin-click?
                                         (portfolio-routes/portfolio-route? route)}
                                        (get-in state [:account-info :positions] {}))
+                          (not= [(str (or (:network state) :mainnet)) (account-context/effective-account-address state)]
+                                (get-in state [:account-info :positions :analytics :scope]))
+                          (dissoc :analytics :expanded-risk)
                           true (assoc :read-only? read-only?)
                           true (assoc :margin-rec (margin-rec-batch-plan/ui-slice state))
                           (seq read-only-message) (assoc :read-only-message read-only-message))

@@ -15,7 +15,7 @@
 (def ^:private relative-epsilon
   1e-9)
 
-(defn- parse-num
+(defn parse-num
   [value]
   (let [n (cond
             (number? value) value
@@ -57,7 +57,7 @@
     "A" (- size)
     nil))
 
-(defn- normalize-fill
+(defn normalize-fill
   [id-fn row]
   (let [coin (:coin row)
         size (parse-num (:sz row))

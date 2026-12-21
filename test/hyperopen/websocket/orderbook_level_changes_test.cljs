@@ -1,5 +1,5 @@
 (ns hyperopen.websocket.orderbook-level-changes-test
-  "Per-level change detection that drives the order book's change flash, the shared
+  "Per-level change detection, the shared
    ladder price precision, and the depth-bar scale fraction."
   (:require [cljs.test :refer-macros [deftest is testing]]
             [hyperopen.platform :as platform]
@@ -96,14 +96,14 @@
     (testing "annotations alone do not make a book render differently"
       (is (true? (policy/same-render-book? changed unchanged))))))
 
-(deftest published-book-carries-level-changes-into-the-store-test
+(deftest published-book-tracks-sizes-only-when-enabled-test
   (market-runtime/reset-market-projection-runtime!)
   (reset! orderbook/orderbook-state {:subscriptions {}
                                      :l2-subscriptions {}
                                      :l2-sides {}
                                      :books {}})
   (try
-    (let [store (atom {:orderbooks {}})
+    (let [store (atom {:orderbooks {} :active-asset "BTC"})
           callbacks (atom [])
           flush! (fn []
                    (let [pending @callbacks]
@@ -121,12 +121,24 @@
         (let [handler (orderbook/create-orderbook-data-handler store)]
           (handler (payload 1 "2"))
           (flush!)
-          (is (= 0 (get-in @store [:orderbooks "BTC" :flash-version])))
-          (handler (payload 2 "5"))
+          (is (nil? (:net-size-history @orderbook/orderbook-state)))
+          (is (nil? (get-in @store [:orderbooks "BTC" :flash-version])))
+          (swap! store assoc-in [:orderbook-ui :net-size?] true)
+          (handler (payload 1000 "2"))
           (flush!)
-          (is (= 1 (get-in @store [:orderbooks "BTC" :flash-version])))
-          (is (= {:bids #{"100"} :asks #{}}
-                 (get-in @store [:orderbooks "BTC" :changed-levels]))))))
+          (handler (payload 2000 "5"))
+          (handler (payload 2100 "5"))
+          (flush!)
+          (is (= "5" (get-in @store [:orderbooks "BTC" :bids 0 :sz])))
+          (is (= 2 (get-in @store [:orderbook-ui :net-size-reference :sizes :bid :sizes 100])))
+          (handler (payload 3000 "5"))
+          (flush!)
+          (is (= 5 (get-in @store [:orderbook-ui :net-size-reference :sizes :bid :sizes 100])))
+          (swap! store assoc-in [:orderbook-ui :net-size?] false)
+          (handler (payload 4000 "8"))
+          (flush!)
+          (is (nil? (:net-size-history @orderbook/orderbook-state)))
+          (is (nil? (get-in @store [:orderbook-ui :net-size-reference]))))))
     (finally
       (reset! orderbook/orderbook-state {:subscriptions {}
                                          :l2-subscriptions {}

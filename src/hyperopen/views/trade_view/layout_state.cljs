@@ -207,9 +207,15 @@
 (defn trade-layout-state
   [state viewport-width funding-tooltip-open?]
   (let [desktop-layout* (desktop-layout? viewport-width)
-        mobile-surface (normalize-mobile-surface state)]
-    (assoc (trade-layout desktop-layout* mobile-surface funding-tooltip-open?
+        mobile-surface (normalize-mobile-surface state)
+        risk-detail? (and desktop-layout*
+                          (= :positions (get-in state [:account-info :selected-tab]))
+                          (get-in state [:account-info :positions :risk?])
+                          (get-in state [:account-info :positions :expanded-risk]))]
+    (cond-> (assoc (trade-layout desktop-layout* mobile-surface funding-tooltip-open?
                          {:outcome-market? (= :outcome (get-in state [:active-market :market-type]))
                           :asset-selector-open? (= :asset-selector
                                                    (get-in state [:asset-selector :visible-dropdown]))})
-           :mobile-surface mobile-surface)))
+           :mobile-surface mobile-surface)
+      risk-detail? (assoc-in [:grid-style :--trade-account-panel-height]
+                             "clamp(20rem, calc(100dvh - 29rem), 36rem)"))))

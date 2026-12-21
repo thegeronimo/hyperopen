@@ -1,5 +1,6 @@
 (ns hyperopen.views.l2-orderbook.depth
-  (:require [hyperopen.views.l2-orderbook.readout :refer [card-id] :rename {card-id readout-card-id}]
+  (:require [hyperopen.views.l2-orderbook.net-size :as net]
+            [hyperopen.views.l2-orderbook.readout :refer [card-id] :rename {card-id readout-card-id}]
             [hyperopen.views.l2-orderbook.model :refer [cumulative-bar-scale
                                                          format-order-size
                                                          format-order-total
@@ -12,7 +13,7 @@
                                                           bid-price-text-class
                                                           body-neutral-text-class
                                                           depth-bar-transition-classes
-                                                          level-flash-class
+                                                          net-columns-class
                                                           header-neutral-text-class
                                                           mobile-split-columns-class
                                                           orderbook-columns-class]]))
@@ -87,18 +88,16 @@
    (order-row row size-unit true))
   ([row size-unit animate?]
    (order-row row size-unit animate? nil))
-  ([row size-unit animate? {:keys [depth flash-version own-size sweep-fill in-readout? readout]}]
+  ([row size-unit animate? {:keys [depth net-size own-size sweep-fill in-readout? readout]}]
    (let [is-ask? (= :ask (:side row))
          bar-color (if is-ask? ask-depth-bar-class bid-depth-bar-class)
-         price-text-color (if is-ask? ask-price-text-class bid-price-text-class)
-         flash-class (when animate? (level-flash-class (:side row) flash-version))]
+         price-text-color (if is-ask? ask-price-text-class bid-price-text-class)]
      [:button (-> (level-attrs row (if is-ask? "Ask" "Bid") own-size)
                   (cond-> (some? depth) (update :on merge (hover-handlers row depth)))
-                  (merge {:class (cond-> ["flex" "items-center" "w-full" "h-[23px]" "relative" "bg-base-100"
+                  (merge {:class ["flex" "items-center" "w-full" "h-[23px]" "relative" "bg-base-100"
                                           "text-xs" "text-left" "cursor-pointer" "orderbook-level-row"
                                           "focus:outline-none" "focus-visible:ring-1" "focus-visible:ring-inset"
                                           "focus-visible:ring-ho-accent"]
-                                   flash-class (conj flash-class))
                           :data-role "orderbook-level-row"})
                   (cond-> readout (assoc :aria-describedby readout-card-id)))
       (depth-bar row size-unit bar-color "origin-left" animate?)
@@ -114,12 +113,13 @@
         (sweep-marks sweep-fill))
       (when own-size
         (own-order-pip ["left-[3px]"]))
-      [:div {:class ["grid" orderbook-columns-class "w-full" "items-center" "pl-2" "pr-2" "relative" "z-10"]
+      [:div {:class ["grid" (if net-size net-columns-class orderbook-columns-class) "w-full" "items-center" "pl-2" "pr-2" "relative" "z-10"]
              :data-role "orderbook-level-content-row"}
        [:div {:class ["text-left"]
               :data-role "orderbook-level-price-cell"}
         [:span {:class [price-text-color "num" "orderbook-level-value"]}
          (row-price-label row)]]
+       (net/bar net-size (:side row) animate?)
        [:div {:class ["text-right" "num-right"]
               :data-role "orderbook-level-size-cell"}
         [:span {:class [body-neutral-text-class "num" "orderbook-level-value"]}
@@ -141,12 +141,19 @@
 
 (defn column-headers
   ([size-symbol] (column-headers size-symbol nil))
-  ([size-symbol price-label]
-   [:div {:class ["grid" orderbook-columns-class "items-center" "py-2" "pl-2" "pr-2" "bg-base-100" "border-b" "border-base-300"]
+  ([size-symbol price-label] (column-headers size-symbol price-label nil))
+  ([size-symbol price-label net-ctx]
+   [:div {:class ["grid" (if net-ctx net-columns-class orderbook-columns-class) "items-center" "py-2" "pl-2" "pr-2" "bg-base-100" "border-b" "border-base-300"]
           :data-role "orderbook-column-headers-row"}
     [:div {:class ["text-left"]
            :data-role "orderbook-price-header-cell"}
      [:span {:class [header-neutral-text-class "text-xs" "num"]} (or price-label "Price")]]
+    (when net-ctx
+      [:span {:class [header-neutral-text-class "text-xs" "text-center" "whitespace-nowrap"]
+              :title (if (seq (:entries net-ctx))
+                       "Change at this price. Left is less, right is more."
+                       (:reason net-ctx))
+              :data-role "orderbook-net-header"} "Δ Size"])
     [:div {:class ["text-right" "num-right"]
            :data-role "orderbook-size-header-cell"}
      [:span {:class [header-neutral-text-class "text-xs" "num"]} (str "Size (" size-symbol ")")]]
@@ -177,24 +184,20 @@
    (mobile-split-order-row row size-unit true))
   ([row size-unit animate?]
    (mobile-split-order-row row size-unit animate? nil nil))
-  ([row size-unit animate? bid-flash-version ask-flash-version]
-   (mobile-split-order-row row size-unit animate? bid-flash-version ask-flash-version nil nil))
-  ([{:keys [bid ask]} size-unit animate? bid-flash-version ask-flash-version bid-own-size ask-own-size]
+  ([row size-unit animate? bid-net ask-net]
+   (mobile-split-order-row row size-unit animate? bid-net ask-net nil nil))
+  ([{:keys [bid ask]} size-unit animate? bid-net ask-net bid-own-size ask-own-size]
    (let [bid-total (when bid (row-total-label bid size-unit))
          ask-total (when ask (row-total-label ask size-unit))
          bid-price (when bid (row-price-label bid))
-         ask-price (when ask (row-price-label ask))
-         bid-flash (when animate? (level-flash-class :bid bid-flash-version))
-         ask-flash (when animate? (level-flash-class :ask ask-flash-version))]
+         ask-price (when ask (row-price-label ask))]
      [:div {:class ["relative" "grid" mobile-split-columns-class "items-center" "gap-x-2" "px-2" "h-5" "bg-base-100" "text-xs" "border-b" "border-base-300/60"]
             :data-role "orderbook-mobile-split-row"}
-      [:div {:class (cond-> ["pointer-events-none" "absolute" "inset-y-0" "left-0" "w-1/2" "pr-1"]
-                      bid-flash (conj bid-flash))}
+      [:div {:class ["pointer-events-none" "absolute" "inset-y-0" "left-0" "w-1/2" "pr-1"]}
        (when bid
          [:div {:class ["relative" "h-full"]}
           (depth-bar bid size-unit bid-depth-bar-class "origin-right" animate?)])]
-      [:div {:class (cond-> ["pointer-events-none" "absolute" "inset-y-0" "right-0" "w-1/2" "pl-1"]
-                      ask-flash (conj ask-flash))}
+      [:div {:class ["pointer-events-none" "absolute" "inset-y-0" "right-0" "w-1/2" "pl-1"]}
        (when ask
          [:div {:class ["relative" "h-full"]}
           (depth-bar ask size-unit ask-depth-bar-class "origin-left" animate?)])]
@@ -203,10 +206,12 @@
        [:span {:class [body-neutral-text-class "num"]} bid-total]]
       [:div {:class ["relative" "z-10" "text-right" "num-right"]
              :data-role "orderbook-mobile-bid-price-cell"}
-       [:span {:class [bid-price-text-class "num"]} bid-price]]
+       [:span {:class [bid-price-text-class "num"]} bid-price]
+       (when (map? bid-net) (net/bar bid-net :bid animate?))]
       [:div {:class ["relative" "z-10" "text-left"]
              :data-role "orderbook-mobile-ask-price-cell"}
-       [:span {:class [ask-price-text-class "num"]} ask-price]]
+       [:span {:class [ask-price-text-class "num"]} ask-price]
+       (when (map? ask-net) (net/bar ask-net :ask animate?))]
       [:div {:class ["relative" "z-10" "text-right" "num-right"]
              :data-role "orderbook-mobile-ask-total-cell"}
        [:span {:class [body-neutral-text-class "num"]} ask-total]]

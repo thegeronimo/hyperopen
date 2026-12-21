@@ -1,5 +1,6 @@
 (ns hyperopen.views.account-info.tab-actions
-  (:require [hyperopen.ui.fonts :as fonts]
+  (:require [hyperopen.config :as config]
+            [hyperopen.ui.fonts :as fonts]
             [hyperopen.views.account-info.margin-rec-batch-panel :as margin-rec-batch-panel]
             [hyperopen.views.account-info.tab-registry :as tab-registry]
             [hyperopen.views.account-info.tab-filters :as tab-filters]
@@ -277,6 +278,17 @@
         coin-search (:coin-search positions-state "")]
     [:div {:class ["ml-auto" "relative" "flex" "items-center" "justify-end" "gap-2" "px-4" "py-2" "md:min-h-12" "md:py-0"]
            :data-role "account-info-tab-actions-shell"}
+     (when config/POSITION_RISK
+       [:div {:role "group" :aria-label "Position view"
+              :class ["flex" "items-center" "rounded-lg" "bg-base-100" "p-0.5" "shrink-0"]}
+        (for [[k label] [[:standard "Standard"] [:risk "Risk"]]]
+          (let [active? (= (= k :risk) (boolean (:risk? positions-state)))]
+            [:button {:type "button" :aria-pressed active? :data-role (str "positions-" (name k))
+                      :class (into ["px-2" "py-1.5" "rounded-md" "text-xs" "font-medium" "transition-colors"]
+                                   (if active? ["bg-ho-accent/10" "text-ho-accent"]
+                                       ["text-trading-text-secondary" "hover:text-trading-text"]))
+                      :on {:click [[:actions/position-risk :view k]]}}
+             label]))])
      (margin-rec-batch-panel/batch-trigger (:margin-rec positions-state)
                                            (:read-only? positions-state))
      (when (map? freshness-cue)

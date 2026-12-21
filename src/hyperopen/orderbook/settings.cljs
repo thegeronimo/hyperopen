@@ -1,5 +1,6 @@
 (ns hyperopen.orderbook.settings
-  (:require [hyperopen.orderbook.price-aggregation :as price-agg]
+  (:require [hyperopen.orderbook.net-size :as net-size]
+            [hyperopen.orderbook.price-aggregation :as price-agg]
             [hyperopen.platform :as platform]))
 
 (def ^:private orderbook-size-units
@@ -48,8 +49,21 @@
   [store]
   (swap! store update :orderbook-ui merge
          {:size-unit (load-orderbook-size-unit)
+          :net-size? (= "true" (platform/local-storage-get "orderbook-net-size"))
+          :net-size-seconds (net-size/window (platform/local-storage-get "orderbook-net-size-seconds"))
           :price-aggregation-by-coin (load-orderbook-price-aggregation-by-coin)
           :active-tab (load-orderbook-active-tab)}))
+
+(defn toggle-net-size [state]
+  (let [enabled? (not (get-in state [:orderbook-ui :net-size?]))]
+    [[:effects/save-many [[[:orderbook-ui :net-size?] enabled?]
+                          [[:orderbook-ui :net-size-reference] nil]]]
+     [:effects/local-storage-set "orderbook-net-size" (str enabled?)]]))
+
+(defn select-net-size-window [_state seconds]
+  (let [value (net-size/window seconds)]
+    [[:effects/save [:orderbook-ui :net-size-seconds] value]
+     [:effects/local-storage-set "orderbook-net-size-seconds" (str value)]]))
 
 (defn select-orderbook-size-unit
   [state unit]

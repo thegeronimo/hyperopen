@@ -12,6 +12,7 @@
                                                          resolve-base-symbol
                                                          resolve-quote-symbol
                                                          resolve-reference-price]]
+            [hyperopen.views.l2-orderbook.net-size :as net]
             [hyperopen.views.l2-orderbook.outcome-cents :as outcome-cents]
             [hyperopen.views.l2-orderbook.own-orders :as own-orders]
             [hyperopen.views.l2-orderbook.readout :as readout]
@@ -60,18 +61,14 @@
          desktop-bids (outcome-cents/relabel-rows cents (:desktop-bids snapshot))
          mobile-pairs (outcome-cents/relabel-pairs cents (:mobile-pairs snapshot))
          spread (outcome-cents/relabel-spread cents (:spread snapshot))
-         freshness-cue (when show-freshness-cue?
+         freshness-cue (when (or show-freshness-cue? (:net-size? orderbook-ui))
                          (ws-freshness/surface-cue websocket-health
                                                    {:topic "l2Book"
                                                     :selector {:coin coin}
                                                     :live-prefix "Updated"}))
          depth-dimmed? (boolean (and freshness-cue (:delayed? freshness-cue)))
-         changed-levels (:changed-levels orderbook-data)
-         flash-version (:flash-version orderbook-data)
-         level-flash-version (fn [side level]
-                               (when (and level
-                                          (contains? (get changed-levels side) (:px level)))
-                                 flash-version))
+         net-ctx (net/context orderbook-ui coin selected-mode snapshot size-unit
+                              (#{:delayed :reconnecting :offline :rejected} (:status freshness-cue)))
          own-sizes (when (seq open-orders)
                      (own-orders/own-order-sizes open-orders
                                                  (or desktop-bids (keep :bid mobile-pairs))
@@ -95,7 +92,7 @@
                                         (= (:side row) (:side hover-level))
                                         (= depth (:depth hover-level)))]
                       {:depth depth
-                       :flash-version (level-flash-version side-key row)
+                       :net-size (net/level net-ctx row)
                        :own-size (level-own-size side-key row)
                        :sweep-fill (when (= impact-side (:side row))
                                      (get-in impact [:fill-fraction-by-px (:px row)]))
@@ -107,8 +104,9 @@
                                                           cents (str "¢"))
                                                         (or (:price-decimals snapshot) 2)
                                                         base-symbol
-                                                        (when cents
-                                                          {:format-avg-price #(outcome-cents/avg-price-text cents %)})))}))]
+                                                        {:net-detail (net/details net-ctx row selected-size-symbol)
+                                                         :format-avg-price (when cents
+                                                                             #(outcome-cents/avg-price-text cents %))}))}))]
      [:div {:class ["bg-base-100" "border" "border-base-300" "rounded-none" "overflow-hidden" "h-full" "flex" "flex-col" "num" "orderbook-panel-aligned"]}
       (orderbook-header selected-option
                         price-options
@@ -118,12 +116,12 @@
                         size-unit
                         size-unit-dropdown-visible?
                         show-freshness-cue?
-                        freshness-cue)
+                        freshness-cue orderbook-ui)
 
       (if desktop-layout?
         [:div {:class ["hidden" "flex-1" "min-h-0" "flex-col" "lg:flex"]
                :data-role "orderbook-desktop-panel"}
-         (column-headers selected-size-symbol (when cents "Price ¢"))
+         (column-headers selected-size-symbol (when cents "Price ¢") net-ctx)
          [:div {:class (cond-> ["flex-1" "min-h-0" "flex" "flex-col"]
                          depth-dimmed? (conj "opacity-90"))
                 :data-role "orderbook-depth-body"
@@ -153,8 +151,8 @@
             (mobile-split-order-row split-row
                                     size-unit
                                     animate-orderbook?
-                                    (level-flash-version :bids (:bid split-row))
-                                    (level-flash-version :asks (:ask split-row))
+                                    (net/level net-ctx (:bid split-row))
+                                    (net/level net-ctx (:ask split-row))
                                     (level-own-size :bids (:bid split-row))
                                     (level-own-size :asks (:ask split-row))))]])])))
 

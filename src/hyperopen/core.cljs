@@ -2,6 +2,7 @@
   (:require [hyperopen.app.bootstrap :as app-bootstrap]
             [hyperopen.app.startup :as app-startup]
             [hyperopen.platform :as platform]
+            [hyperopen.position-risk.runtime :as risk]
             [hyperopen.runtime.state :as runtime-state]
             [hyperopen.system :as app-system]
             [hyperopen.telemetry.console-warning :as console-warning]))
@@ -49,7 +50,9 @@
     (-> (platform/yield-to-main!)
         (.then (fn [_]
                  (bootstrap-runtime!)
-                 (init-app!)))
+                 (let [result (init-app!)]
+                   (risk/start! store)
+                   result)))
         (.catch rethrow-in-task!))))
 
 (defn init

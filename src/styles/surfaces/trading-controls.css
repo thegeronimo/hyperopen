@@ -211,33 +211,122 @@
     background-color: rgb(var(--ho-sell-hi) / 0.15);
   }
 
-  .ob-flash-bid-a,
-  .ob-flash-bid-b {
-    --ob-flash-rgb: var(--ho-buy);
+  .ob-ctl-row {
+    flex-wrap: wrap;
+    gap: 2px;
   }
 
-  .ob-flash-ask-a,
-  .ob-flash-ask-b {
-    --ob-flash-rgb: var(--ho-sell-hi);
+  .ob-ctl-row > .relative > button {
+    padding-inline: 4px;
   }
 
-  .ob-flash-bid-a,
-  .ob-flash-ask-a {
-    animation: ob-level-flash-a 120ms cubic-bezier(0.4, 0, 0.2, 1);
+  .ob-net-controls, .ob-net-controls button, .ob-net-window {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 5px;
+    font-size: 12px;
+    white-space: nowrap;
   }
 
-  .ob-flash-bid-b,
-  .ob-flash-ask-b {
-    animation: ob-level-flash-b 120ms cubic-bezier(0.4, 0, 0.2, 1);
+  .ob-net-controls {
+    color: rgb(var(--ho-text-secondary));
+  }
+
+  .ob-net-controls button {
+    gap: 4px;
+    padding: 4px 6px;
+    min-height: 26px;
+  }
+
+  .ob-net-on, .ob-net-controls button:hover {
+    color: rgb(var(--ho-accent));
+    background: rgb(var(--ho-accent) / 0.09);
+  }
+
+  .ob-net-window {
+    position: relative;
+    border-left: 1px solid rgb(var(--ho-accent) / 0.25);
+    border-radius: 0;
+  }
+
+  .ob-net-window select {
+    cursor: pointer;
+    color: inherit;
+    font: inherit;
+    border: 0;
+    background: transparent;
+    appearance: none;
+    padding: 3px 15px 3px 5px;
+    min-height: 26px;
+  }
+
+  .ob-net-window select:focus-visible {
+    outline: 1px solid rgb(var(--ho-accent));
+    outline-offset: -1px;
+  }
+
+  .ob-net-window option {
+    color: rgb(var(--ho-text));
+    background: rgb(var(--ho-surface));
+  }
+
+  .ob-net-window svg {
+    position: absolute;
+    right: 4px;
+    pointer-events: none;
+  }
+
+  .ob-net-columns {
+    grid-template-columns: minmax(max-content, 1fr) minmax(32px, .85fr) minmax(max-content, 1.16fr) minmax(max-content, 1.25fr);
+    column-gap: 4px;
+    white-space: nowrap;
+  }
+
+  .ob-net-bar {
+    --net-color: var(--ho-buy);
+    display: block;
+    position: relative;
+    height: 6px;
+    margin-inline: 2px;
+    background: linear-gradient(rgb(var(--ho-text-secondary) / .5) 0 0) center / 1px 100% no-repeat;
+    pointer-events: none;
+  }
+
+  .ob-net-ask { --net-color: var(--ho-sell-hi); }
+
+  .ob-net-bar > span {
+    position: absolute;
+    inset: 0 0 0 50%;
+    transform-origin: left center;
+    background: linear-gradient(to right, rgb(var(--net-color) / .38), rgb(var(--net-color) / .90));
+    border-radius: 0 1px 1px 0;
+  }
+
+  .ob-net-pending {
+    background: none;
+    text-align: center;
+    line-height: 6px;
+    color: rgb(var(--ho-text-secondary) / .75);
+  }
+
+  [data-role="orderbook-mobile-split-row"] .ob-net-bar {
+    position: absolute;
+    height: 3px;
+    inset: auto 0 -2px;
+    line-height: 3px;
+    font-size: 9px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .ob-net-smooth > span { transition: transform 180ms ease-out; }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .ob-flash-bid-a,
-    .ob-flash-bid-b,
-    .ob-flash-ask-a,
-    .ob-flash-ask-b {
-      animation: none;
-    }
+    .ob-bid-bar.transition-transform, .ob-ask-bar.transition-transform { transition: none; }
+  }
+
+  @media (pointer: coarse) {
+    .ob-net-controls button, .ob-net-window select { min-height: 36px; }
   }
 
   .bid-row {
@@ -265,34 +354,4 @@
     letter-spacing: -0.2px;
   }
 
-}
-
-@keyframes ob-level-flash-a {
-  0% {
-    background-color: rgb(var(--ob-flash-rgb) / 0.05);
-    box-shadow: inset 0 0 8px rgb(var(--ob-flash-rgb) / 0);
-  }
-  20% {
-    background-color: rgb(var(--ob-flash-rgb) / 0.2);
-    box-shadow: inset 0 0 8px rgb(var(--ob-flash-rgb) / 0.15);
-  }
-  100% {
-    background-color: rgb(var(--ob-flash-rgb) / 0);
-    box-shadow: inset 0 0 8px rgb(var(--ob-flash-rgb) / 0);
-  }
-}
-
-@keyframes ob-level-flash-b {
-  0% {
-    background-color: rgb(var(--ob-flash-rgb) / 0.05);
-    box-shadow: inset 0 0 8px rgb(var(--ob-flash-rgb) / 0);
-  }
-  20% {
-    background-color: rgb(var(--ob-flash-rgb) / 0.2);
-    box-shadow: inset 0 0 8px rgb(var(--ob-flash-rgb) / 0.15);
-  }
-  100% {
-    background-color: rgb(var(--ob-flash-rgb) / 0);
-    box-shadow: inset 0 0 8px rgb(var(--ob-flash-rgb) / 0);
-  }
 }
