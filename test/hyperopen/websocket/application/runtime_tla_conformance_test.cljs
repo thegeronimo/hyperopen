@@ -88,6 +88,16 @@
       (is (empty? (:queue final-state)))
       (is (= 3 (count (:desired-subscriptions final-state)))))))
 
+(deftest startup-replay-discards-subscription-churn-and-keeps-non-subscription-fifo-test
+  (let [{:keys [trace final-state]} (replay-trace fixtures/startup-replay-churn-trace)
+        socket-open-step (some #(when (= :evt/socket-open (:msg-type %)) %) trace)
+        sent-payloads (->> (:effects socket-open-step)
+                           (filter #(= :fx/socket-send (:fx/type %)))
+                           (mapv :data))]
+    (is (= fixtures/expected-startup-replay-churn-order sent-payloads))
+    (is (= 3 (count (:desired-subscriptions final-state))))
+    (is (empty? (:queue final-state)))))
+
 (deftest force-reconnect-trace-clears-market-pending-before-requesting-new-connect-test
   (let [{:keys [trace final-state]} (replay-trace fixtures/force-reconnect-trace)
         effect-types (mapcat :effect-types trace)]

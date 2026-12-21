@@ -262,7 +262,7 @@ function perpCandles(coinName, { interval = "1d", endTime = Date.now(), bars = 9
   return out;
 }
 
-export async function installOutcomeWorld(page, { now = Date.now(), candles = false } = {}) {
+export async function installOutcomeWorld(page, { now = Date.now(), candles = false, catalog = null } = {}) {
   const world = {
     now,
     overrides: {},
@@ -289,7 +289,7 @@ export async function installOutcomeWorld(page, { now = Date.now(), candles = fa
       route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     switch (type) {
       case "outcomeMeta":
-        return world.failCatalog ? json({ error: "unavailable" }, 503) : json(outcomeMeta(now));
+        return world.failCatalog ? json({ error: "unavailable" }, 503) : json(catalog ?? outcomeMeta(now));
       case "spotMeta":
         return json(SPOT_META);
       case "spotMetaAndAssetCtxs":

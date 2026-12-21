@@ -36,7 +36,9 @@
    "policyRateNoChange" :policy-rate-no-change
    "policyRateDecrease" :policy-rate-decrease
    "binaryPrice" :binary-price
+   "binaryPriceExternal" :binary-price-external
    "priceTouch" :price-touch
+   "scalarPrice" :scalar-price
    "companyIpoFirstDayMarketCap" :company-ipo-market-cap
    "companyIpoConfirmed" :company-ipo-confirmed})
 
@@ -232,6 +234,12 @@
                       (clock/clock-spec :ends v nil)))
                   params)}))
 
+(defn- price-settlement-clock
+  [params]
+  (let [time (get params "time")]
+    (when (clock/parse-time-ms time)
+      (clock/clock-spec :settles time nil))))
+
 (defn- outcome-facts
   [template params name venue]
   (case template
@@ -262,6 +270,11 @@
     (if-let [facts (price-facts template params venue)]
       (assoc facts :shape :yes-no)
       (assoc (unknown-facts name params) :shape :yes-no))
+
+    (:binary-price-external :scalar-price)
+    (let [clock* (price-settlement-clock params)]
+      (cond-> (assoc (unknown-facts name params) :shape :yes-no)
+        clock* (assoc :clock clock*)))
 
     :company-ipo-market-cap
     (if-let [facts (ipo-market-cap-facts params venue)]

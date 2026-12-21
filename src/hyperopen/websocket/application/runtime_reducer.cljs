@@ -163,6 +163,9 @@
         config (:config state)
         data (:data msg)
         at-ms (or (:at-ms msg) ts)
+        subscription-intent? (and (map? (:subscription data))
+                                  (contains? #{"subscribe" "unsubscribe"}
+                                             (model/normalize-method (:method data))))
         desired* (model/apply-subscription-intent (:desired-subscriptions state) data)
         state* (-> state
                    (connection/with-now at-ms)
@@ -175,16 +178,19 @@
                            [(model/make-runtime-effect :fx/socket-send
                                                        {:socket-id (:active-socket-id state*)
                                                         :data data})])
-      (let [[queue* dropped?] (connection/with-overflow-bound (:queue state*)
-                                                   (:max-queue-size config)
-                                                   data)
-            state1 (assoc state* :queue queue*)
-            effects1 (cond-> []
-                       dropped? (conj (model/make-runtime-effect :fx/log
-                                                                 {:level :warn
-                                                                  :message "WebSocket queue overflow, dropping oldest queued message"})))
-            [state2 effects2] (connection/ensure-connect state1 effects1)]
-        (emit-runtime-result msg-type state2 effects2)))))
+      (if subscription-intent?
+        (let [[state1 effects1] (connection/ensure-connect state* [])]
+          (emit-runtime-result msg-type state1 effects1))
+        (let [[queue* dropped?] (connection/with-overflow-bound (:queue state*)
+                                                     (:max-queue-size config)
+                                                     data)
+              state1 (assoc state* :queue queue*)
+              effects1 (cond-> []
+                         dropped? (conj (model/make-runtime-effect :fx/log
+                                                                   {:level :warn
+                                                                    :message "WebSocket queue overflow, dropping oldest queued message"})))
+              [state2 effects2] (connection/ensure-connect state1 effects1)]
+          (emit-runtime-result msg-type state2 effects2))))))
 
 (defmethod handle-runtime-msg :cmd/register-handler
   [_ state msg]

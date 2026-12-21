@@ -7,6 +7,7 @@
             [hyperopen.asset-selector.list-metrics :as list-metrics]
             [hyperopen.asset-selector.markets :as markets]
             [hyperopen.asset-selector.outcome-listing :as outcome-listing]
+            [hyperopen.asset-selector.outcome-subscriptions :as outcome-subscriptions]
             [hyperopen.chart.outcome-answers :as outcome-answers]
             [hyperopen.router :as router]
             [hyperopen.utils.parse :as parse-utils]
@@ -284,6 +285,20 @@
        (markets/unknown-market-coin? (get-in state [:asset-selector :market-by-key])
                                      (market-token market-or-coin))))
 
+(defn- elapsed-price-selection?
+  [state market-or-coin]
+  (let [market-by-key (get-in state [:asset-selector :market-by-key] {})
+        input-coin (if (map? market-or-coin)
+                     (market-token (:coin market-or-coin))
+                     (market-token market-or-coin))
+        market (resolve-market-input market-by-key market-or-coin)
+        coin (or input-coin (:coin market))
+        selected-market (markets/market-with-selected-outcome-coin
+                         (or market
+                             (markets/resolve-or-infer-market-by-coin market-by-key coin))
+                         coin)]
+    (not (outcome-subscriptions/outcome-coin-subscription-eligible? selected-market coin (.now js/Date)))))
+
 (declare select-asset*)
 
 (defn select-asset
@@ -294,7 +309,8 @@
   ([state market-or-coin]
    (select-asset state market-or-coin nil))
   ([state market-or-coin opts]
-   (if (unknown-coin-for-full-catalog? state market-or-coin)
+   (if (or (unknown-coin-for-full-catalog? state market-or-coin)
+           (elapsed-price-selection? state market-or-coin))
      []
      (select-asset* state market-or-coin opts))))
 

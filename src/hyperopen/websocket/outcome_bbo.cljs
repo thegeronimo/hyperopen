@@ -259,7 +259,10 @@
     (if-not (and store (fn? request-snapshot!))
       (finish-seed!)
       (-> (js/Promise.resolve
-           (request-snapshot! coin {:priority :low :cache-ttl-ms 1}))
+           (request-snapshot! coin {:priority :low
+                                    :cache-ttl-ms 1
+                                    :force-refresh? true
+                                    :active?-fn #(accept-seed? @runtime coin seed-generation)}))
           (.then (fn [snapshot]
                    (when-let [top (snapshot->top snapshot)]
                      (when (accept-seed? @runtime coin seed-generation)
@@ -289,9 +292,10 @@
   [store]
   (fn [message]
     (when-let [{:keys [coin] :as top} (bbo-message->top message)]
-      (swap! runtime update :bbo-seen (fnil conj #{}) coin)
-      (when store
-        (write-top! store coin top)))))
+      (when (contains? (:coins @runtime) coin)
+        (swap! runtime update :bbo-seen (fnil conj #{}) coin)
+        (when store
+          (write-top! store coin top))))))
 
 (defn- send-subscription!
   [method coin]

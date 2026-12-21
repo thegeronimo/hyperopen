@@ -1,8 +1,11 @@
 (ns hyperopen.asset-selector.query
   (:require [clojure.string :as str]
             [hyperopen.asset-selector.list-metrics :as list-metrics]
+            [hyperopen.asset-selector.markets :as markets]
             [hyperopen.asset-selector.outcome-listing :as outcome-listing]
+            [hyperopen.asset-selector.outcome-subscriptions :as outcome-subscriptions]
             [hyperopen.asset-selector.settings :as settings]
+            [hyperopen.platform :as platform]
             [hyperopen.utils.formatting :as fmt]))
 
 (def ^:private asset-list-default-render-limit
@@ -239,7 +242,16 @@
 
 (defn selector-visible-market-coins
   [state]
-  (let [selector-state (:asset-selector state)]
+  (let [selector-state (:asset-selector state)
+        now-ms (platform/now-ms)
+        eligible? (fn [coin]
+                    (or (not (and (string? coin) (.startsWith coin "#")))
+                        (outcome-subscriptions/outcome-coin-subscription-eligible?
+                         (markets/resolve-or-infer-market-by-coin
+                          (get selector-state :market-by-key {})
+                          coin)
+                         coin
+                         now-ms)))]
     (if-not (= :asset-selector (:visible-dropdown selector-state))
       #{}
       (let [markets (get selector-state :markets [])
@@ -259,15 +271,22 @@
 
           (contains? settings/outcome-tab-set (:active-tab selector-state))
           (let [opts (outcome-listing/listing-opts state)]
-            (outcome-listing/visible-coins (outcome-listing/sections processed-assets (.now js/Date) opts)
-                                           (:visible-keys opts)))
+            (->> (outcome-listing/visible-coins
+                  (outcome-listing/sections processed-assets (.now js/Date) opts)
+                  (:visible-keys opts))
+                 (filter eligible?)
+                 (into #{})))
 
           :else
           (let [limit (normalize-render-limit (:render-limit selector-state) total)
                 scroll-top (normalize-scroll-top (:scroll-top selector-state))
                 {:keys [start-index end-index]} (virtual-window limit scroll-top)]
             (->> (subvec processed-assets start-index end-index)
-                 (keep :coin)
+                 (keep (fn [market]
+                         (let [coin (:coin market)]
+                           (when (and coin
+                                      (outcome-subscriptions/outcome-coin-subscription-eligible? market coin now-ms))
+                             coin))))
                  set)))))))
 
 (def outcome-top-of-book-limit
@@ -298,12 +317,20 @@
 (defn- active-event-side-coins
   "Side-0 coin of every answer of the event open in the ticket (one book
    serves both sides of a contract)."
-  [state]
+  [state now-ms]
   (let [market (:active-market state)]
     (when (= :outcome (:market-type market))
       (if (seq (:question-options market))
-        (keep (comp side-zero-coin :sides) (:question-options market))
-        (keep identity [(side-zero-coin (:outcome-sides market))])))))
+        (keep (fn [option]
+                (let [coin (side-zero-coin (:sides option))]
+                  (when (and coin
+                             (outcome-subscriptions/outcome-coin-subscription-eligible? market coin now-ms))
+                    coin)))
+              (:question-options market))
+        (let [coin (side-zero-coin (:outcome-sides market))]
+          (when (and coin
+                     (outcome-subscriptions/outcome-coin-subscription-eligible? market coin now-ms))
+            [coin]))))))
 
 (defn outcome-top-of-book-coins
   "Outcome side coins whose best bid/ask should stream (`bbo`): every answer
@@ -311,12 +338,40 @@
    (side 0 only), restricted to the loaded catalog and capped at
    `outcome-top-of-book-limit`. Pure; ordered, distinct."
   [state]
-  (let [catalog (outcome-catalog-side-coins state)
+  (let [now-ms (platform/now-ms)
+        catalog (outcome-catalog-side-coins state)
         listed (->> (selector-visible-market-coins state)
                     (filter catalog)
                     sort)]
-    (->> (concat (active-event-side-coins state) listed)
+    (->> (concat (active-event-side-coins state now-ms) listed)
          (filter catalog)
          distinct
          (take outcome-top-of-book-limit)
          vec)))
+
+(defn expired-outcome-subscription-markets
+  [state now-ms]
+  (->> (get-in state [:asset-selector :markets])
+       (filter (fn [market]
+                 (and (= :outcome (:market-type market))
+                      (or (not (outcome-subscriptions/outcome-subscription-eligible? market now-ms))
+                          (some (fn [option]
+                                  (let [coin (side-zero-coin (:sides option))]
+                                    (not (outcome-subscriptions/outcome-coin-subscription-eligible?
+                                          market coin now-ms))))
+                                (:question-options market))))))
+       vec))
+
+(defn next-outcome-subscription-deadline-ms
+  [state now-ms]
+  (let [deadline-for (fn [market]
+                       (concat [(outcome-subscriptions/outcome-subscription-deadline-ms market now-ms)]
+                               (map #(outcome-subscriptions/outcome-option-subscription-deadline-ms market % now-ms)
+                                    (:question-options market))))
+        deadlines (->> (get-in state [:asset-selector :markets])
+                       (filter #(= :outcome (:market-type %)))
+                       (mapcat deadline-for)
+                       (keep identity)
+                       seq)]
+    (when deadlines
+      (apply min deadlines))))

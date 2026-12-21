@@ -776,6 +776,8 @@
      :mark (:mark yes-side)
      :volume24h (:volume24h yes-side)
      :openInterest (:circulatingSupply yes-side)
+     :outcome-template (get-in outcome-spec [:facts :template])
+     :clock (get-in outcome-spec [:facts :clock])
      :sides sides}))
 
 (defn- best-question-option

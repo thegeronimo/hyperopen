@@ -91,6 +91,8 @@
                                   :now-ms (fn [] 1000)
                                   :schedule-flush! (fn [f delay-ms] (swap! flushes conj [f delay-ms]) :timer)
                                   :schedule-frame! (fn [f] (swap! frames conj f) :frame)})
+    (with-redefs [ws-client/send-message! (constantly true)]
+      (outcome-bbo/sync-subscriptions! ["#10" "#20" "#30" "#50"] nil))
     (doseq [[coin bid ask] [["#10" "0.50" "0.52"] ["#20" "0.20" "0.22"] ["#30" "0.25" "0.27"]
                             ["#10" "0.51" "0.53"] ["#50" "0.70" "0.72"] ["#10" "0.51" "0.53"]]]
       (handler (bbo coin bid ask)))
@@ -114,6 +116,12 @@
         ((first (nth @flushes 2)))
         (doseq [frame (drop 2 @frames)] (frame 0))
         (is (= before @writes))))
+    (testing "a removed row's late quote schedules no more work"
+      (with-redefs [ws-client/send-message! (constantly true)]
+        (outcome-bbo/sync-subscriptions! [] nil))
+      (let [flush-count (count @flushes)]
+        (handler (bbo "#10" "0.80" "0.82"))
+        (is (= flush-count (count @flushes)))))
     (remove-watch store ::count))
   (outcome-bbo/register-hooks! {:schedule-flush! nil :schedule-frame! nil :now-ms nil :resync! nil})
   (outcome-bbo/reset-runtime!)

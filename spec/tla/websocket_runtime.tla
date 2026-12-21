@@ -342,8 +342,7 @@ SendSubscribe(sub) ==
       base1 == [runtime EXCEPT
                   !.desiredSubscriptions = nextDesired,
                   !.streams = nextStreams]
-      base2 == IF immediate THEN base1 ELSE [base1 EXCEPT !.queue = BoundedAppend(base1.queue, data)]
-      nextRuntime == IF immediate THEN base2 ELSE EnsureConnect(base2)
+      nextRuntime == IF immediate THEN base1 ELSE EnsureConnect(base1)
   IN /\ CanAdvance
      /\ runtime.wsConfigured
      /\ (sub \notin runtime.desiredSubscriptions
@@ -367,8 +366,7 @@ SendUnsubscribe(sub) ==
       base1 == [runtime EXCEPT
                   !.desiredSubscriptions = nextDesired,
                   !.streams = nextStreams]
-      base2 == IF immediate THEN base1 ELSE [base1 EXCEPT !.queue = BoundedAppend(base1.queue, data)]
-      nextRuntime == IF immediate THEN base2 ELSE EnsureConnect(base2)
+      nextRuntime == IF immediate THEN base1 ELSE EnsureConnect(base1)
   IN /\ CanAdvance
      /\ runtime.wsConfigured
      /\ sub \in runtime.desiredSubscriptions

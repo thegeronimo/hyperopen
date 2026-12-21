@@ -75,6 +75,12 @@ const headerChance = (page) =>
     .innerText()
     .then((text) => text.replace(/^Chance\s*/, "").trim());
 
+const utcStamp = (ms) => {
+  const d = new Date(ms);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}-${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}`;
+};
+
 async function expectNoOrderSent(page, world) {
   expect(await simulatedOrders(page)).toHaveLength(0);
   expect(world.exchangeRequests).toHaveLength(0);
@@ -144,6 +150,31 @@ test("list: each book state reads honestly, most traded first, two ladders @regr
     expect(rungCounts.sort()).toEqual([2, 3]);
   });
   expect(world.exchangeRequests).toHaveLength(0);
+});
+
+test("expired selector rows never subscribe while a live sports control does @regression", async ({ page }) => {
+  const now = Date.now();
+  const expired = [80829, 80830];
+  const sports = 80805;
+  const elapsedAt = utcStamp(now - 120_000);
+  const catalog = { outcomes: [
+    { outcome: expired[0], name: "template:binaryPrice", venue: "out", quoteToken: "USDC", sideSpecs: [{ name: "Yes" }, { name: "No" }],
+      description: `perp:BTC|threshold:70000|time:${elapsedAt}|priceDescription:BTC|seconds:60` },
+    { outcome: expired[1], name: "template:binaryPriceExternal", venue: "fox", quoteToken: "USDC",
+      sideSpecs: [{ name: "template:Yes" }, { name: "template:No" }],
+      description: `feed:https://data.chain.link/streams/btc-usd-twap-60s-streams|instrument:BTC/USD|priceDescription:BTC/USD (fixed early target)|seconds:60|shortName:BTC|threshold:45693.74|time:${elapsedAt}` },
+    { outcome: sports, name: "template:sportsContestWinner", venue: "out", quoteToken: "USDC", sideSpecs: [{ name: "A" }, { name: "B" }],
+      description: `competition:NBA|contestType:Game|scheduledStart:${utcStamp(now)}|resolutionDeadline:${utcStamp(now + 86_400_000)}|participantA:A|participantB:B|shortNameA:A|shortNameB:B|sport:Basketball` }
+  ], questions: [] };
+  const world = await installOutcomeWorld(page, { now, catalog });
+  for (const outcome of expired) world.overrides[outcome] = { mark: 0.5, prev: 0.5, volume: 1, book: null };
+  world.overrides[sports] = { mark: 0.5, prev: 0.5, volume: 1, book: { bid: 0.4, ask: 0.6 } };
+  await visitRoute(page, "/trade");
+  await openOutcomeTab(page);
+  await expect.poll(() => world.subscriptions.some((sub) => sub.type === "bbo" && sub.coin === coin(sports, 0))).toBe(true);
+  const expiredCoins = expired.flatMap((outcome) => [coin(outcome, 0), coin(outcome, 1)]);
+  expect(world.subscriptions.some((sub) => expiredCoins.includes(sub.coin))).toBe(false);
+  expect(world.l2BookRequests.some((name) => expiredCoins.includes(name))).toBe(false);
 });
 
 test("list rows get their own book from the product, no test feed @regression", async ({ page }) => {

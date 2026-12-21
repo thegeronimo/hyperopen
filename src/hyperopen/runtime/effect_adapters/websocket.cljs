@@ -9,6 +9,7 @@
             [hyperopen.startup.restore :as startup-restore]
             [hyperopen.telemetry :as telemetry]
             [hyperopen.asset-selector.markets :as markets]
+            [hyperopen.asset-selector.outcome-subscriptions :as outcome-subscriptions]
             [hyperopen.websocket.active-asset-ctx :as active-ctx]
             [hyperopen.websocket.client :as ws-client]
             [hyperopen.websocket.diagnostics-effects :as diagnostics-effects]
@@ -18,6 +19,7 @@
             [hyperopen.websocket.market-projection-runtime :as market-projection-runtime]
             [hyperopen.websocket.candles :as candles]
             [hyperopen.websocket.orderbook :as orderbook]
+            [hyperopen.websocket.outcome-bbo :as outcome-bbo]
             [hyperopen.websocket.subscriptions-runtime :as subscriptions-runtime]
             [hyperopen.websocket.trades :as trades]
             [hyperopen.websocket.webdata2 :as webdata2]
@@ -253,7 +255,7 @@
     :log-fn telemetry/log!
     :subscribe-webdata2-fn webdata2/subscribe-webdata2!}))
 
-(defn- active-outcome-market-side-coins
+(defn- active-outcome-market
   [state]
   (let [coin (:active-asset state)
         market-by-key (get-in state [:asset-selector :market-by-key] {})
@@ -263,7 +265,52 @@
                      active-market)
                    (markets/resolve-or-infer-market-by-coin market-by-key coin))]
     (when (= :outcome (:market-type market))
-      (subscriptions-runtime/active-market-subscription-coins market coin))))
+      [market coin])))
+
+(defn- active-outcome-market-side-coins
+  [state]
+  (when-let [[market coin] (active-outcome-market state)]
+    (into []
+          (filter #(outcome-subscriptions/outcome-coin-subscription-eligible?
+                    market % (platform/now-ms)))
+          (subscriptions-runtime/active-market-subscription-coins market coin))))
+
+(defn- active-outcome-stream-held?
+  [coin]
+  (or (contains? (orderbook/get-subscriptions) coin)
+      (contains? (:subscriptions @trades/trades-state) coin)
+      (contains? (active-ctx/get-subscriptions) coin)
+      (contains? (outcome-bbo/get-subscribed-coins) coin)
+      (= coin (first (get-in @candles/candle-state [:sub-by-owner :active-chart])))))
+
+(defn unsubscribe-expired-active-outcome-market-side-streams!
+  ([store]
+   (unsubscribe-expired-active-outcome-market-side-streams! store {}))
+  ([store {:keys [unsubscribe-orderbook-fn
+                  unsubscribe-trades-fn
+                  unsubscribe-active-asset-ctx-fn
+                  clear-candle-subscription-fn]
+           :or {unsubscribe-orderbook-fn unsubscribe-orderbook
+                unsubscribe-trades-fn unsubscribe-trades
+                unsubscribe-active-asset-ctx-fn active-ctx/unsubscribe-active-asset-ctx!
+                clear-candle-subscription-fn candles/clear-owner-subscription!}}]
+   (when-let [[market coin] (active-outcome-market @store)]
+     (let [side-coins (subscriptions-runtime/active-market-subscription-coins market coin)
+           elapsed-coins (into []
+                               (remove #(outcome-subscriptions/outcome-coin-subscription-eligible?
+                                         market % (platform/now-ms)))
+                               side-coins)
+           elapsed-stream-held? (some active-outcome-stream-held? elapsed-coins)
+           selected-stream-held? (and (some #{coin} elapsed-coins)
+                                       elapsed-stream-held?)]
+       (when elapsed-stream-held?
+         (doseq [side-coin elapsed-coins]
+           (unsubscribe-orderbook-fn store side-coin)
+           (unsubscribe-trades-fn side-coin)
+           (unsubscribe-active-asset-ctx-fn side-coin))
+         (when selected-stream-held?
+           (clear-candle-subscription-fn :active-chart)))
+       elapsed-coins))))
 
 (defn sync-active-outcome-market-side-streams!
   ([store]

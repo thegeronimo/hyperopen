@@ -2,6 +2,7 @@
   (:require [cljs.test :refer-macros [deftest is testing]]
             [hyperopen.asset-selector.outcome-listing]
             [hyperopen.asset-selector.query :as query]
+            [hyperopen.platform :as platform]
             [hyperopen.websocket.client :as ws-client]
             [hyperopen.websocket.outcome-bbo :as outcome-bbo]))
 
@@ -121,3 +122,70 @@
                           {:key "outcome:5" :answers [{:coin "#50" :side-index 0} {:coin "#51" :side-index 1}]}]}]]
     (is (= #{"#10" "#20" "#30" "#50"}
            (hyperopen.asset-selector.outcome-listing/visible-coins sections ["question:1" "outcome:5"])))))
+
+(deftest elapsed-price-outcome-sides-never-resync-bbo-while-sports-starts-stay-live-test
+  (let [now 1900000000000
+        elapsed {:key "outcome:80829" :coin "#808290" :market-type :outcome :expiry-ms now
+                 :outcome-clock {:kind :settles :at-ms now}
+                 :outcome-sides [{:coin "#808290" :side-index 0 :bid "0.40" :ask "0.60"}
+                                 {:coin "#808291" :side-index 1 :bid "0.40" :ask "0.60"}]}
+        sports {:key "outcome:80805" :coin "#808050" :market-type :outcome
+                :outcome-category :sports :outcome-clock {:kind :starts :at-ms now}
+                :outcome-sides [{:coin "#808050" :side-index 0} {:coin "#808051" :side-index 1}]}
+        state (fn [active] {:active-market active
+                            :asset-selector {:phase :full :visible-dropdown nil
+                                             :markets [elapsed sports]
+                                             :market-by-key {(:key elapsed) elapsed (:key sports) sports}}})]
+    (with-redefs [platform/now-ms (constantly now)]
+      (is (= [] (query/outcome-top-of-book-coins (state elapsed))))
+      (is (= ["#808050"] (query/outcome-top-of-book-coins (state sports)))))))
+
+(deftest grouped-question-filters-each-rung-at-its-own-deadline-test
+  (let [now 1900000000000
+        question {:key "question:808" :coin "#808290" :market-type :outcome
+                  :question-options [{:clock {:kind :settles :at-ms now :deadline-ms now}
+                                      :sides [{:coin "#808290" :side-index 0} {:coin "#808291" :side-index 1}]}
+                                     {:clock {:kind :starts :at-ms now}
+                                      :sides [{:coin "#808050" :side-index 0} {:coin "#808051" :side-index 1}]}]}
+        state {:active-market question
+               :asset-selector {:phase :full :visible-dropdown nil :markets [question]
+                                :market-by-key {(:key question) question}}}]
+    (with-redefs [platform/now-ms (constantly now)]
+      (is (= ["#808050"] (query/outcome-top-of-book-coins state))))))
+
+(deftest captured-bbo-seed-liveness-closes-over-its-subscription-generation-test
+  (let [requests (atom [])
+        state (catalog-state [(contract 1)])]
+    (outcome-bbo/reset-runtime!)
+    (try
+      (with-redefs [ws-client/send-message! (fn [_] true)]
+        (outcome-bbo/register-hooks! {:request-snapshot! (fn [coin opts]
+                                                            (swap! requests conj [coin opts])
+                                                            (js/Promise. (fn [_ _] nil)))
+                                      :store (atom state)
+                                      :resync! (fn [] nil)})
+        (outcome-bbo/sync-subscriptions! ["#10"] state)
+        (let [[coin first-opts] (first @requests)
+              active? (:active?-fn first-opts)]
+          (is (= "#10" coin))
+          (is (fn? active?))
+          (when (fn? active?)
+            (is (true? (active?))))
+          (outcome-bbo/sync-subscriptions! [] state)
+          (when (fn? active?)
+            (is (false? (active?))))
+          (outcome-bbo/sync-subscriptions! ["#10"] state)
+          (let [[_ second-opts] (second @requests)
+                active-second? (:active?-fn second-opts)]
+            (when (fn? active?)
+              (is (false? (active?))))
+            (is (fn? active-second?))
+            (when (fn? active-second?)
+              (is (true? (active-second?)))
+              ((outcome-bbo/create-bbo-data-handler nil)
+               {:channel "bbo"
+                :data {:coin "#10"
+                       :bbo [{:px "0.41" :sz "1"} {:px "0.61" :sz "1"}]}})
+              (is (false? (active-second?)))))))
+      (finally
+        (outcome-bbo/reset-runtime!)))))

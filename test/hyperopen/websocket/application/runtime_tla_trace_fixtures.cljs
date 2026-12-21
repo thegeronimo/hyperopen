@@ -289,14 +289,27 @@
    {:type "trades" :coin "BTC"}])
 
 (def expected-browser-startup-replay-order
-  (vec
-   (concat
-    (->> browser-startup-subscriptions
-         (sort-by model/subscription-key)
-         (map (fn [subscription]
-                {:method "subscribe"
-                 :subscription subscription})))
-    (mapv (fn [subscription]
-            {:method "subscribe"
-             :subscription subscription})
-          browser-startup-subscriptions))))
+  (->> browser-startup-subscriptions
+       (sort-by model/subscription-key)
+       (mapv (fn [subscription]
+               {:method "subscribe"
+                :subscription subscription}))))
+
+(def startup-replay-churn-trace
+  {:initial-state (initial-state)
+   :messages [(model/make-runtime-msg :cmd/init-connection 1 {:ws-url "wss://example.test/ws"})
+              (model/make-runtime-msg :cmd/send-message 2 {:data {:method "subscribe" :subscription {:type "trades" :coin "BTC"}}})
+              (model/make-runtime-msg :cmd/send-message 3 {:data {:method "subscribe" :subscription {:type "l2Book" :coin "BTC"}}})
+              (model/make-runtime-msg :cmd/send-message 4 {:data {:method "unsubscribe" :subscription {:type "l2Book" :coin "BTC"}}})
+              (model/make-runtime-msg :cmd/send-message 5 {:data {:method "subscribe" :subscription {:type "activeAssetCtx" :coin "BTC"}}})
+              (model/make-runtime-msg :cmd/send-message 6 {:data {:op "client-ping" :id 1}})
+              (model/make-runtime-msg :cmd/send-message 7 {:data {:method "subscribe" :subscription {:type "l2Book" :coin "BTC"}}})
+              (model/make-runtime-msg :cmd/send-message 8 {:data {:op "client-pong" :id 2}})
+              (model/make-runtime-msg :evt/socket-open 9 {:socket-id 1 :at-ms 9})]})
+
+(def expected-startup-replay-churn-order
+  [{:method "subscribe" :subscription {:type "activeAssetCtx" :coin "BTC"}}
+   {:method "subscribe" :subscription {:type "l2Book" :coin "BTC"}}
+   {:method "subscribe" :subscription {:type "trades" :coin "BTC"}}
+   {:op "client-ping" :id 1}
+   {:op "client-pong" :id 2}])

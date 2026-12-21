@@ -91,6 +91,28 @@
             [:effects/sync-active-asset-funding-predictability "#1620"]]
            (subvec effects 4)))))
 
+(deftest selecting-an-elapsed-price-side-leaves-the-current-trade-untouched-test
+  (let [elapsed-at-ms (- (js/Date.now) 120000)
+        elapsed {:key "outcome:80829" :coin "#808290" :market-type :outcome
+                 :outcome-template :binary-price
+                 :outcome-clock {:kind :settles :at-ms elapsed-at-ms}
+                 :outcome-sides [{:coin "#808290" :side-index 0}
+                                 {:coin "#808291" :side-index 1}]}
+        current {:key "perp:BTC" :coin "BTC" :market-type :perp}
+        state {:active-asset "BTC"
+               :active-market current
+               :router {:path "/trade/BTC"}
+               :asset-selector {:phase :full
+                                :market-by-key {(:key elapsed) elapsed}}}
+        effects (actions/select-asset state "#808291")]
+    (is (= [] effects)
+        "an elapsed cached price side cannot replace the active trade or emit route effects")
+    (is (not-any? #(contains? #{:effects/unsubscribe-active-asset
+                                :effects/unsubscribe-orderbook
+                                :effects/unsubscribe-trades}
+                              (first %))
+                  effects))))
+
 (defn- saved-value
   "Last value saved at exactly `path` (false and nil included)."
   [effects path]

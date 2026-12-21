@@ -25,7 +25,7 @@ async function openBook(page) {
   feed.send(JSON.stringify({ channel: "l2Book", data: book }));
   await expect(bestBid).toHaveText("50,100");
   feed.send(JSON.stringify({ channel: "l2", data: { s: book } }));
-  return { feed, time, bestBid, subscriptions };
+  return { feed, getFeed: () => feed, time, bestBid, subscriptions };
 }
 
 function sendCompressedDelta(feed, delta) {
@@ -71,6 +71,21 @@ test("BTC book follows compressed updates while animation frames are paused @reg
     await page.evaluate(() => window.resumeMarketTestFrames());
   }
   await expect(bestBid).toHaveText("50,101");
+});
+
+test("BTC book resubscribes and accepts a fresh snapshot after a real socket reconnect @regression", async ({ page }) => {
+  const { feed, getFeed, time, bestBid, subscriptions } = await openBook(page);
+  const l2Subscribe = message => message.method === "subscribe" && message.subscription.type === "l2" && message.subscription.c === "BTC";
+  const beforeReconnect = subscriptions.filter(l2Subscribe).length;
+  expect(beforeReconnect).toBe(1);
+  await feed.close({ code: 4000, reason: "test reconnect" });
+  await expect.poll(() => subscriptions.filter(l2Subscribe).length).toBe(beforeReconnect + 1);
+  await expect.poll(() => getFeed() !== feed).toBe(true);
+  getFeed().send(JSON.stringify({ channel: "l2Book", data: {
+    coin: "BTC", time: time + 1,
+    levels: [[{ px: "50099", sz: "3" }], [{ px: "50102", sz: "2" }]]
+  } }));
+  await expect(bestBid).toHaveText("50,099");
 });
 
 test("real bid and ask changes flash for 120ms and honor reduced motion @regression", async ({ page }) => {
