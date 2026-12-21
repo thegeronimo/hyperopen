@@ -24,6 +24,7 @@
 
 (def ^:private bid-side 0)
 (def ^:private ask-side 1)
+(def ^:private grouped-significant-figures #{2 3 4 5})
 
 (defn build-subscription
   "The `l2` channel requires the short key `:c`. Sending `:coin` is rejected by
@@ -42,6 +43,36 @@
    `l2Book`; unsupported values normalize to the full-precision subscription."
   [_aggregation-config]
   true)
+
+(defn grouped-significant-figures?
+  [value]
+  (contains? grouped-significant-figures value))
+
+(defn- level-price-value
+  [level]
+  (or (:px level) (:p level) (:price level)))
+
+(defn- grouped-price?
+  [significant-figures value]
+  (when (or (string? value) (number? value))
+    (let [price (js/Number value)]
+      (and (js/isFinite price)
+           (pos? price)
+           (= price (js/Number (.toPrecision price significant-figures)))))))
+
+(defn grouped-levels-compatible?
+  [significant-figures levels]
+  (or (not (grouped-significant-figures? significant-figures))
+      (and (sequential? levels)
+           (= 2 (count levels))
+           (every? (fn [side]
+                     (and (sequential? side)
+                          (every? (fn [level]
+                                    (and (map? level)
+                                         (grouped-price? significant-figures
+                                                         (level-price-value level))))
+                                  side)))
+                   levels))))
 
 (defn snapshot-payload
   "The snapshot map from an `l2` frame's `:data`, or nil when the frame is a delta."

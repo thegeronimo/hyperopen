@@ -28,10 +28,13 @@ async function openBook(page) {
   return { feed, time, bestBid, subscriptions };
 }
 
-function sendBid(feed, time) {
-  const delta = { c: "BTC", t: time, r: [[0], []], l: [[{ p: "50101", s: "3" }], []] };
+function sendCompressedDelta(feed, delta) {
   const compressed = deflateRawSync(JSON.stringify(delta)).toString("base64");
   feed.send(JSON.stringify({ channel: "l2", data: { c: compressed } }));
+}
+
+function sendBid(feed, time) {
+  sendCompressedDelta(feed, { c: "BTC", t: time, r: [[0], []], l: [[{ p: "50101", s: "3" }], []] });
 }
 
 test("BTC book follows compressed updates while animation frames are paused @regression", async ({ page }) => {
@@ -136,6 +139,64 @@ test("grouped BTC keeps a matching incremental feed while snapshots are quiet @r
   await expect(bestBid).toHaveText("50,200");
   await page.clock.setFixedTime(time + 14000);
   await expect.poll(() => bookHealth(page)).toMatchObject({ book: "live", age: 1000 });
+});
+
+test("grouped fast corruption keeps the fallback book and bounds recovery traffic @regression", async ({ page }) => {
+  const { feed, time, bestBid, subscriptions } = await openBook(page);
+  await dispatch(page, [":actions/select-orderbook-price-aggregation", ":sf3"]);
+  await expect.poll(() => subscriptions).toEqual(expect.arrayContaining([
+    { method: "subscribe", subscription: { type: "l2Book", coin: "BTC", nSigFigs: 3 } },
+    { method: "subscribe", subscription: { type: "l2", c: "BTC", s: 3 } }
+  ]));
+
+  const acknowledge = subscription => feed.send(JSON.stringify({
+    channel: "subscriptionResponse",
+    data: { method: "subscribe", subscription }
+  }));
+  const groupedBook = { type: "l2Book", coin: "BTC", nSigFigs: 3 };
+  const groupedFast = { type: "l2", c: "BTC", s: 3 };
+  const levels = [[{ px: "46800", sz: "1" }, { px: "46700", sz: "2" }], [{ px: "46900", sz: "3" }]];
+  acknowledge(groupedBook);
+  acknowledge(groupedFast);
+  feed.send(JSON.stringify({ channel: "l2Book", data: { coin: "BTC", time: time + 1, levels } }));
+  feed.send(JSON.stringify({ channel: "l2", data: { s: { coin: "BTC", time: time + 1, levels } } }));
+  await expect(bestBid).toHaveText("46,800");
+
+  await page.clock.setFixedTime(time + 15_000);
+  await expect.poll(() => bookHealth(page)).toMatchObject({ book: "delayed", market: "delayed" });
+  const recoveryStart = subscriptions.length;
+  const corrupt = timestamp => ({
+    c: "BTC", t: timestamp, r: [[0], []], l: [[{ p: "46877", s: "9" }], []]
+  });
+  const recoveryTraffic = () => subscriptions.slice(recoveryStart);
+  const bookTimestamp = () => page.evaluate(() =>
+    window.HYPEROPEN_DEBUG.snapshot()["app-state"].orderbooks.BTC.timestamp
+  );
+  sendCompressedDelta(feed, corrupt(time + 15_000));
+  await expect.poll(recoveryTraffic).toEqual([
+    { method: "unsubscribe", subscription: groupedFast },
+    { method: "subscribe", subscription: groupedFast }
+  ]);
+  await expect(bestBid).toHaveText("46,800");
+  await expect.poll(() => bookHealth(page)).toMatchObject({ book: "delayed", market: "delayed" });
+  const fallbackLevels = [[{ px: "46800", sz: "5" }, { px: "46700", sz: "2" }], [{ px: "46900", sz: "3" }]];
+  feed.send(JSON.stringify({ channel: "l2Book", data: { coin: "BTC", time: time + 15_001, levels: fallbackLevels } }));
+  await expect.poll(bookTimestamp).toBe(time + 15_001);
+  acknowledge(groupedFast);
+  feed.send(JSON.stringify({ channel: "l2", data: { s: { coin: "BTC", time: time + 15_002, levels } } }));
+  await expect.poll(bookTimestamp).toBe(time + 15_002);
+  feed.send(JSON.stringify({ channel: "l2", data: { s: { coin: "BTC", time: time + 15_003,
+    levels: [[{ px: "46877", sz: "9" }], [{ px: "46900", sz: "3" }]] } } }));
+  feed.send(JSON.stringify({ channel: "l2", data: { s: { coin: "BTC", time: time + 15_004, levels } } }));
+  await page.clock.setFixedTime(time + 15_005);
+  sendCompressedDelta(feed, { c: "BTC", t: time + 15_005, r: [[1], []], l: [[{ p: "46600", s: "4" }], []] });
+  await expect.poll(bookTimestamp).toBe(time + 15_005);
+  await expect(bestBid).toHaveText("46,800");
+  expect(recoveryTraffic()).toEqual([
+    { method: "unsubscribe", subscription: groupedFast },
+    { method: "subscribe", subscription: groupedFast }
+  ]);
+  await expect.poll(() => bookHealth(page)).toMatchObject({ book: "live", market: "live" });
 });
 
 test("a pending delta cannot edit a replacement seed at the same exchange time @regression", async ({ page }) => {

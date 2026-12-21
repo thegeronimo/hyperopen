@@ -2,6 +2,7 @@
   (:require [cljs.test :refer-macros [async deftest is testing]]
             [hyperopen.platform :as platform]
             [hyperopen.websocket.client :as ws-client]
+            [hyperopen.websocket.domain.model :as model]
             [hyperopen.websocket.orderbook :as orderbook]
             [hyperopen.websocket.orderbook-l2 :as l2]))
 
@@ -225,6 +226,149 @@
             (done))
           0))
        0))))
+
+(deftest grouped-fast-corruption-quarantines-indexed-sides-until-a-fresh-fast-snapshot-test
+  (reset-orderbook-state!)
+  (async done
+    (let [l2-handler (orderbook/create-l2-data-handler nil)
+          snapshot-handler (orderbook/create-orderbook-data-handler nil)
+          levels [[{:px "46800" :sz "1"} {:px "46700" :sz "2"}]
+                  [{:px "46900" :sz "3"}]]
+          corruption {:c "BTC" :t 20
+                      :l [[] [{:p "46977" :s "9"}]]
+                      :r [[1] []]}
+          second-level-edit {:c "BTC" :t 60
+                             :l [[{:p "46600" :s "4"}] []]
+                             :r [[1] []]}]
+      (with-redefs [platform/inflate-raw-base64-supported? (constantly true)
+                    ws-client/send-message! (fn [_] true)]
+        (orderbook/subscribe-orderbook! "BTC" {:nSigFigs 3})
+        (l2-handler {:channel "l2" :data {:s {:coin "BTC" :time 10 :levels levels}}})
+        (l2-handler {:channel "l2" :data {:u corruption}})
+        (snapshot-handler {:channel "l2Book"
+                           :data {:coin "BTC" :time 50 :levels levels}}))
+      (js/setTimeout
+       (fn []
+         (try
+           (is (= 50 (get-in @orderbook/orderbook-state [:books "BTC" :timestamp])))
+           (is (= [46800 46700] (prices (get-in @orderbook/orderbook-state [:books "BTC" :bids]))))
+           (is (nil? (get-in @orderbook/orderbook-state [:l2-sides "BTC"])))
+           (l2-handler {:channel "l2" :data {:s {:coin "BTC" :time 15 :levels levels}}})
+           (l2-handler {:channel "l2" :data {:u second-level-edit}})
+           (js/setTimeout
+            (fn []
+              (try
+                (is (= 50 (get-in @orderbook/orderbook-state [:books "BTC" :timestamp])))
+                (is (= [46800 46700] (prices (get-in @orderbook/orderbook-state [:books "BTC" :bids]))))
+                (is (nil? (get-in @orderbook/orderbook-state [:l2-sides "BTC"])))
+                (l2-handler {:channel "l2" :data {:s {:coin "BTC" :time 40 :levels levels}}})
+                (is (= 50 (get-in @orderbook/orderbook-state [:books "BTC" :timestamp])))
+                (l2-handler {:channel "l2" :data {:u (assoc second-level-edit :t 80)}})
+                (js/setTimeout
+                 (fn []
+                   (try
+                     (is (= 80 (get-in @orderbook/orderbook-state [:books "BTC" :timestamp])))
+                     (is (= [46800 46600]
+                            (prices (get-in @orderbook/orderbook-state [:books "BTC" :bids]))))
+                     (finally
+                       (reset-orderbook-state!)
+                       (done))))
+                 0)
+              (catch :default error
+                (is false (str error))
+                (reset-orderbook-state!)
+                (done))))
+            0)
+         (catch :default error
+           (is false (str error))
+           (reset-orderbook-state!)
+           (done))))
+       0))))
+
+(deftest grouped-snapshots-reject-off-grid-seeds-without-rejecting-full-or-fractional-prices-test
+  (reset-orderbook-state!)
+  (let [l2-handler (orderbook/create-l2-data-handler nil)
+        snapshot-handler (orderbook/create-orderbook-data-handler nil)
+        invalid [[{:px "46877" :sz "1"}] [{:px "46900" :sz "1"}]]
+        fractional [[{:px "1.2300" :sz "1"}] [{:px "1.2400" :sz "1"}]]]
+    (with-redefs [platform/inflate-raw-base64-supported? (constantly true)
+                  ws-client/send-message! (fn [_] true)]
+      (orderbook/subscribe-orderbook! "BTC" {:nSigFigs 3})
+      (l2-handler {:channel "l2" :data {:s {:coin "BTC" :time 10 :levels invalid}}})
+      (snapshot-handler {:channel "l2Book" :data {:coin "BTC" :time 11 :levels invalid}})
+      (is (nil? (get-in @orderbook/orderbook-state [:books "BTC"])))
+      (is (nil? (get-in @orderbook/orderbook-state [:l2-sides "BTC"])))
+      (l2-handler {:channel "l2" :data {:s {:coin "BTC" :time 20 :levels fractional}}})
+      (snapshot-handler {:channel "l2Book" :data {:coin "BTC" :time 21 :levels fractional}})
+      (is (= fractional (get-in @orderbook/orderbook-state [:l2-sides "BTC"])))
+      (is (= 21 (get-in @orderbook/orderbook-state [:books "BTC" :timestamp])))
+      (reset-orderbook-state!)
+      (orderbook/subscribe-orderbook! "BTC")
+      (l2-handler {:channel "l2"
+                   :data {:s {:coin "BTC" :time 30
+                              :levels [[{:px "46877.1250" :sz "1"}]
+                                       [{:px "46878.2500" :sz "1"}]]}}})
+      (is (= "46877.1250"
+             (get-in @orderbook/orderbook-state [:l2-sides "BTC" 0 0 :px]))))
+    (reset-orderbook-state!)))
+
+(deftest grouped-fast-deltas-require-a-seed-from-the-active-socket-test
+  (reset-orderbook-state!)
+  (async done
+    (let [saved-runtime-view @ws-client/runtime-view
+          handler (orderbook/create-l2-data-handler nil)
+          levels [[{:px "46800" :sz "1"} {:px "46700" :sz "2"}]
+                  [{:px "46900" :sz "3"}]]
+          frame (fn [socket-id data]
+                  (model/with-envelope-context
+                   {:channel "l2" :data data}
+                   {:socket-id socket-id
+                    :recv-at-ms (or (get-in data [:s :time])
+                                    (get-in data [:u :t]))
+                    :l2-subscribe-acks {"BTC" {:socket-id socket-id
+                                                  :subscription {:type "l2" :c "BTC" :s 3}}}}))]
+      (try
+        (with-redefs [platform/inflate-raw-base64-supported? (constantly true)
+                      ws-client/send-message! (fn [_] true)]
+          (orderbook/subscribe-orderbook! "BTC" {:nSigFigs 3})
+          (reset! ws-client/runtime-view (assoc saved-runtime-view :active-socket-id 1))
+          (handler (frame 1 {:s {:coin "BTC" :time 10 :levels levels}}))
+          (reset! ws-client/runtime-view (assoc saved-runtime-view :active-socket-id 2))
+          (handler (frame 2 {:u {:c "BTC" :t 20
+                                 :l [[{:p "46600" :s "4"}] []]
+                                 :r [[1] []]}})))
+        (js/setTimeout
+         (fn []
+           (try
+             (is (= 10 (get-in @orderbook/orderbook-state [:books "BTC" :timestamp])))
+             (is (= [46800 46700]
+                    (prices (get-in @orderbook/orderbook-state [:books "BTC" :bids]))))
+             (handler (frame 2 {:s {:coin "BTC" :time 30 :levels levels}}))
+             (handler (frame 2 {:u {:c "BTC" :t 40
+                                    :l [[{:p "46600" :s "4"}] []]
+                                    :r [[1] []]}}))
+             (js/setTimeout
+              (fn []
+                (try
+                  (is (= 40 (get-in @orderbook/orderbook-state [:books "BTC" :timestamp])))
+                  (is (= [46800 46600]
+                         (prices (get-in @orderbook/orderbook-state [:books "BTC" :bids]))))
+                  (finally
+                    (reset! ws-client/runtime-view saved-runtime-view)
+                    (reset-orderbook-state!)
+                    (done))))
+              0)
+           (catch :default error
+             (is false (str error))
+             (reset! ws-client/runtime-view saved-runtime-view)
+             (reset-orderbook-state!)
+             (done))))
+         0)
+        (catch :default error
+          (is false (str error))
+          (reset! ws-client/runtime-view saved-runtime-view)
+          (reset-orderbook-state!)
+          (done))))))
 
 (deftest test-runtime-can-inflate-raw-deflate-test
   (is (true? (platform/inflate-raw-base64-supported?))))

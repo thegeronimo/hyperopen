@@ -1,6 +1,7 @@
 (ns hyperopen.websocket.application.runtime.subscriptions
   (:require [hyperopen.websocket.domain.model :as model]
-            [hyperopen.websocket.health :as health]))
+            [hyperopen.websocket.health :as health]
+            [hyperopen.websocket.orderbook-l2 :as l2]))
 
 (defn refresh-expected-traffic
   [state]
@@ -115,14 +116,21 @@
            (max (or (:last-effective-payload-at-ms stream) effective-at-ms)
                 effective-at-ms))))
 
+(defn- compatible-book-payload?
+  [stream envelope]
+  (or (not= "l2Book" (:topic stream))
+      (l2/grouped-levels-compatible?
+       (get-in stream [:descriptor :nSigFigs])
+       (get-in envelope [:payload :data :levels]))))
+
 (defn- update-stream-payload
-  [stream recv-at-ms exchange-at-ms]
+  [stream recv-at-ms exchange-at-ms compatible?]
   (if (and (map? stream) (:subscribed? stream))
-    (let [stream* (-> stream
-                      (assoc :first-payload-at-ms (or (:first-payload-at-ms stream) recv-at-ms)
-                             :last-payload-at-ms recv-at-ms)
-                      (update :message-count (fnil inc 0)))]
-      (if (= "l2Book" (:topic stream))
+    (let [stream* (cond-> (update stream :message-count (fnil inc 0))
+                    compatible?
+                    (assoc :first-payload-at-ms (or (:first-payload-at-ms stream) recv-at-ms)
+                           :last-payload-at-ms recv-at-ms))]
+      (if (and compatible? (= "l2Book" (:topic stream)))
         (update-effective-payload stream* recv-at-ms exchange-at-ms)
         stream*))
     stream))
@@ -158,9 +166,14 @@
                            [:streams sub-key]
                            (fn [stream]
                              (if (accept-stream-payload? stream recv-at-ms)
-                               (-> stream
-                                   (update-stream-payload recv-at-ms exchange-at-ms)
-                                   (update-stream-seq seq-value recv-at-ms))
+                               (let [compatible? (compatible-book-payload? stream envelope)
+                                     next-stream (update-stream-payload stream
+                                                                         recv-at-ms
+                                                                         exchange-at-ms
+                                                                         compatible?)]
+                                 (if compatible?
+                                   (update-stream-seq next-stream seq-value recv-at-ms)
+                                   next-stream))
                                stream)))
                 acc))
             state

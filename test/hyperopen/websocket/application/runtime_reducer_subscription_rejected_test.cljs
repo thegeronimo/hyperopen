@@ -57,7 +57,9 @@
                                                        :tier :market
                                                        :ts 1000
                                                        :payload {:channel "l2Book"
-                                                                 :data {:coin "BTC"}}}}))))))
+                                                                 :data {:coin "BTC"
+                                                                        :levels [[{:px "46800" :sz "1"}]
+                                                                                 [{:px "46900" :sz "1"}]]}}}}))))))
 
 (defn- l2-book-applied
   [state {:keys [socket-id coin received-at-ms] :as event}]
@@ -358,6 +360,36 @@
           (is (= 1 (:message-count stream)))
           (is (= 1000 (get-in health [:streams book-key :last-payload-at-ms])))
           (is (= 7000 (get-in health [:streams book-key :age-ms]))))))))
+
+(deftest invalid-grouped-l2book-snapshot-cannot-clear-a-delayed-book-health-state-test
+  (let [book-key (model/subscription-key grouped-l2-book-subscription)
+        snapshot (fn [time price]
+                   {:channel "l2Book"
+                    :data {:coin "BTC"
+                           :time time
+                           :levels [[{:px price :sz "1"}]
+                                    [{:px "46900" :sz "1"}]]}})
+        initial (connected-state-with-subscriptions
+                 10
+                 [grouped-l2-book-subscription grouped-l2-subscription])
+        delayed (-> initial
+                    (decoded-envelope 1000 "l2Book" :market (snapshot 1000 "46800"))
+                    (health-tick 7000)
+                    (health-tick 8000))
+        after-invalid (-> delayed
+                          (decoded-envelope 9000 "l2Book" :market (snapshot 9000 "46877"))
+                          (health-tick 9000)
+                          (health-tick 10000))
+        restored (-> after-invalid
+                     (decoded-envelope 11000 "l2Book" :market (snapshot 11000 "46800"))
+                     (health-tick 11000)
+                     (health-tick 12000))]
+    (is (= :delayed (get-in delayed [:streams book-key :status])))
+    (is (= 1000 (get-in after-invalid [:streams book-key :last-payload-at-ms])))
+    (is (= 1000 (get-in after-invalid [:streams book-key :last-effective-payload-at-ms])))
+    (is (= 2 (get-in after-invalid [:streams book-key :message-count])))
+    (is (= :delayed (get-in (health-snapshot after-invalid 10000) [:groups :market_data :worst-status])))
+    (is (= :live (get-in restored [:streams book-key :status])))))
 
 (deftest subscription-rejected-downgrades-stream-but-keeps-desired-replay-test
   (let [base (-> (reducer/initial-runtime-state test-config)
