@@ -37,6 +37,18 @@ function sendBid(feed, time) {
   sendCompressedDelta(feed, { c: "BTC", t: time, r: [[0], []], l: [[{ p: "50101", s: "3" }], []] });
 }
 
+async function orderbookRowFlashes(page) {
+  return page.evaluate(() => Object.fromEntries(["bid", "ask"].map(side => {
+    const row = document.querySelector(`[data-role="orderbook-${side}s-pane"] [data-role="orderbook-level-row"]`);
+    const style = getComputedStyle(row);
+    return [side, {
+      className: [...row.classList].find(name => name.startsWith("ob-flash-")),
+      animationName: style.animationName,
+      animationDuration: style.animationDuration
+    }];
+  })));
+}
+
 test("BTC book follows compressed updates while animation frames are paused @regression", async ({ page }) => {
   const { feed, time, bestBid } = await openBook(page);
   await page.evaluate(() => {
@@ -59,6 +71,35 @@ test("BTC book follows compressed updates while animation frames are paused @reg
     await page.evaluate(() => window.resumeMarketTestFrames());
   }
   await expect(bestBid).toHaveText("50,101");
+});
+
+test("real bid and ask changes flash for 120ms and honor reduced motion @regression", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const { feed, time } = await openBook(page);
+  const bookTimestamp = () => page.evaluate(() => window.HYPEROPEN_DEBUG.snapshot()["app-state"].orderbooks.BTC.timestamp);
+  const update = (timestamp, bidSize, askSize) => sendCompressedDelta(feed, {
+    c: "BTC", t: timestamp, r: [[], []],
+    l: [[{ p: "50100", s: bidSize }], [{ p: "50102", s: askSize }]]
+  });
+  const flash = (bid, ask) => ({
+    bid: { className: bid, animationName: `ob-level-flash-${bid.at(-1)}`, animationDuration: "0.12s" },
+    ask: { className: ask, animationName: `ob-level-flash-${ask.at(-1)}`, animationDuration: "0.12s" }
+  });
+
+  update(time + 1, "3", "4");
+  await expect.poll(bookTimestamp).toBe(time + 1);
+  await expect.poll(() => orderbookRowFlashes(page)).toEqual(flash("ob-flash-bid-b", "ob-flash-ask-b"));
+  update(time + 2, "5", "6");
+  await expect.poll(bookTimestamp).toBe(time + 2);
+  await expect.poll(() => orderbookRowFlashes(page)).toEqual(flash("ob-flash-bid-a", "ob-flash-ask-a"));
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  update(time + 3, "7", "8");
+  await expect.poll(bookTimestamp).toBe(time + 3);
+  await expect.poll(() => orderbookRowFlashes(page)).toEqual({
+    bid: { className: "ob-flash-bid-b", animationName: "none", animationDuration: "0s" },
+    ask: { className: "ob-flash-ask-b", animationName: "none", animationDuration: "0s" }
+  });
 });
 
 async function bookHealth(page) {
