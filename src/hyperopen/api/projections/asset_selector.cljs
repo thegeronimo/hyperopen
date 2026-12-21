@@ -1,5 +1,6 @@
 (ns hyperopen.api.projections.asset-selector
-  (:require [hyperopen.api.errors :as api-errors]))
+  (:require [hyperopen.api.errors :as api-errors]
+            [hyperopen.asset-selector.markets :as markets]))
 
 (defn- normalized-error
   [err]
@@ -20,6 +21,13 @@
              {}
              (vec (or markets []))))
 
+(defn- resolved-active-market
+  [state market-by-key active-market]
+  (if (some? (:active-asset state))
+    (or (markets/resolve-market-by-coin market-by-key (:active-asset state))
+        (:active-market state))
+    (or active-market (:active-market state))))
+
 (defn apply-asset-selector-success
   [state phase {:keys [markets market-by-key market-index-by-key active-market loaded-at-ms]}]
   (let [current-phase (get-in state [:asset-selector :phase])
@@ -36,7 +44,7 @@
                      (assoc-in [:asset-selector :markets] markets)
                      (assoc-in [:asset-selector :market-by-key] market-by-key)
                      (assoc-in [:asset-selector :market-index-by-key] market-index-by-key*)
-                     (assoc :active-market (or active-market (:active-market state)))
+                     (assoc :active-market (resolved-active-market state market-by-key active-market))
                      (assoc-in [:asset-selector :loaded-at-ms] loaded-at-ms)
                      (assoc-in [:asset-selector :phase] phase)
                      (assoc-in [:asset-selector :loaded-phase] phase)

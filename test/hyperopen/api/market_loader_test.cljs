@@ -165,3 +165,61 @@
         (.catch (fn [err]
                   (is false (str "Unexpected error: " err))
                   (done))))))
+
+(defn- full-phase-spot-meta-deps
+  [combined-response standalone-calls built-spot-meta]
+  {:active-asset "BTC"
+   :opts {:phase :full}
+   :ensure-perp-dexs-data! (fn [_opts] (js/Promise.resolve []))
+   :ensure-spot-meta-data! (fn [_opts]
+                             (swap! standalone-calls inc)
+                             (js/Promise.resolve {:tokens [{:name "FALLBACK"}]
+                                                  :universe [{:name "FALLBACK/USDC"}]}))
+   :ensure-outcome-meta-data! (fn [_opts] (js/Promise.resolve {:outcomes []}))
+   :ensure-public-webdata2! (fn [_opts] (js/Promise.resolve combined-response))
+   :request-meta-and-asset-ctxs! (fn [_dex _opts] (js/Promise.resolve [{} []]))
+   :build-market-state (fn [_active-asset _phase _dexs spot-meta _spot-asset-ctxs _perp-results _outcome-meta]
+                         (reset! built-spot-meta spot-meta)
+                         {:markets []})
+   :log-fn (fn [& _] nil)})
+
+(deftest request-asset-selector-markets-full-phase-reuses-valid-combined-spot-meta-test
+  (async done
+    (let [standalone-calls (atom 0)
+          built-spot-meta (atom nil)
+          combined-spot-meta {:tokens [{:name "PURR" :index 7}]
+                              :universe [{:name "PURR/USDC" :tokens [0 7]}]}
+          deps (full-phase-spot-meta-deps {:spotMeta combined-spot-meta
+                                            :spotAssetCtxs [{:coin "@7"}]}
+                                           standalone-calls
+                                           built-spot-meta)]
+      (-> (market-loader/request-asset-selector-markets! deps)
+          (.then (fn [{:keys [spot-meta]}]
+                   (is (= 0 @standalone-calls))
+                   (is (= combined-spot-meta @built-spot-meta))
+                   (is (= combined-spot-meta spot-meta))
+                   (done)))
+          (.catch (fn [err]
+                    (is false (str "Unexpected error: " err))
+                    (done)))))))
+
+(deftest request-asset-selector-markets-full-phase-falls-back-for-malformed-combined-spot-meta-test
+  (async done
+    (let [standalone-calls (atom 0)
+          built-spot-meta (atom nil)
+          deps (full-phase-spot-meta-deps {:spotMeta {:tokens [{:name "PURR" :index 7}]
+                                                       :universe []}
+                                            :spotAssetCtxs [{:coin "@7"}]}
+                                           standalone-calls
+                                           built-spot-meta)]
+      (-> (market-loader/request-asset-selector-markets! deps)
+          (.then (fn [{:keys [spot-meta]}]
+                   (is (= 1 @standalone-calls))
+                   (is (= {:tokens [{:name "FALLBACK"}]
+                           :universe [{:name "FALLBACK/USDC"}]}
+                          @built-spot-meta))
+                   (is (= @built-spot-meta spot-meta))
+                   (done)))
+          (.catch (fn [err]
+                    (is false (str "Unexpected error: " err))
+                    (done)))))))

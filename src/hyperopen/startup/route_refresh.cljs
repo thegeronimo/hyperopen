@@ -1,5 +1,7 @@
 (ns hyperopen.startup.route-refresh
-  (:require [hyperopen.api-wallets.actions :as api-wallets-actions]
+  (:require [clojure.string :as str]
+            [hyperopen.account.context :as account-context]
+            [hyperopen.api-wallets.actions :as api-wallets-actions]
             [hyperopen.borrow-lend.actions :as borrow-lend-actions]
             [hyperopen.funding-comparison.actions :as funding-comparison-actions]
             [hyperopen.leaderboard.actions :as leaderboard-actions]
@@ -40,6 +42,35 @@
       (subaccounts-actions/subaccounts-route? route)
       (borrow-lend-actions/earn-route? route)))
 
+(defn- resolved-default-bootstrap-perp?
+  [state]
+  (let [active-asset (:active-asset state)
+        active-market (:active-market state)
+        market-key (:key active-market)
+        catalog-market (get-in state [:asset-selector :market-by-key market-key])]
+    (and (= :bootstrap (get-in state [:asset-selector :phase]))
+         (string? active-asset)
+         (= (str "perp:" active-asset) market-key)
+         (= :perp (:market-type catalog-market))
+         (= active-asset (:coin catalog-market))
+         (nil? (:dex catalog-market))
+         (not (str/includes? active-asset ":")))))
+
+(defn- default-bootstrap-trade?
+  [state route]
+  (and (router/trade-route? route)
+       (resolved-default-bootstrap-perp? state)))
+
+(defn- guest-default-bootstrap-trade?
+  [state route]
+  (and (default-bootstrap-trade? state route)
+       (nil? (get-in state [:asset-selector :error]))
+       (nil? (account-context/owner-address state))
+       (not (account-context/spectate-mode-active? state))
+       (not= :asset-selector (get-in state [:asset-selector :visible-dropdown]))
+       (not (seq (get-in state [:asset-selector :favorites])))
+       (not= :earn (get-in state [:account-info :selected-tab]))))
+
 (defn spot-catalog-markets-needed?
   "True when `route` needs the full (spot-inclusive) catalog but its spot
    metadata has not loaded.
@@ -57,7 +88,8 @@
   [state route]
   (and (spot-catalog-route? route)
        (nil? (get-in state [:spot :meta]))
-       (not (get-in state [:asset-selector :loading?]))))
+       (not (get-in state [:asset-selector :loading?]))
+       (not (guest-default-bootstrap-trade? state route))))
 
 (defn current-route-refresh-effects
   [state new-address]
@@ -119,6 +151,12 @@
            (not (portfolio-routes/portfolio-optimize-route? route)))
       (conj [:actions/select-portfolio-chart-tab
              (get-in state [:portfolio-ui :chart-tab])])
+
+      (and new-address
+           (default-bootstrap-trade? state route)
+           (nil? (get-in state [:spot :meta]))
+           (not (get-in state [:asset-selector :loading?])))
+      (conj [:effects/fetch-asset-selector-markets {:phase :full}])
 
       (and new-address
            (not (subaccounts-actions/subaccounts-route? route)))

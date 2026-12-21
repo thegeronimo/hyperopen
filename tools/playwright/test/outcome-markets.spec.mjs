@@ -28,13 +28,18 @@ const OK_ORDER = { status: "ok", response: { type: "order", data: { statuses: [{
 
 const settle = (page, quietMs = 250) => waitForIdle(page, { quietMs, timeoutMs: 6_000, pollMs: 50 });
 
+async function requestOutcomeCatalog(page) {
+  await dispatch(page, [":actions/refresh-asset-markets"]);
+  await waitForCatalog(page);
+}
+
 async function boot(page, { overrides = {}, failCatalog = false, balances = null, feed = true, candles = false } = {}) {
   const world = await installOutcomeWorld(page, { candles });
   Object.assign(world.overrides, overrides);
   world.catalogFails(failCatalog);
   await visitRoute(page, "/trade");
   if (!failCatalog) {
-    await waitForCatalog(page);
+    await requestOutcomeCatalog(page);
     if (feed) await feedWorldBooks(page, world);
   }
   if (balances) {
@@ -648,7 +653,7 @@ test("chart axis reads % or ¢, remembers the choice, and the book prices in cen
 
   await test.step("the choice survives a reload", async () => {
     await page.reload();
-    await waitForCatalog(page);
+    await requestOutcomeCatalog(page);
     await feedWorldBooks(page, world);
     await pickFromList(page, GAME_TITLE, "DET");
     await expect(cents).toHaveAttribute("aria-pressed", "true");

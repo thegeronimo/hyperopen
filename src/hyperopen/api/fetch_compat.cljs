@@ -1,5 +1,6 @@
 (ns hyperopen.api.fetch-compat
   (:require [clojure.string :as str]
+            [hyperopen.api.catalog-request :as catalog-request]
             [hyperopen.api.market-metadata.facade :as market-metadata]
             [hyperopen.api.promise-effects :as promise-effects]))
 
@@ -180,19 +181,26 @@
            apply-asset-selector-error]}
    store
    opts]
-  (swap! store begin-asset-selector-load
-         (if (= :bootstrap (:phase opts)) :bootstrap :full))
-  (-> (request-asset-selector-markets! store opts)
-      (.then (fn [{:keys [phase spot-meta market-state]}]
-               (when apply-spot-meta-success
-                 (swap! store apply-spot-meta-success spot-meta))
-               (swap! store apply-asset-selector-success phase market-state)
-               (:markets market-state)))
-      (.catch (promise-effects/log-apply-error-and-reject
-               log-fn
-               "Error fetching asset selector markets:"
-               store
-               apply-asset-selector-error))))
+  (let [phase (if (= :bootstrap (:phase opts)) :bootstrap :full)]
+    (swap! store begin-asset-selector-load phase)
+    (let [request (request-asset-selector-markets! store opts)
+          full-token (when (= :full phase)
+                       (catalog-request/track-full! store request))
+          current? #(or (nil? full-token)
+                        (catalog-request/current-full? store full-token))]
+      (-> request
+          (.then (fn [{:keys [phase spot-meta market-state]}]
+                   (when (current?)
+                     (when apply-spot-meta-success
+                       (swap! store apply-spot-meta-success spot-meta))
+                     (swap! store apply-asset-selector-success phase market-state))
+                   (:markets market-state)))
+          (.catch (fn [err]
+                    (when (current?)
+                      (when log-fn
+                        (log-fn "Error fetching asset selector markets:" err))
+                      (swap! store apply-asset-selector-error err))
+                    (promise-effects/reject-error err)))))))
 
 (defn fetch-spot-clearinghouse-state!
   [{:keys [log-fn

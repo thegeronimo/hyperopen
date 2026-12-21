@@ -1,5 +1,7 @@
 (ns hyperopen.runtime.api-effects-test
   (:require [cljs.test :refer-macros [async deftest is]]
+            [hyperopen.api.projections.asset-selector :as asset-selector-projections]
+            [hyperopen.api.projections.market :as market-projections]
             [hyperopen.runtime.api-effects :as api-effects]))
 
 (deftest fetch-asset-selector-markets-uses-default-and-explicit-options-test
@@ -104,6 +106,99 @@
           (.catch (fn [err]
                     (is false (str "Unexpected error: " err))
                     (done)))))))
+
+(defn- deferred-promise
+  []
+  (let [resolve* (atom nil)
+        reject* (atom nil)
+        promise (js/Promise. (fn [resolve reject]
+                               (reset! resolve* resolve)
+                               (reset! reject* reject)))]
+    {:promise promise
+     :resolve! (fn [value] (@resolve* value))
+     :reject! (fn [err] (@reject* err))}))
+
+(defn- catalog-result
+  [active-market markets loaded-at-ms spot-meta]
+  {:phase :full
+   :spot-meta spot-meta
+   :market-state {:markets markets
+                  :market-by-key (into {} (map (juxt :key identity) markets))
+                  :market-index-by-key (into {} (map-indexed (fn [idx market] [(:key market) idx]) markets))
+                  :active-market active-market
+                  :loaded-at-ms loaded-at-ms}})
+
+(deftest concurrent-full-catalog-loads-ignore-obsolete-success-and-rejection-test
+  (async done
+    (let [eth {:key "perp:ETH" :coin "ETH" :market-type :perp :szDecimals 4}
+          gmx-old {:key "perp:GMX" :coin "GMX" :market-type :perp :szDecimals 3}
+          gmx-new {:key "perp:GMX" :coin "GMX" :market-type :perp :szDecimals 2}
+          a (deferred-promise)
+          b (deferred-promise)
+          obsolete (deferred-promise)
+          current (deferred-promise)
+          pending (atom [a b obsolete current])
+          hooks (atom [])
+          obsolete-error (atom nil)
+          store (atom {:active-asset "ETH"
+                       :active-market eth
+                       :asset-selector {:phase :bootstrap
+                                        :loaded-phase :bootstrap
+                                        :loading? false}})
+          deps {:store store
+                :opts {:phase :full}
+                :request-asset-selector-markets-fn (fn [_store _opts]
+                                                      (let [next-request (first @pending)]
+                                                        (swap! pending subvec 1)
+                                                        (:promise next-request)))
+                :begin-asset-selector-load asset-selector-projections/begin-asset-selector-load
+                :apply-spot-meta-success market-projections/apply-spot-meta-success
+                :apply-asset-selector-success asset-selector-projections/apply-asset-selector-success
+                :apply-asset-selector-error asset-selector-projections/apply-asset-selector-error
+                :after-asset-selector-success! (fn [_ phase market-state]
+                                                 (swap! hooks conj [phase (get market-state :loaded-at-ms)]))}
+          load-a (api-effects/fetch-asset-selector-markets! deps)]
+      (swap! store assoc :active-asset "GMX" :active-market gmx-new)
+      (let [load-b (api-effects/fetch-asset-selector-markets! deps)]
+        ((:resolve! b) (catalog-result gmx-new [gmx-new] 20 {:tokens [{:name "NEW"}]}))
+        (-> load-b
+            (.then
+             (fn [_]
+               ((:resolve! a) (catalog-result eth [eth gmx-old] 10 {:tokens [{:name "OLD"}]}))
+               load-a))
+            (.then
+             (fn [_]
+               (is (= gmx-new (:active-market @store)))
+               (is (= gmx-new (get-in @store [:asset-selector :market-by-key "perp:GMX"])))
+               (is (= {"perp:GMX" 0} (get-in @store [:asset-selector :market-index-by-key])))
+               (is (= 20 (get-in @store [:asset-selector :loaded-at-ms])))
+               (is (= {:tokens [{:name "NEW"}]} (get-in @store [:spot :meta])))
+               (is (= [[:full 20]] @hooks))
+               (swap! store assoc :active-asset "ETH" :active-market eth)
+               (let [obsolete-load (api-effects/fetch-asset-selector-markets! deps)]
+                 (swap! store assoc :active-asset "GMX" :active-market gmx-new)
+                 (let [current-load (api-effects/fetch-asset-selector-markets! deps)]
+                   ((:resolve! current) (catalog-result gmx-new [gmx-new] 40 {:tokens [{:name "CURRENT"}]}))
+                   (-> current-load
+                       (.then
+                        (fn [_]
+                          ((:reject! obsolete) (js/Error. "obsolete catalog request"))
+                          (.catch obsolete-load
+                                  (fn [err]
+                                    (reset! obsolete-error (.-message err))))))
+                       (.then
+                        (fn [_]
+                          (is (= "obsolete catalog request" @obsolete-error))
+                          (is (= false (get-in @store [:asset-selector :loading?])))
+                          (is (nil? (get-in @store [:asset-selector :error])))
+                          (is (= gmx-new (:active-market @store)))
+                          (is (= 40 (get-in @store [:asset-selector :loaded-at-ms])))
+                          (is (= {:tokens [{:name "CURRENT"}]} (get-in @store [:spot :meta])))
+                          (is (= [[:full 20] [:full 40]] @hooks))
+                          (done))))))))
+            (.catch (fn [err]
+                      (is false (str "Unexpected catalog promise error: " err))
+                      (done))))))))
 
 (deftest load-user-data-issues-fetches-only-when-address-present-test
   (let [open-orders-calls (atom [])

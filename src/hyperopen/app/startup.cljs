@@ -344,7 +344,10 @@
                                             (when (seq idle)
                                               (schedule-idle-or-timeout!
                                                (fn []
-                                                 (nxr/dispatch startup-store nil idle))))))
+                                                 (let [path (get-in @startup-store [:router :path])
+                                                       {:keys [idle]} (post-render-route-effects @startup-store path)]
+                                                   (when (seq idle)
+                                                     (nxr/dispatch startup-store nil idle))))))))
        :yield-to-main! yield-to-main!
        :schedule-post-render-startup! schedule-post-render-startup!
        :kick-render! (fn [runtime-store]

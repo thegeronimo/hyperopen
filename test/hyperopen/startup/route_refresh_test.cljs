@@ -137,6 +137,59 @@
     (is (false? (route-refresh/spot-catalog-markets-needed? {} "/leaderboard")))
     (is (false? (route-refresh/spot-catalog-markets-needed? {} "/staking")))))
 
+(defn- bootstrap-trade-state
+  [coin]
+  (let [market {:key (str "perp:" coin)
+                :coin coin
+                :market-type :perp}]
+    {:router {:path "/trade"}
+     :active-asset coin
+     :active-market market
+     :asset-selector {:phase :bootstrap
+                      :loading? false
+                      :market-by-key {(:key market) market}}}))
+
+(deftest spot-catalog-demand-defers-resolved-default-trade-market-until-a-real-demand-test
+  (testing "a guest's resolved default-venue market has enough bootstrap data"
+    (doseq [coin ["BTC" "ETH" "GMX"]]
+      (is (false? (route-refresh/spot-catalog-markets-needed?
+                   (bootstrap-trade-state coin)
+                   "/trade"))
+          coin)))
+  (testing "opening the selector or an account context asks for all named markets"
+    (is (true? (route-refresh/spot-catalog-markets-needed?
+                (assoc-in (bootstrap-trade-state "BTC")
+                          [:asset-selector :visible-dropdown]
+                          :asset-selector)
+                "/trade")))
+    (is (true? (route-refresh/spot-catalog-markets-needed?
+                (assoc (bootstrap-trade-state "BTC")
+                       :wallet {:connected? true
+                                :address "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})
+                "/trade")))
+    (is (true? (route-refresh/spot-catalog-markets-needed?
+                (assoc-in (bootstrap-trade-state "BTC")
+                          [:account-context :spectate-mode]
+                          {:active? true :address "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"})
+                "/trade"))))
+  (testing "restored named-market intent cannot remain on the default-only catalog"
+    (is (true? (route-refresh/spot-catalog-markets-needed?
+                (bootstrap-trade-state "xyz:HO")
+                "/trade")))
+    (is (true? (route-refresh/spot-catalog-markets-needed?
+                (assoc-in (bootstrap-trade-state "BTC")
+                          [:asset-selector :favorites]
+                          #{"perp:xyz:HO"})
+                "/trade")))))
+
+(deftest current-route-refresh-effects-loads-the-full-catalog-on-a-connected-guest-trade-route-test
+  (let [effects (route-refresh/current-route-refresh-effects
+                 (bootstrap-trade-state "BTC")
+                 "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        full-catalog-effect [:effects/fetch-asset-selector-markets {:phase :full}]]
+    (is (= 1 (count (filter #{full-catalog-effect} effects))))
+    (is (some #{[:effects/api-load-subaccounts]} effects))))
+
 (deftest current-route-refresh-effects-loads-portfolio-vault-benchmark-support-test
   (let [address "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         benchmark-address "0xdfc24b077bc1425ad1dea75bcb6f8158e10df303"

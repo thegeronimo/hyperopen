@@ -549,6 +549,168 @@ async function stubAssetSelectorMarketInfo(page) {
   });
 }
 
+async function installDelayedEthCatalogFixture(page) {
+  let holdNextDefaultCatalog = false;
+  let catalogPending;
+  let releaseCatalog;
+  const infoTypes = [];
+  const namedDexes = Array.from({ length: 10 }, (_, index) => `dex-${index + 1}`);
+  const spotMeta = {
+    tokens: [{ name: "USDC", index: 0, szDecimals: 8, weiDecimals: 8 }],
+    universe: []
+  };
+  const perpCatalog = {
+    universe: [
+      { name: "BTC", szDecimals: 5, maxLeverage: 40 },
+      { name: "ETH", szDecimals: 4, maxLeverage: 25 },
+      { name: "GMX", szDecimals: 2, maxLeverage: 10 }
+    ],
+    marginTables: []
+  };
+  const contexts = ["50000", "1510", "7.15"].map(markPx => ({
+    funding: "0",
+    openInterest: "1000",
+    prevDayPx: markPx,
+    dayNtlVlm: "1000000",
+    oraclePx: markPx,
+    markPx,
+    midPx: markPx,
+    impactPxs: [markPx, markPx]
+  }));
+
+  await page.route("https://api.hyperliquid.xyz/info", async route => {
+    const payload = JSON.parse(route.request().postData() || "{}");
+    infoTypes.push({ type: payload.type, dex: payload.dex ?? null });
+    const json = body => route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(body)
+    });
+    switch (payload.type) {
+      case "perpDexs":
+        return json(namedDexes);
+      case "perpConciseAnnotations":
+        return json([]);
+      case "spotMeta":
+        return json(spotMeta);
+      case "spotMetaAndAssetCtxs":
+        return json([spotMeta, []]);
+      case "outcomeMeta":
+        return json({ outcomes: [], questions: [] });
+      case "metaAndAssetCtxs":
+        if (payload.dex != null) {
+          return json([
+            {
+              universe: payload.dex === "dex-1"
+                ? [{ name: "dex-1:SILVER", szDecimals: 2, maxLeverage: 5 }]
+                : [],
+              marginTables: [],
+              collateralToken: 0
+            },
+            payload.dex === "dex-1" ? [{ ...contexts[2], markPx: "82.65", midPx: "82.65" }] : []
+          ]);
+        }
+        if (payload.dex == null && holdNextDefaultCatalog) {
+          holdNextDefaultCatalog = false;
+          catalogPending = new Promise(resolve => {
+            releaseCatalog = resolve;
+          });
+          await catalogPending;
+        }
+        return json([perpCatalog, contexts]);
+      default:
+        return json([]);
+    }
+  });
+  await page.routeWebSocket("wss://api.hyperliquid.xyz/**", socket => {
+    socket.onMessage(message => {
+      const { method, subscription } = JSON.parse(String(message));
+      const coin = subscription?.c ?? subscription?.coin;
+      if (method !== "subscribe" || coin !== "GMX") return;
+      const book = {
+        coin: "GMX",
+        time: Date.now(),
+        levels: [[{ px: "7.14", sz: "10" }], [{ px: "7.16", sz: "10" }]]
+      };
+      if (subscription.type === "l2") {
+        socket.send(JSON.stringify({ channel: "l2", data: { s: book } }));
+      }
+      if (subscription.type === "l2Book") {
+        socket.send(JSON.stringify({ channel: "l2Book", data: book }));
+      }
+    });
+  });
+
+  return {
+    delayNextDefaultCatalog() {
+      holdNextDefaultCatalog = true;
+    },
+    async waitForCatalogRequest() {
+      await expect.poll(() => Boolean(catalogPending)).toBe(true);
+    },
+    releaseCatalog() {
+      if (typeof releaseCatalog !== "function") {
+        throw new Error("Delayed catalog request was never captured");
+      }
+      releaseCatalog();
+    },
+    infoTypes
+  };
+}
+
+async function advancePageNow(page, elapsedMs) {
+  await page.evaluate(delta => {
+    const original = globalThis.__assetSelectorOriginalNow || Date.now.bind(Date);
+    globalThis.__assetSelectorOriginalNow = original;
+    globalThis.__assetSelectorNowOffset = (globalThis.__assetSelectorNowOffset || 0) + delta;
+    Date.now = () => original() + globalThis.__assetSelectorNowOffset;
+  }, elapsedMs);
+}
+
+async function gmxCatalogSnapshot(page) {
+  return page.evaluate(() => {
+    const c = globalThis.cljs?.core;
+    const store = globalThis.hyperopen?.system?.store;
+    if (!c || !store) throw new Error("Hyperopen store or cljs core unavailable");
+    const path = (...keys) => c.PersistentVector.fromArray(keys.map(key => c.keyword(key)), true);
+    const state = c.deref(store);
+    const active = c.clj__GT_js(c.get(state, c.keyword("active-market")));
+    const byKey = c.get_in(state, path("asset-selector", "market-by-key"));
+    const gmx = c.clj__GT_js(c.get(byKey, "perp:GMX"));
+    return {
+      activeAsset: c.get(state, c.keyword("active-asset")),
+      activeMarket: active && { key: active.key, coin: active.coin, szDecimals: active.szDecimals },
+      catalogGmx: gmx && { key: gmx.key, coin: gmx.coin, szDecimals: gmx.szDecimals }
+    };
+  });
+}
+
+async function bootstrapCatalogStatus(page) {
+  return page.evaluate(() => {
+    const c = globalThis.cljs?.core;
+    const store = globalThis.hyperopen?.system?.store;
+    if (!c || !store) return null;
+    const state = c.deref(store);
+    const path = (...keys) => c.PersistentVector.fromArray(keys.map(key => c.keyword(key)), true);
+    const markets = c.get_in(state, path("asset-selector", "market-by-key"));
+    return {
+      loading: c.get_in(state, path("asset-selector", "loading?")),
+      activeAsset: c.get(state, c.keyword("active-asset")),
+      btcPresent: Boolean(c.get(markets, "perp:BTC")),
+      namedPresent: Boolean(c.get(markets, "perp:dex-1:SILVER"))
+    };
+  });
+}
+
+async function orderbookPrecisionLabels(page) {
+  return page.evaluate(() => [...document.querySelectorAll(
+    '[data-parity-id="trade-orderbook-panel"] button'
+  )]
+    .map(button => button.textContent.trim())
+    .filter(label => /^0\.\d+$/.test(label))
+    .filter((label, index, labels) => labels.indexOf(label) === index));
+}
+
 async function stubSeededOutcomeCandles(page) {
   const dayMs = 24 * 60 * 60 * 1000;
   await page.route("https://api.hyperliquid.xyz/info", async (route) => {
@@ -1768,6 +1930,85 @@ test("asset selector opens and selects ETH @regression", async ({ page }) => {
     },
     { args: { actionId: ":actions/select-asset" } }
   );
+});
+
+test("guest trade defers named venue catalog calls until the selector opens @regression", async ({ page }) => {
+  const catalog = await installDelayedEthCatalogFixture(page);
+  await visitRoute(page, "/trade");
+  const defaultCatalogCalls = () => catalog.infoTypes.filter(request =>
+    request.type === "metaAndAssetCtxs" && request.dex == null
+  ).length;
+  const namedCatalogCalls = () => catalog.infoTypes.filter(request =>
+    request.type === "metaAndAssetCtxs" && request.dex != null
+  ).map(request => request.dex).sort();
+  await expect.poll(() => bootstrapCatalogStatus(page)).toEqual({
+    loading: false,
+    activeAsset: "BTC",
+    btcPresent: true,
+    namedPresent: false
+  });
+  expect(defaultCatalogCalls()).toBe(1);
+  expect(namedCatalogCalls()).toEqual([]);
+
+  await dispatch(page, [":actions/toggle-asset-dropdown", ":asset-selector"]);
+  await expect.poll(namedCatalogCalls).toEqual([
+    "dex-1", "dex-10", "dex-2", "dex-3", "dex-4",
+    "dex-5", "dex-6", "dex-7", "dex-8", "dex-9"
+  ]);
+  expect(defaultCatalogCalls()).toBe(1);
+  await expect.poll(() => bootstrapCatalogStatus(page)).toMatchObject({ namedPresent: true });
+});
+
+test("delayed ETH catalog keeps revised GMX details and grouping after selection @regression", async ({ page }) => {
+  const catalog = await installDelayedEthCatalogFixture(page);
+  await visitRoute(page, "/trade");
+  await dispatch(page, [":actions/toggle-asset-dropdown", ":asset-selector"]);
+  await expect.poll(() => page.evaluate(() => {
+    const c = globalThis.cljs?.core;
+    const store = globalThis.hyperopen?.system?.store;
+    if (!c || !store) return null;
+    const state = c.deref(store);
+    return {
+      phase: c.name(c.get_in(state, c.PersistentVector.fromArray([c.keyword("asset-selector"), c.keyword("phase")], true))),
+      loading: c.get_in(state, c.PersistentVector.fromArray([c.keyword("asset-selector"), c.keyword("loading?")], true))
+    };
+  })).toEqual({ phase: "full", loading: false });
+  await dispatch(page, [":actions/toggle-asset-dropdown", ":asset-selector"]);
+  await dispatch(page, [":actions/select-asset", "ETH"]);
+  await expect.poll(() => gmxCatalogSnapshot(page)).toMatchObject({
+    activeAsset: "ETH",
+    activeMarket: { key: "perp:ETH", coin: "ETH" }
+  });
+  await advancePageNow(page, 420_000);
+  catalog.delayNextDefaultCatalog();
+  await dispatch(page, [":actions/toggle-asset-dropdown", ":asset-selector"]);
+  await catalog.waitForCatalogRequest();
+
+  await dispatch(page, [":actions/select-asset", "GMX"]);
+  await expect.poll(() => gmxCatalogSnapshot(page)).toMatchObject({
+    activeAsset: "GMX",
+    activeMarket: { key: "perp:GMX", coin: "GMX" }
+  });
+  catalog.releaseCatalog();
+
+  await expect.poll(() => page.evaluate(() => {
+    const c = globalThis.cljs?.core;
+    const store = globalThis.hyperopen?.system?.store;
+    return Boolean(c && store) &&
+      c.get_in(c.deref(store), c.PersistentVector.fromArray([
+        c.keyword("asset-selector"), c.keyword("loading?")
+      ], true)) === false;
+  })).toBe(true);
+
+  await expect.poll(() => gmxCatalogSnapshot(page)).toEqual({
+    activeAsset: "GMX",
+    activeMarket: { key: "perp:GMX", coin: "GMX", szDecimals: 2 },
+    catalogGmx: { key: "perp:GMX", coin: "GMX", szDecimals: 2 }
+  });
+  await dispatch(page, [":actions/toggle-orderbook-price-aggregation-dropdown"]);
+  await expect.poll(() => orderbookPrecisionLabels(page)).toEqual([
+    "0.0001", "0.001", "0.01", "0.1"
+  ]);
 });
 
 test("asset selector releases nested Replicant roots after close and selection @regression", async ({ page }) => {

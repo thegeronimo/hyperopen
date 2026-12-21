@@ -9,6 +9,14 @@
          (nil? dex))
     (assoc :dedupe-key :asset-contexts)))
 
+(defn- complete-spot-meta?
+  [spot-meta]
+  (and (map? spot-meta)
+       (vector? (:tokens spot-meta))
+       (seq (:tokens spot-meta))
+       (vector? (:universe spot-meta))
+       (seq (:universe spot-meta))))
+
 (defn request-asset-selector-markets!
   [{:keys [opts
            active-asset
@@ -33,12 +41,17 @@
                                      (nil? ensure-outcome-meta-data!))
                                (js/Promise.resolve {:outcomes [] :questions []})
                                (ensure-outcome-meta-data! {:priority priority}))
-        spot-meta-promise (if bootstrap?
-                            (js/Promise.resolve {})
-                            (ensure-spot-meta-data! {:priority priority}))
         webdata2-promise (if bootstrap?
                            (js/Promise.resolve {})
                            (ensure-public-webdata2! {:priority priority}))
+        spot-meta-promise (if bootstrap?
+                            (js/Promise.resolve {})
+                            (-> webdata2-promise
+                                (.then (fn [webdata2]
+                                         (let [spot-meta (:spotMeta webdata2)]
+                                           (if (complete-spot-meta? spot-meta)
+                                             spot-meta
+                                             (ensure-spot-meta-data! {:priority priority})))))))
         perp-annotations-promise (if (or bootstrap?
                                          (nil? request-perp-annotations!))
                                    (js/Promise.resolve {})
