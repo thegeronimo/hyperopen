@@ -370,6 +370,61 @@
           (reset-orderbook-state!)
           (done))))))
 
+(deftest same-time-eth-delta-after-precision-four-seed-is-a-no-op-test
+  (reset-orderbook-state!)
+  (async done
+    (let [seed-time 1797819553789
+          next-time 1797819554343
+          levels [(mapv #(hash-map :px (str % ".0") :sz "1") (range 1517 1497 -1))
+                  (mapv #(hash-map :px (str % ".0") :sz "2") (range 1518 1538))]
+          snapshot! (orderbook/create-orderbook-data-handler nil)
+          l2! (orderbook/create-l2-data-handler nil)
+          frame (fn [data] {:channel "l2" :data data})
+          delta (fn [time bids asks removals]
+                  (frame {:u {:c "ETH" :t time :l [bids asks] :r removals}}))
+          recovered* (atom nil)
+          later (fn [] (js/Promise. (fn [resolve _] (js/setTimeout resolve 0))))]
+      (with-redefs [platform/inflate-raw-base64-supported? (constantly true)
+                    ws-client/send-message! (constantly true)]
+        (orderbook/subscribe-orderbook! "ETH" {:nSigFigs 3})
+        (orderbook/subscribe-orderbook! "ETH" {:nSigFigs 4}))
+      (snapshot! {:channel "l2Book" :data {:coin "ETH" :time seed-time :levels levels}})
+      (l2! (frame {:s {:coin "ETH" :time seed-time :levels levels}}))
+      (let [seeded @orderbook/orderbook-state]
+        (l2! (delta seed-time
+                    [{:p "1510.0" :s "9"} {:p "1480.0" :s "9"}
+                     {:p "1360.0" :s "9"} {:p "1330.0" :s "9"}]
+                    [{:p "1520.0" :s "9"}] [[] []]))
+        (-> (later)
+            (.then (fn []
+                     (is (= (mapv #(str % ".0") (range 1517 1497 -1))
+                            (mapv :px (first (get-in seeded [:l2-sides "ETH"])))))
+                     (is (= (mapv #(str % ".0") (range 1518 1538))
+                            (mapv :px (second (get-in seeded [:l2-sides "ETH"])))))
+                     (is (identical? seeded @orderbook/orderbook-state)
+                         "same-seed delta performs no order book state write")
+                     (l2! (delta next-time [{:p "1517.0" :s "7"}] [] [[] []]))
+                     (l2! (delta next-time [{:p "1516.0" :s "6"}] [] [[] []]))
+                     (later)))
+            (.then (fn []
+                     (is (= next-time (get-in @orderbook/orderbook-state [:books "ETH" :timestamp])))
+                     (is (= "7" (get-in @orderbook/orderbook-state [:l2-sides "ETH" 0 0 :sz])))
+                     (is (= "6" (get-in @orderbook/orderbook-state [:l2-sides "ETH" 0 1 :sz])))
+                     (l2! (frame {:s {:coin "ETH" :time next-time :levels levels}}))
+                     (is (= levels (get-in @orderbook/orderbook-state [:l2-sides "ETH"])))
+                     (reset! recovered* @orderbook/orderbook-state)
+                     (l2! (delta next-time [] [] [[0] []]))
+                     (later)))
+            (.then (fn []
+                     (is (= @recovered* @orderbook/orderbook-state)
+                         "a removal-only delta cannot mutate its seed")
+                     (reset-orderbook-state!)
+                     (done)))
+            (.catch (fn [error]
+                      (is false (str error))
+                      (reset-orderbook-state!)
+                      (done))))))))
+
 (deftest test-runtime-can-inflate-raw-deflate-test
   (is (true? (platform/inflate-raw-base64-supported?))))
 

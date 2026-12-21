@@ -69,6 +69,15 @@ async function bookHealth(page) {
   });
 }
 
+async function btcL2Metrics(page) {
+  return page.evaluate(() => {
+    const streams = Object.values(window.HYPEROPEN_DEBUG.snapshot()["app-state"].websocket.health.streams);
+    const stream = topic => streams.find(item => item.topic === topic && (item.descriptor.c === "BTC" || item.descriptor.coin === "BTC"));
+    const book = stream("l2Book");
+    return { bookAge: book?.["age-ms"], bookLastPayloadAtMs: book?.["last-payload-at-ms"], rawCount: stream("l2")?.["message-count"] };
+  });
+}
+
 test("only applied fast updates keep a quiet BTC snapshot stream fresh @regression", async ({ page }) => {
   const { feed, time, bestBid } = await openBook(page);
   await expect.poll(() => bookHealth(page)).toMatchObject({ book: "live" });
@@ -197,6 +206,39 @@ test("grouped fast corruption keeps the fallback book and bounds recovery traffi
     { method: "subscribe", subscription: groupedFast }
   ]);
   await expect.poll(() => bookHealth(page)).toMatchObject({ book: "live", market: "live" });
+});
+
+test("compressed BTC delta represented by its fast seed is ignored @regression", async ({ page }) => {
+  const { feed, time, bestBid, subscriptions } = await openBook(page);
+  const seedTime = Math.ceil(time / 1_000) * 1_000 + 2_900;
+  const bids = Array.from({ length: 20 }, (_, index) => ({ px: String(50100 - index), sz: "1" }));
+  const asks = Array.from({ length: 20 }, (_, index) => ({ px: String(50102 + index), sz: "2" }));
+  const book = () => page.evaluate(() => window.HYPEROPEN_DEBUG.snapshot()["app-state"].orderbooks.BTC);
+  await page.clock.setFixedTime(seedTime);
+  feed.send(JSON.stringify({ channel: "l2", data: { s: { coin: "BTC", time: seedTime, levels: [bids, asks] } } }));
+  await expect.poll(async () => (await book()).timestamp).toBe(seedTime);
+  await page.clock.setFixedTime(seedTime + 100);
+  await expect.poll(() => btcL2Metrics(page)).toMatchObject({ bookLastPayloadAtMs: seedTime, bookAge: 100 });
+  const { rawCount } = await btcL2Metrics(page);
+  const subscriptionCount = subscriptions.length;
+  await page.clock.setFixedTime(seedTime + 500);
+  sendCompressedDelta(feed, {
+    c: "BTC", t: seedTime, r: [[], []],
+    l: [[{ p: "50093", s: "9" }, { p: "49900", s: "9" }, { p: "49800", s: "9" }, { p: "49700", s: "9" }], [{ p: "50104", s: "9" }]]
+  });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.clock.setFixedTime(seedTime + 1_100);
+  await expect.poll(() => btcL2Metrics(page)).toEqual({ bookLastPayloadAtMs: seedTime, bookAge: 1_100, rawCount: rawCount + 1 });
+  expect(subscriptions.slice(subscriptionCount)).toEqual([]);
+  await page.clock.setFixedTime(seedTime + 2_000);
+  sendCompressedDelta(feed, { c: "BTC", t: seedTime + 2_000, r: [[0], []], l: [[{ p: "50101", s: "3" }], []] });
+  await expect.poll(async () => {
+    const current = await book();
+    return { timestamp: current.timestamp, bids: current.bids.map(level => level.px) };
+  }).toEqual({ timestamp: seedTime + 2_000, bids: ["50101", ...bids.slice(1).map(level => level.px)] });
+  await page.clock.setFixedTime(seedTime + 3_100);
+  await expect.poll(() => btcL2Metrics(page)).toEqual({ bookLastPayloadAtMs: seedTime + 2_000, bookAge: 1_100, rawCount: rawCount + 2 });
+  await expect(bestBid).toHaveText("50,101");
 });
 
 test("a pending delta cannot edit a replacement seed at the same exchange time @regression", async ({ page }) => {

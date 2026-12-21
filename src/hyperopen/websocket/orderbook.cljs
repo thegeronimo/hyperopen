@@ -20,6 +20,7 @@
                                 :l2-subscriptions {}
                                 :l2-sides {}
                                 :l2-sides-at-ms {}
+                                :l2-seed-at-ms {}
                                 :l2-sides-socket-ids {}
                                 :l2-generations {}
                                 :l2-recovery-tokens {}
@@ -40,6 +41,7 @@
   (-> state
       (update :l2-sides dissoc symbol)
       (update :l2-sides-at-ms dissoc symbol)
+      (update :l2-seed-at-ms dissoc symbol)
       (update :l2-sides-socket-ids dissoc symbol)
       (update-in [:l2-generations symbol] (fnil inc 0))))
 
@@ -216,6 +218,7 @@
            (-> state
                (update :l2-sides dissoc coin)
                (assoc-in [:l2-sides-at-ms coin] timestamp)
+               (update :l2-seed-at-ms dissoc coin)
                (assoc-in [:l2-sides-socket-ids coin] socket-id)
                (update-in [:l2-generations coin] (fnil inc 0)))))
   (recover-grouped-l2! coin context))
@@ -231,6 +234,9 @@
         (swap! orderbook-state invalidate-l2-sides coin)
 
         (stale-l2-sides? coin timestamp)
+        nil
+
+        (= timestamp (get-in @orderbook-state [:l2-seed-at-ms coin]))
         nil
 
         (not (l2/grouped-levels-compatible?
@@ -294,6 +300,7 @@
                                   (-> state
                                       (assoc-in [:l2-sides coin] [bids asks])
                                       (assoc-in [:l2-sides-at-ms coin] timestamp)
+                                      (assoc-in [:l2-seed-at-ms coin] timestamp)
                                       (assoc-in [:l2-sides-socket-ids coin] (:socket-id context))
                                       (update-in [:l2-generations coin] (fnil inc 0)))))
               next-generation (get-in next-state [:l2-generations coin])]
