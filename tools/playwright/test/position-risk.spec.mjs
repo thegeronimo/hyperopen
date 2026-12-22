@@ -17,6 +17,34 @@ async function expectSoftFill(chart, id) {
   await expect(area).toHaveCSS("pointer-events", "none");
 }
 
+async function expectResponsivePlot(chart) {
+  await expect(role(chart,"risk-curve")).toBeVisible();
+  const layout = await chart.evaluate(node => {
+    const rect = element => element.getBoundingClientRect();
+    const svg = node.querySelector('svg[role="img"]');
+    const slider = rect(node.querySelector('input[type="range"]'));
+    const cursor = rect(node.querySelector('[data-role="risk-cursor"]'));
+    const curve = node.querySelector('[data-role="risk-curve"]');
+    const plot = rect(curve);
+    const path = rect(curve.querySelector('path[fill^="url"]'));
+    const text = [...svg.querySelectorAll("text")].filter(el => rect(el).width > 0);
+    return {
+      unused: rect(node).width - path.width,
+      left: plot.left - slider.left,
+      right: slider.right - plot.right,
+      cursorRatio: cursor.width / cursor.height,
+      fits: text.every(el => rect(el).left >= rect(node).left - 1 && rect(el).right <= rect(node).right + 1),
+      labels: text.filter(el => /^\d{4}-/.test(el.textContent)).length
+    };
+  });
+  expect(layout.unused).toBeLessThan(100);
+  expect(layout.left).toBeCloseTo(8, 0);
+  expect(layout.right).toBeCloseTo(8, 0);
+  expect(layout.cursorRatio).toBeCloseTo(1, 2);
+  expect(layout.fits).toBe(true);
+  return layout;
+}
+
 async function fixtures(page, opened = Math.floor(Date.now() / 60000) * 60000 - 222 * 60000, deltaOne = false, book = null) {
   const position = { coin: "BTC", szi: "1", entryPx: "95000", positionValue: "100000",
     liquidationPx: "85000", unrealizedPnl: "5000", markPx: "100000", returnOnEquity: "0.25",
@@ -185,6 +213,7 @@ for (const width of [1440, 390]) {
     await expect(detail).toContainText("lower confidence");
     await expect(detail.getByRole("button", {name:"TP/SL"})).toHaveCount(0);
     await page.screenshot({path:info.outputPath("risk.png")});
+    await expectResponsivePlot(chart);
     const plot = chart.getByRole("img");
     const bounds = await plot.boundingBox();
     const section = await detail.boundingBox();
@@ -467,6 +496,7 @@ for (const transfer of [false, true]) {
     await expect(panel).toContainText("Time underwater");
     await expect(panel).toContainText("45.00");
     await expectSoftFill(role(page,"risk-chart"), "position-risk-gain");
+    await expectResponsivePlot(role(page,"risk-chart"));
     const slider = panel.getByRole("slider", {name:"Inspect holding history"});
     await slider.press("Home");
     await expect(slider).toHaveValue("0");
@@ -541,11 +571,25 @@ test("rounded ETH entry shows the measured part of an older trade", async ({page
   await expectSoftFill(chart,"position-risk-loss");
   await expect(role(page,"risk-reminder")).toBeVisible();
   await panel.screenshot({path:info.outputPath("older-position.png")});
+  await page.setViewportSize({width:2630,height:1100});
+  await expect(chart).toHaveCSS("visibility","visible");
+  await expect.poll(async ()=>(await chart.boundingBox()).width).toBeGreaterThan(1900);
+  expect((await expectResponsivePlot(chart)).labels).toBe(5);
+  await panel.screenshot({path:info.outputPath("older-position-wide.png")});
   const slider=panel.getByRole("slider");
+  const plot=chart.getByRole("img");
+  const bounds=await plot.boundingBox();
+  await plot.hover({position:{x:bounds.width*0.8,y:bounds.height/2}});
+  await expect.poll(()=>slider.evaluate(el=>Number(el.value)/Number(el.max))).toBeCloseTo(0.8,1);
+  await expect.poll(()=>role(chart,"risk-cursor").evaluate(el=>{
+    const r=el.getBoundingClientRect(), frame=el.ownerSVGElement.getBoundingClientRect();
+    return (r.x+r.width/2-frame.x)/frame.width;
+  })).toBeCloseTo(0.8,1);
   await slider.press("Home");
   await expect(slider).toHaveAttribute("aria-valuetext",/15m trade candle/);
   await page.setViewportSize({width:390,height:844});
   await expect(chart).toBeInViewport();
+  expect((await expectResponsivePlot(chart)).labels).toBe(2);
   expect(await panel.evaluate(node=>node.scrollWidth-node.clientWidth)).toBeLessThanOrEqual(1);
 });
 
