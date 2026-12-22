@@ -2,6 +2,7 @@
   (:require [hyperopen.platform :as platform]
             [hyperopen.platform.indexed-db :as db]
             [hyperopen.position-risk.history :as history]
+            [hyperopen.position-risk.trade :as trade]
             [hyperopen.position-risk.volatility :as vol]))
 
 (def options {:db-name "hyperopen-position-risk" :db-version 1
@@ -21,8 +22,8 @@
 (defn- on-read! [request f]
   (set! (.-onsuccess request) (fn [_] (f (.-result request)))))
 
-(defn- market-key [[network] coin] (str network "|base|" coin))
-(defn- trade-key [scope coin] (pr-str [scope :base coin]))
+(defn- market-key [[network] coin] (str network "|" (name (trade/venue coin)) "|" coin))
+(defn- trade-key [scope coin] (pr-str [scope (trade/venue coin) coin]))
 
 (defn- restore-hour [hour data]
   (keep (fn [i]

@@ -121,8 +121,9 @@
     :else fallback-label))
 
 (defn- symbol-subtitle
-  [symbol-meta]
-  [:span {:class ["block" "max-w-[18rem]" "truncate" "text-xs" "leading-4" "font-normal"
+  [symbol-meta dex-label]
+  [:span {:class ["block" (if dex-label "max-w-[8rem]" "max-w-[18rem]")
+                  (when dex-label "2xl:max-w-[18rem]") "truncate" "text-xs" "leading-4" "font-normal"
                   "text-trading-text-secondary"]
           :data-role "active-asset-symbol-subtitle"}
    (or (subtitle-text symbol-meta) "\u00a0")])
@@ -284,8 +285,10 @@
                :aria-hidden true
                :replicant/on-render (attach-asset-icon-probe status-key icon-src)}])]
      [:div {:class ["flex" "min-w-0" "flex-col"]}
-      [:div {:class ["flex" "min-w-0" "items-center" "space-x-2"]}
-       [:span {:class ["truncate" "font-medium"]} symbol]
+      [:div {:class (if (= market-type :spot)
+                      ["flex" "min-w-0" "flex-col" "items-start" "gap-0.5" "lg:flex-row" "lg:items-center" "lg:gap-2"]
+                      ["flex" "min-w-0" "items-center" "space-x-2"])}
+       [:span {:class ["truncate" "font-medium" "max-w-full" (when (= market-type :spot) "max-lg:text-sm")]} symbol]
        (when (= market-type :spot)
          [:span {:class active-asset-chip-classes}
           "SPOT"])
@@ -296,7 +299,7 @@
          [:span {:class active-asset-chip-classes}
           leverage-label])]
       (when symbol-meta
-        (symbol-subtitle symbol-meta))]
+        (symbol-subtitle symbol-meta dex-label))]
      [:svg {:fill "none"
             :stroke "currentColor"
             :viewBox "0 0 24 24"

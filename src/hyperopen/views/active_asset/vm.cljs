@@ -1,6 +1,6 @@
 (ns hyperopen.views.active-asset.vm
   (:require [hyperopen.config :as config]
-            [hyperopen.position-risk.trade :as risk]
+            [hyperopen.position-risk.volatility :as vol]
             [clojure.string :as str]
             [hyperopen.active-asset.funding-policy :as funding-policy]
             [hyperopen.asset-selector.annotations :as annotations]
@@ -284,6 +284,8 @@
 
 (defn active-asset-row-vm [ctx-data market dropdown-state full-state]
   (let [coin (or (:coin market) (:coin ctx-data))
+        volatility-coin (when config/MARKET_VOLATILITY
+                          (vol/market-coin (or (:active-asset full-state) coin) market))
         symbol-meta (annotations/header-metadata full-state coin)
         icon-market (cond-> (-> (or market {})
                                 (assoc :coin (or (:coin market) coin))
@@ -367,10 +369,11 @@
      :change-24h-pct change-24h-pct
      :volume-24h volume-24h
      :open-interest-usd open-interest-usd
-     :volatility-id (when (and config/MARKET_VOLATILITY (risk/native? coin) (str/blank? (:dex market))
-                               (not (#{:spot :outcome} (:market-type market))))
-                      (str "volatility-" coin))
-     :volatility (when (= coin (get-in full-state [:market-volatility :coin]))
+     :volatility-id (when volatility-coin (str "volatility-" coin))
+     :volatility-label (if (= :spot (:market-type market))
+                         (or (non-blank-text (:symbol market)) coin)
+                         volatility-coin)
+     :volatility (when (and volatility-coin (= volatility-coin (get-in full-state [:market-volatility :coin])))
                    (:market-volatility full-state))
      :tooltip funding-tooltip-ui
      :funding-rate funding-rate

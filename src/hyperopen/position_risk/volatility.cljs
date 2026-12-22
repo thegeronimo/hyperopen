@@ -1,9 +1,35 @@
 (ns hyperopen.position-risk.volatility
-  (:require [hyperopen.position-risk.trade :as trade]))
+  (:require [clojure.string :as str]
+            [hyperopen.position-risk.trade :as trade]))
 
 (def hour 3600000)
 (def half-life 72)
 (def decay (js/Math.pow 2 (/ -1 half-life)))
+
+(defn- spot-coin? [coin]
+  (or (= "PURR/USDC" coin) (re-matches #"@\d+" coin)))
+
+(defn market-coin [asset {:keys [coin market-type dex idx symbol]}]
+  (let [id (or coin asset)
+        venue (when (and (string? dex) (not (str/blank? dex))) dex)]
+    (when (and (string? asset) (seq asset) (string? id) (seq id)
+               (or (= asset id) (= asset symbol) (and venue (= asset (str venue ":" id))))
+               (not (re-find #"\s" id)))
+      (cond
+        (not (#{:perp :hip3 :spot} (or market-type :perp))) nil
+        (spot-coin? id) (when (or (nil? market-type) (= :spot market-type)) id)
+        (= :spot market-type) (when (and (integer? idx) (pos? idx)) (str "@" idx))
+        (re-matches #"(?:outcome|question|ladder|spot|perp):.*" id) nil
+        (re-matches #"[^:/@#+]+:[^:/@#+]+" id)
+        (when (or (nil? venue) (str/starts-with? id (str venue ":"))) id)
+        (and (trade/native? id) (not (re-find #"^[#+]" id)))
+        (cond venue (str venue ":" id)
+              (not= :hip3 market-type) id)))))
+
+(defn- venue-key [coin]
+  (cond (spot-coin? coin) :spot
+        (str/includes? coin ":") (first (str/split coin #":" 2))
+        :else :base))
 
 (defn boundary [t step] (* step (quot t step)))
 
@@ -35,7 +61,9 @@
 
 (defn forecast [network coin rows now]
   (let [expected (boundary now hour)
-        bars (reduce index-bar {} (filter #(and (number? (:t %)) (< (:t %) expected)) rows))
+        bars (reduce index-bar {}
+                     (filter #(and (number? (:t %)) (< (:t %) expected)
+                                   (= coin (:s % coin)) (= "1h" (:i % "1h"))) rows))
         origin (some->> (keys bars) (filter #(first (get bars %))) seq (apply max) (+ hour))
         end (or origin expected)
         late? (< end expected)
@@ -47,7 +75,7 @@
                      stale? "Stale hourly prices"
                      (< (count rs) 720) "EWMA needs 720 consecutive hourly returns"
                      late? "Waiting for the latest hourly close")]
-    {:key [network :base coin :1h origin :ewma-v1 half-life]
+    {:key [network (venue-key coin) coin :1h origin :ewma-v1 half-life]
      :coin coin :origin origin :last-close-at origin
      :status (cond stale? :stale variance :ready :else :unavailable)
      :reason reason :hourly-variance variance :annual (annual variance)

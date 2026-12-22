@@ -3825,8 +3825,15 @@ test("funding tooltip transitions from live position to hypothetical estimate @r
     const x = rect.left + rect.width / 2;
     const y = rect.top + rect.height / 2;
     const hit = document.elementFromPoint(x, y);
+    const volatility = document.querySelector('[data-role="market-volatility-trigger"]').getBoundingClientRect();
+    const overVolatility = document.elementFromPoint(
+      volatility.left + volatility.width / 2,
+      volatility.top + volatility.height / 2
+    );
 
     return {
+      coversVolatility: element.contains(overVolatility),
+      hitOverVolatility: overVolatility?.getAttribute("data-role") ?? overVolatility?.tagName,
       fullyWithinViewport:
         rect.left >= 0 &&
         rect.top >= 0 &&
@@ -3850,6 +3857,7 @@ test("funding tooltip transitions from live position to hypothetical estimate @r
   expect(layering.style.width).not.toBe("");
   expect(layering.fullyWithinViewport).toBe(true);
   expect(layering.centerHitBelongsToTooltip, JSON.stringify(layering)).toBe(true);
+  expect(layering.coversVolatility, JSON.stringify(layering)).toBe(true);
   await expect(positionSection).toHaveAttribute("data-position-mode", "live");
   await expect(tooltip.getByRole("heading", { name: "Your position" })).toBeVisible();
   await expect(tooltip.getByRole("button", { name: "Edit estimate" })).toBeVisible();

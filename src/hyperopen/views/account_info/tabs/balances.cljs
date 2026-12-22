@@ -1,5 +1,6 @@
 (ns hyperopen.views.account-info.tabs.balances
-  (:require [hyperopen.views.account-info.projections :as projections]
+  (:require [hyperopen.views.account-info.holding-detail :as holding]
+            [hyperopen.views.account-info.projections :as projections]
             [hyperopen.views.account-info.projections.balances-hyperevm :as balances-hyperevm]
             [hyperopen.views.account-info.projections.balances-moves :as move-targets]
             [hyperopen.views.account-info.shared :as shared]
@@ -88,13 +89,18 @@
                                                                 (:column sort-state)
                                                                 (:direction sort-state))
                        search-filtered-rows)
+         ui (:positions-state options)
+         selected (when-let [base (:holding ui)]
+                    (some #(when (and (= base (:selection-coin %)) (holding/eligible? %)) %) sorted-rows))
          expanded-row-id (:balances mobile-expanded-card)
          decorate (fn [idx row]
                     (assoc row
                            :available-balance-tooltip-position (if (zero? idx) :bottom :top)
                            :move-reason-position (if (< idx 2) :bottom :top)
                            :location-chip (location-filter/chip-location row core-chips?)))]
-     (if (seq search-filtered-rows)
+     (cond
+       selected (holding/panel selected ui)
+       (seq search-filtered-rows)
        [:div (cond-> {:class ["flex" "h-full" "min-h-0" "flex-col"]}
                core-chips? (assoc :style {:--balances-coin-min "116px"}))
         (balances-desktop/balance-table-header sort-state read-only? ["hidden" "lg:grid"])
@@ -129,6 +135,7 @@
                                                                   (decorate idx row)
                                                                   {:read-only? read-only?}))
                            sorted-rows))]
+       :else
        (balances-empty-state location-filter*
                              location-rows
                              visible-rows

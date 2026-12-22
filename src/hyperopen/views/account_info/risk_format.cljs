@@ -1,5 +1,6 @@
 (ns hyperopen.views.account-info.risk-format
   (:require [clojure.string :as str]
+            [hyperopen.utils.formatting :as fmt]
             [hyperopen.views.account-info.shared :as shared]))
 
 (defn duration [ms]
@@ -27,16 +28,36 @@
           "$" (shared/format-currency (abs value)))
      "—")))
 
+(defn price [quote value]
+  (cond (nil? value) "—"
+        (or (nil? quote) (= "USDC" quote)) (shared/format-trade-price value)
+        :else (str (fmt/format-trade-price-plain value value) " " quote)))
+
+(defn formatter [quote]
+  (if (or (nil? quote) (= quote "USDC"))
+    money
+    (fn [value & [signed?]]
+      (if (number? value)
+        (str (cond (neg? value) "−" (and (not= false signed?) (pos? value)) "+" :else "")
+             (if (< (abs value) 1)
+               (fmt/format-trade-price-plain (abs value) (abs value))
+               (shared/format-currency (abs value))) " " quote)
+        "—"))))
+
 (defn tone [value]
   (cond (and value (pos? value)) "text-success"
         (and value (neg? value)) "text-error"
         :else "text-trading-text"))
 
-(defn quality [{:keys [unsupported? coverage stale? loading? steps key]}]
-  (cond unsupported? "Native perps only"
+(defn quality [{:keys [unsupported? coverage stale? loading? steps key idle? cached? now watching? observed observed-ms]}]
+  (cond unsupported? "History unavailable"
+        idle? "Expand for risk details"
+        cached? (str (when observed "Partial · ") "As of " (clock now))
         loading? "Checking fills…"
         (not key) "Position history incomplete"
         stale? "Mark unavailable"
+        watching? "Reminder active"
+        observed (str "Partial · " (duration observed-ms) " observed")
         (= :partial coverage) "Partial history"
         (= :estimated coverage) (str "Approx. · " (str/join "/" (map name steps)) " candles")
         (= :boundary coverage) "Boundary bars excluded"
@@ -46,7 +67,7 @@
 (defn percent [v] (if v (str (.toFixed v 1) "%") "—"))
 
 (defn standard-preview [{:keys [age opened-at mae mfe] :as data}]
-  (when (and data (not (:unsupported? data)))
+  (when (and opened-at (some? age) (not (:unsupported? data)))
     [:div {:class ["relative" "group/risk" "inline-flex" "shrink-0"]}
      [:button {:type "button" :class ["inline-flex" "gap-1" "items-center" "text-xs" "tabular-nums"
                                       "text-trading-text-secondary" "hover:text-ho-accent"]
@@ -64,7 +85,8 @@
                     "shadow-lg" "w-56" "p-3" "text-left" "text-xs" "space-y-1" "font-normal" "text-trading-text"]}
       [:div {:class ["font-semibold"]} (str "Open " (duration age))]
       [:div (utc opened-at)]
-      (for [[label v] [["Best" mfe] ["Worst" mae]]]
+      (for [[label v] [["Best · MFE" (or mfe (get-in data [:observed :mfe]))]
+                        ["Worst · MAE" (or mae (get-in data [:observed :mae]))]]]
         [:div {:class ["flex" "justify-between" "gap-2"]}
-         [:span label] [:span {:class ["num" (tone v)]} (money v)]])
+         [:span label] [:span {:class ["num" (tone v)]} ((formatter (:quote data)) v)]])
       [:div {:class ["text-trading-text-secondary"]} (quality data)]]]))

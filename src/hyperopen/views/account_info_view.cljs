@@ -57,6 +57,7 @@
 (def ^:private eager-tab-renderers
   {:earn earn-tab/earn-tab-content
    :balances (fn [{:keys [balance-rows
+                          positions-state
                           hide-small?
                           balances-sort
                           balances-coin-search
@@ -70,7 +71,8 @@
                                      hide-small?
                                      balances-sort
                                      balances-coin-search
-                                     {:mobile-expanded-card mobile-expanded-card
+                                     {:positions-state positions-state
+                                      :mobile-expanded-card mobile-expanded-card
                                       :read-only? read-only?
                                       :read-only-message read-only-message
                                       :location-filter balances-location-filter

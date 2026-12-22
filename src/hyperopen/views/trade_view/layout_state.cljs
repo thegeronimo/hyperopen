@@ -1,5 +1,6 @@
 (ns hyperopen.views.trade-view.layout-state
-  (:require [hyperopen.trade.layout-actions :as trade-layout-actions]))
+  (:require [hyperopen.position-risk.controls :as risk]
+            [hyperopen.trade.layout-actions :as trade-layout-actions]))
 
 (def ^:private desktop-breakpoint-px
   1024)
@@ -209,9 +210,11 @@
   (let [desktop-layout* (desktop-layout? viewport-width)
         mobile-surface (normalize-mobile-surface state)
         risk-detail? (and desktop-layout*
-                          (= :positions (get-in state [:account-info :selected-tab]))
-                          (get-in state [:account-info :positions :risk?])
-                          (get-in state [:account-info :positions :expanded-risk]))]
+                          (case (get-in state [:account-info :selected-tab])
+                            :balances (risk/selected-holding state)
+                            :positions (and (get-in state [:account-info :positions :risk?])
+                                            (get-in state [:account-info :positions :expanded-risk]))
+                            false))]
     (cond-> (assoc (trade-layout desktop-layout* mobile-surface funding-tooltip-open?
                          {:outcome-market? (= :outcome (get-in state [:active-market :market-type]))
                           :asset-selector-open? (= :asset-selector

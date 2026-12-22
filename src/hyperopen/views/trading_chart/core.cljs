@@ -151,7 +151,11 @@
                 active-open-orders
                 on-cancel-order]} (vm/chart-view-model state dispatch-fn)]
     (if has-error?
-      [:div {:class ["text-red-500" "p-4" "flex-1"]} "Error fetching chart data."]
+      [:div {:class ["flex" "flex-1" "flex-col" "items-center" "justify-center" "gap-3" "p-4"]}
+       [:p {:role "status" :class ["text-sm" "text-trading-text-secondary"]} "Couldn’t load chart data."]
+       [:button {:type "button" :data-role "chart-retry"
+                 :class ["px-3" "py-1.5" "text-xs" "rounded-md" "bg-ho-accent/10" "text-ho-accent" "hover:bg-ho-accent/20"]
+                 :on {:click [[:actions/select-chart-timeframe selected-timeframe]]}} "Retry chart"]]
       (chart-canvas candle-data
                     selected-chart-type
                     active-indicators

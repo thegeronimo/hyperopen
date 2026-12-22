@@ -502,7 +502,9 @@
       (when-let [notice (:risk-notice state)]
         [:div {:role "alert" :class ["fixed" "z-[260]" "top-16" "right-3" "p-4" "shadow-lg" "rounded-lg"
                                      "border" "border-base-300" "bg-base-200" "text-sm" "max-w-[90vw]"]}
-         [:strong (str "Review " (:coin notice) " · Your position stays open.")]
+         [:strong (if-let [base (:label notice)]
+                    (str "Review " base " · Spot holding")
+                    (str "Review " (:coin notice) " · Your position stays open."))]
          [:button {:type "button" :class ["text-ho-accent" "ml-3"]
                    :on {:click [[:actions/position-risk :dismiss nil]]}} "Dismiss"]])
       (degen-widgets/stats-strip state)

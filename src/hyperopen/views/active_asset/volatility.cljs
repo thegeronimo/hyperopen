@@ -42,8 +42,8 @@
                  "text-trading-text" "shadow-xl" "p-4" "text-left" "text-xs" "whitespace-normal"
                  "font-normal" "overflow-y-auto" "max-h-[78dvh]" "scrollbar-hide"]}
    [:div {:class ["flex" "items-center" "gap-2" "mb-3"]}
-    [:h3 {:class ["text-base" "font-semibold"]} (str coin " volatility")]
-    [:span {:class ["ml-auto" "text-trading-text-secondary"]}
+    [:h3 {:class ["text-base" "font-semibold" "min-w-0" "break-words"]} (str coin " volatility")]
+    [:span {:class ["ml-auto" "shrink-0" "text-trading-text-secondary"]}
      (when origin (str "From " (subs (.toISOString (js/Date. origin)) 11 16) " UTC"))]
     [:button {:type "button" :class ["text-lg" "px-1" "hover:text-ho-accent"]
               :on {:click dismiss} :aria-label "Close volatility"} "×"]]
@@ -65,8 +65,9 @@
    [:p {:class ["text-trading-text-secondary" "leading-5" "mt-2"]}
     "EWMA gives recent moves more weight. A move’s influence halves every 72 hours. Realized volatility describes past moves."]])
 
-(defn trigger [{:keys [coin volatility volatility-id tooltip]} mobile?]
+(defn trigger [{:keys [coin volatility volatility-id volatility-label tooltip]} mobile?]
   (let [id volatility-id
+        label (or volatility-label coin)
         pinned? (= id (:pinned-id tooltip))
         open? (or pinned? (= id (:visible-id tooltip)))
         {:keys [top right viewport-width]} (:anchor tooltip)
@@ -81,7 +82,7 @@
        [:button {:type "button" :class ["fixed" "inset-0" "z-[135]" (when mobile? "bg-black/55")]
                  :aria-label "Dismiss volatility" :tabindex -1 :on {:click dismiss}}])
      [:button {:type "button" :data-role "market-volatility-trigger"
-               :aria-label (str coin " volatility, EWMA " (pct (:annual volatility) 1))
+               :aria-label (str label " volatility, EWMA " (pct (:annual volatility) 1))
                :aria-expanded (boolean open?) :aria-haspopup "dialog"
                :class ["relative" "z-[141]" "num" "cursor-pointer" "whitespace-nowrap" "hover:text-ho-accent"
                        "underline" "decoration-dashed" "decoration-base-content/30" "underline-offset-4"]
@@ -94,4 +95,4 @@
               :style (when-not mobile? {:left (str left "px") :top (str (+ 14 (or top 78)) "px")})
               :replicant/on-render (runtime/close-on-resize id mobile?)
               :replicant/mounting {:style {:opacity 0}}}
-        (panel coin volatility dismiss)])]))
+        (panel label volatility dismiss)])]))

@@ -522,7 +522,7 @@
    :actions/sort-trade-history ::common/sort-column-args
    :actions/toggle-trade-history-direction-filter-open ::common/no-args
    :actions/set-trade-history-direction-filter ::common/keyword-or-string-args
-   :actions/position-risk (s/tuple #{:view :expand :edit :inspect :dismiss :sort :reminder :clear-history} any?)
+   :actions/position-risk (s/tuple #{:view :holding :expand :edit :inspect :dismiss :sort :reminder :clear-history} any?)
    :actions/sort-positions ::common/sort-column-args
    :actions/toggle-positions-direction-filter-open ::common/no-args
    :actions/set-positions-direction-filter ::common/keyword-or-string-args

@@ -1,7 +1,21 @@
-(ns hyperopen.position-risk.controls)
+(ns hyperopen.position-risk.controls
+  (:require [hyperopen.account.context :as context]))
 
 (def path [:account-info :positions])
 (def durations [15 30 60 120 240 480 720 1440 4320 10080])
+
+(defn scope [state]
+  [(str (or (:network state) :mainnet)) (context/effective-account-address state)])
+
+(defn selected-holding [state]
+  (when-let [[account base] (get-in state (conj path :holding))]
+    (when (= account (scope state)) base)))
+
+(defn expanded-coin [state]
+  (let [{:keys [risk? expanded-risk expanded-scope]} (get-in state path)]
+    (when (and risk? (= :positions (get-in state [:account-info :selected-tab]))
+               (= expanded-scope (scope state)))
+      (if (vector? expanded-risk) (get expanded-risk 3) expanded-risk))))
 
 (defn reminder [trade minutes revision]
   (when (and (:key trade) (some #{minutes} durations))
@@ -18,8 +32,15 @@
         save (fn [k v] [[:effects/save (conj path k) v]])
         toggle (fn [k] (save k (when (not= value (get ui k)) value)))]
     (case op
-      :view (save :risk? (= value :risk))
-      :expand [[:effects/save-many [[(conj path :expanded-risk) (when (not= value (:expanded-risk ui)) value)]
+      :view [[:effects/save-many [[(conj path :risk?) (= value :risk)]
+                                  [(conj path :expanded-risk) nil]
+                                  [(conj path :editing-risk) nil]
+                                  [(conj path :inspected-risk) nil]]]]
+      :holding [[:effects/save-many [[(conj path :holding)
+                                      (when (and value (not= value (selected-holding state))) [(scope state) value])]
+                                     [(conj path :editing-risk) nil] [(conj path :inspected-risk) nil]]]]
+      :expand [[:effects/save-many [[(conj path :expanded-scope) (scope state)]
+                                    [(conj path :expanded-risk) (when (not= value (:expanded-risk ui)) value)]
                                     [(conj path :editing-risk) nil] [(conj path :inspected-risk) nil]]]]
       :edit (toggle :editing-risk)
       :inspect (save :inspected-risk value)
@@ -33,7 +54,8 @@
 
 (defn sort-rows [rows {:keys [column direction]}]
   (let [field (or column :giveback)
-        value (if (= :coin field) :coin-label #(get-in % [:analytics field]))]
+        value (if (= :coin field) :coin-label
+                  #(or (get-in % [:analytics field]) (get-in % [:analytics :observed field])))]
     (sort (fn [a b]
             (let [x (value a) y (value b)]
               (cond (= x y) (compare (:row-key a) (:row-key b))

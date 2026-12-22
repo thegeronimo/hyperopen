@@ -1,14 +1,16 @@
 (ns hyperopen.position-risk.reminders
-  (:require [hyperopen.account.context :as context]
-            [hyperopen.platform :as platform]
+  (:require [hyperopen.platform :as platform]
             [hyperopen.position-risk.controls :as controls]
+            [hyperopen.position-risk.hip3 :as hip3]
             [hyperopen.position-risk.history :as history]
-            [hyperopen.position-risk.storage :as storage]))
+            [hyperopen.position-risk.spot :as spot]
+            [hyperopen.position-risk.storage :as storage]
+            [hyperopen.position-risk.trade :as trades]))
 
 (defn storage-error! [session]
   (swap! session assoc :storage-error? true))
 
-(defn- read! [session coin]
+(defn read! [session coin]
   (or (get-in @session [:temporary coin])
       (try (storage/read-reminder (:scope @session) coin)
            (catch :default _ (storage-error! session) nil))))
@@ -38,20 +40,25 @@
   (let [delivered (assoc value :delivered (:revision value))
         state @store
         now (platform/now-ms)
-        snapshot (get-in state [:webdata2 :clearinghouseState])
-        live (some #(when (= coin (get-in % [:position :coin])) (:position %))
-                   (:assetPositions snapshot))]
+        base (get-in state [:webdata2 :clearinghouseState])
+        live (cond
+               (:spot? trade) (spot/lookup state (:base trade))
+               (trades/native? coin)
+               (some #(when (= coin (get-in % [:position :coin])) (:position %)) (:assetPositions base))
+               :else (get (hip3/position-map state) coin))]
     (when (and (:active? @session) (not (:risk-notice state))
-               (= (:scope @session) [(str (or (:network state) :mainnet)) (context/effective-account-address state)])
+               (= (:scope @session) (controls/scope state))
                (= :connected (get-in state [:websocket :health :transport :state]))
-               (history/fresh? now (:time snapshot))
-               (history/fresh? now (get-in state [:market-observations :active-asset-ctx coin]))
+               (= coin (:coin live))
+               (or (:spot? trade) (history/fresh? now (if (trades/native? coin) (:time base) (:snapshot-at live))))
+               (hip3/live-mark live [(get-in state [:market-observations :active-asset-ctx coin])
+                                     (get-in state [:active-assets :contexts coin :mark])] now true)
                (= (:szi live) (get-in @session [:target 0 coin 0]))
                (= (:entryPx live) (get-in @session [:target 0 coin 1]))
                (= (:fill-revision @session) (get-in @session [:target 1]))
                (= (:key trade) (get-in @session [:trades coin :key]))
                (= value (read! session coin)))
-      (swap! store assoc :risk-notice {:coin coin :key (:key trade) :revision (:revision value)})
+      (swap! store assoc :risk-notice {:coin coin :label (:base trade) :key (:key trade) :revision (:revision value)})
       (if (get-in @session [:temporary coin])
         (swap! session assoc-in [:temporary coin] delivered)
         (try (storage/write-reminder! (:scope @session) coin delivered)

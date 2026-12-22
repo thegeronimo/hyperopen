@@ -477,6 +477,9 @@
                                             :pnl-pct pnl-pct
                                             :amount-decimals decimals
                                             :contract-id contract-id}
+                                     (and (number? entry-num) (pos? entry-num))
+                                     (assoc :reported-basis entry-num)
+
                                      (seq market-coin)
                                      (assoc :market-coin market-coin)
 

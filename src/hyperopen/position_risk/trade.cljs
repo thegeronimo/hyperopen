@@ -1,5 +1,6 @@
 (ns hyperopen.position-risk.trade
   (:require [clojure.string :as str]
+            [hyperopen.domain.trading.precision :as precision]
             [hyperopen.pnl-share.round-trips :as trips]))
 
 (def decimal trips/parse-num)
@@ -7,19 +8,27 @@
 (defn native? [coin]
   (and (trips/perp-coin? coin) (not (str/includes? coin ":"))))
 
-(defn- normalize [row]
+(defn venue [coin]
+  (cond (not (trips/perp-coin? coin)) :spot
+        (str/includes? coin ":") (first (str/split coin #":" 2))
+        :else :base))
+
+(defn- normalize [quote row]
   (when-let [fill (trips/normalize-fill :tid row)]
     (when (and (some? (:id fill)) (pos? (:time-ms fill)))
-      (-> fill
-          (dissoc :closed-pnl)
-          (assoc :fee (when (= "USDC" (:feeToken row)) (decimal (:fee row))))))))
+      (let [token (some-> (:feeToken row) str/trim)
+            amount (decimal (:fee row))]
+        (-> fill
+            (dissoc :closed-pnl)
+            (assoc :fee (when (and quote (= quote token)) amount)
+                   :fee-token token :fee-amount amount))))))
 
 (defn- same-size? [a b]
   (< (js/Math.abs (- a b)) 1e-9))
 
-(defn- unique-fills [rows]
+(defn- unique-fills [quote rows]
   (reduce (fn [by-id row]
-            (let [{:keys [id] :as fill} (normalize row)]
+            (let [{:keys [id] :as fill} (normalize quote row)]
               (if (and fill (= fill (get by-id id fill)))
                 (assoc by-id id fill)
                 (reduced nil))))
@@ -40,12 +49,17 @@
               (recur (cond-> (next groups) (seq remaining) (conj remaining))
                      start chain*))))))))
 
-(defn- apply-fill [{:keys [entry realized fees]} {:keys [start end signed price fee time-ms id]}]
+(defn- apply-fill [{:keys [entry realized fees fee-totals]}
+                   {:keys [start end signed price fee time-ms id fee-token fee-amount]}]
   (let [opening? (nil? entry)
         add? (pos? (* start signed))
         amount (js/Math.abs signed)
-        allocated (when fee (* fee (if opening? (/ (js/Math.abs end) amount) 1)))]
+        share (if opening? (/ (js/Math.abs end) amount) 1)
+        allocated (when fee (* fee share))]
     {:at time-ms :id id :q end
+     :fee-totals (cond-> (or fee-totals {})
+                   (and fee-token fee-amount)
+                   (update fee-token (fnil + 0) (* share fee-amount)))
      :entry (cond opening? price
                   add? (/ (+ (* (js/Math.abs start) entry) (* amount price))
                           (js/Math.abs end))
@@ -55,29 +69,41 @@
                      :else (+ realized (* amount (js/Math.sign start) (- price entry))))
      :fees (when (and allocated (or opening? fees)) (+ (or fees 0) allocated))}))
 
+(defn- entry-matches? [reported replayed size-decimals chain]
+  (let [difference (abs (- reported replayed))
+        decimals (precision/max-price-decimals :perp size-decimals)]
+    (if (some? decimals)
+      (let [unit (js/Math.pow 10 (- decimals))
+            epsilon (* 8 js/Number.EPSILON (max 1 reported))]
+        (or (<= difference epsilon)
+            (and (< (+ difference epsilon) unit)
+                 (some #(pos? (* (:start %) (:signed %))) (rest chain)))))
+      (<= difference (max 0.000001 (* reported 1e-7))))))
+
 (defn reconcile
   "Rows are a complete individual-fill suffix for one effective account.
    Only an identical overlapping execution can extend that suffix backwards."
-  [scope {:keys [coin szi entryPx]} rows checkpoint]
+  [scope {:keys [coin szi entryPx quote szDecimals]} rows checkpoint]
   (let [q (decimal szi)
+        quote (or quote (when (native? coin) "USDC"))
         entry (decimal entryPx)
-        fresh (unique-fills (filter #(= coin (:coin %)) rows))
+        fresh (unique-fills quote (filter #(= coin (:coin %)) rows))
         prior (when (and (= scope (:scope checkpoint)) (= coin (:coin checkpoint)))
                 (:chain checkpoint))
         oldest (when (seq fresh) (apply min (map :time-ms (vals fresh))))
         overlap? (some #(= % (get fresh (:id %))) prior)
         fills (cond-> (vals fresh)
                 overlap? (concat (filter #(< (:time-ms %) oldest) prior)))
-        chain (when (and (native? coin) q (not (zero? q)) entry (pos? entry) (seq fresh))
+        chain (when (and (trips/perp-coin? coin) q (not (zero? q)) entry (pos? entry) (seq fresh))
                 (opening-chain fills q))]
     (when (seq chain)
       (let [segments (vec (rest (reductions apply-fill nil chain)))
             final (peek segments)
             opening (first chain)]
-        (when (<= (js/Math.abs (- entry (:entry final))) (max 0.000001 (* entry 1e-7)))
+        (when (entry-matches? entry (:entry final) szDecimals chain)
           (merge final
-                 {:scope scope :coin coin :opened-at (:time-ms opening)
-                  :key (conj scope :base coin (:id opening) (if (pos? q) :long :short))
+                 {:scope scope :coin coin :quote quote :opened-at (:time-ms opening)
+                  :key (conj scope (venue coin) coin (:id opening) (if (pos? q) :long :short))
                   :flip? (not (zero? (:start opening)))
                   :chain (vec chain) :segments segments}))))))
 
@@ -95,7 +121,7 @@
 
 (defn totals [{:keys [q entry realized fees flip?] :as trade} position ledger mark now]
   (let [cost (decimal (get-in position [:cumFunding :sinceOpen]))
-        verified (ledger-value trade ledger now)
+        verified (when (= "USDC" (:quote trade "USDC")) (ledger-value trade ledger now))
         funding (cond (some? verified) verified
                       (and cost (not flip?)) (- cost))
         unrealized (when mark (* q (- mark entry)))

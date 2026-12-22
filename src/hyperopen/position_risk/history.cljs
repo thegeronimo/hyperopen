@@ -118,6 +118,13 @@
        (mapv (fn [{:keys [step available end width]}]
                [step end (quot (- end available) width)]))))
 
+(defn uncached-window [candles [step end bars]]
+  (let [width (interval/interval-to-milliseconds step)
+        missing (remove #(contains? candles [step %]) (range (- end (* bars width)) end width))]
+    (when-let [start (first missing)]
+      (let [through (+ (last missing) width)]
+        [step through (quot (- through start) width)]))))
+
 (defn- recover [segment span candles now]
   (let [{:keys [start end available width step from to]} (recovery span now)
         bar-times (range available end width)
@@ -143,6 +150,13 @@
 (defn- extreme [points field better?]
   (reduce (fn [a b] (if (or (nil? a) (better? (field b) (field a))) b a)) nil points))
 
+(defn- excursions [{:keys [coverage coverage-start peak trough]} gross]
+  (let [values (merge {:mae (min 0 (:worst trough)) :mfe (max 0 (:best peak))}
+                      (trade/giveback (:best peak) (:notional peak) gross))]
+    (if (= :partial coverage)
+      (when coverage-start {:observed values})
+      values)))
+
 (defn evaluate
   [{:keys [segments opened-at] :as trade} marks candles now current]
   (let [parts (mapv #(build-segment candles now %) (split-segments trade marks now))
@@ -151,25 +165,23 @@
         live (when current (point last-segment current))
         seed (point (first segments) {:at opened-at :from opened-at :source :open
                                       :price (:entry (first segments))})
-        all (cond-> (into [seed] points) live (conj live))
+        partial? (boolean (some :partial? parts))
+        all (cond-> (if (and partial? (seq points)) points (into [seed] points)) live (conj live))
         peak (extreme all :best >)
         trough (extreme all :worst <)
         excluded (reduce + 0 (map :excluded parts))
-        partial? (boolean (some :partial? parts))
         steps (vec (distinct (remove #{:mark} (map :source points))))
         durations (reduce duration {} points)
         coverage (cond partial? :partial (seq steps) :estimated
-                       (pos? excluded) :boundary :else :sampled)]
-    (merge {:coverage coverage :steps steps :excluded-ms excluded
-            :gaps (vec (mapcat :gaps parts))
-            :coverage-start (:from (first points)) :as-of (:at (peek all))
-            :observed-ms (:observed-ms durations 0)
-            :underwater-ms (:underwater-ms durations 0)
-            :peak peak :trough trough :peak-notional (:notional peak)
-            :points all}
-           (when-not partial?
-             (merge {:mae (:worst trough) :mfe (:best peak)}
-                    (trade/giveback (:best peak) (:notional peak) (:p live)))))))
+                       (pos? excluded) :boundary :else :sampled)
+        path {:coverage coverage :steps steps :excluded-ms excluded
+              :gaps (vec (mapcat :gaps parts))
+              :coverage-start (:from (first points)) :as-of (:at (peek all))
+              :observed-ms (:observed-ms durations 0)
+              :underwater-ms (:underwater-ms durations 0)
+              :peak peak :trough trough :peak-notional (:notional peak)
+              :points all}]
+    (merge path (excursions path (:p live)))))
 
 (defn plot-points [points]
   (if (< (count points) 400)
@@ -184,10 +196,12 @@
   (if (and path mark)
     (let [live (point (peek (:segments trade)) {:price mark :at now :from now :source :mark})
           peak (if (> (:p live) (get-in path [:peak :best])) live (:peak path))
-          trough (if (< (:p live) (get-in path [:trough :worst])) live (:trough path))]
-      (merge (assoc path :peak peak :trough trough :as-of now :peak-notional (:notional peak)
-                    :points (conj (:points path) live))
-             (when-not (= :partial (:coverage path))
-               (merge {:mae (:worst trough) :mfe (:best peak)}
-                      (trade/giveback (:best peak) (:notional peak) (:p live))))))
+          trough (if (< (:p live) (get-in path [:trough :worst])) live (:trough path))
+          updated (assoc path :peak peak :trough trough :as-of now :peak-notional (:notional peak)
+                         :points (conj (:points path) live))]
+      (merge updated (excursions updated (:p live))))
     path))
+
+(defn without-current [path]
+  (cond-> (dissoc path :giveback :giveback-pct)
+    (:observed path) (update :observed dissoc :giveback :giveback-pct)))
