@@ -167,7 +167,7 @@
 
 (defn- armed-band
   [{:keys [confirm-disabled? disabled-message summary
-           ready-buys-usd ready-sells-usd
+           ready-buys-usd ready-sells-usd stale? stale-message
            margin-rec-auto-topup? margin-rec-isolated-legs] :as model} rows]
   (let [order-count (count (filter #(= :ready (:status %)) rows))
         type-summary (order-summary-line model rows)
@@ -199,6 +199,10 @@
                     margin-warn? (conj "text-trading-red"))}
        (str (when (seq type-summary) (str "Order types: " type-summary ". "))
             "Filled trades can't be undone — closing them later sends new market orders at then-current prices and costs.")]
+      (when stale?
+        [:p {:class ["mt-0.5" "text-xs" "font-semibold" "text-warning"]
+             :data-role "portfolio-optimizer-execution-stale"}
+         stale-message])
       (when (pos? (or margin-rec-isolated-legs 0))
         [:label {:class ["mt-1" "flex" "w-fit" "cursor-pointer" "items-center" "gap-1.5"
                          "font-mono" "text-[0.7rem]" "text-trading-muted"]
@@ -302,10 +306,12 @@
   "Attention band for a run stopped by a rejection. `phase` is :halted (nothing live any
   more) or :partial (rejected rows halted the release loop, but earlier resting orders are
   still live on the book and keep filling) — same recovery actions, honest headline."
-  [{:keys [error confirm-disabled?] :as _model} rows phase]
+  [{:keys [error confirm-disabled? stale-message follow-up-refusal] :as _model} rows phase]
   (let [{:keys [filled resting failed paused]} (fill-counts rows)
         partial? (= :partial phase)
         paused? (and (zero? failed) (pos? paused))
+        refused? (some? follow-up-refusal)
+        revertible? (and (pos? filled) (not refused?))
         resume-from (when-let [nos (seq (keep :order-no (filter #(or (= :failed (:status %)) (= :aborted (:reason %))) rows)))]
                       (apply min nos))]
     [:div {:class ["optimizer-exec-band" (if partial? "is-partial" "is-halted")
@@ -336,17 +342,22 @@
                :class ["border" "border-trading-red/60" "px-3" "py-2" "text-sm" "font-medium" "text-trading-red"
                        "disabled:cursor-not-allowed" "disabled:border-base-300" "disabled:text-trading-muted"]
                :data-role "portfolio-optimizer-execution-revert"
-               :disabled (zero? filled)
-               :title (if (zero? filled)
-                        "No filled orders to revert."
-                        "Sends new market orders to unwind the fills — pays spread, impact, and fees again.")
-               :on (when (pos? filled)
+               :disabled (not revertible?)
+               :title (cond
+                        (zero? filled) "No filled orders to revert."
+                        refused? follow-up-refusal
+                        :else "Sends new market orders to unwind the fills — pays spread, impact, and fees again.")
+               :on (when revertible?
                      {:click [[:actions/revert-portfolio-optimizer-execution-filled]]})}
       "Revert filled (market orders)"]
      [:button {:type "button"
-               :class ["border" "border-base-300" "px-3" "py-2" "text-sm" "font-medium" "text-trading-muted"]
+               :class ["border" "border-base-300" "px-3" "py-2" "text-sm" "font-medium" "text-trading-muted"
+                       "disabled:cursor-not-allowed"]
                :data-role "portfolio-optimizer-execution-restage"
-               :on {:click [[:actions/restage-portfolio-optimizer-execution-smaller]]}}
+               :disabled refused?
+               :title follow-up-refusal
+               :on (when-not refused?
+                     {:click [[:actions/restage-portfolio-optimizer-execution-smaller]]})}
       "Re-stage smaller"]
      [:button {:type "button"
                :class ["optimizer-primary-action" "border" "px-3" "py-2" "text-sm" "font-semibold"
@@ -354,6 +365,7 @@
                        "disabled:bg-base-200/40" "disabled:text-trading-muted"]
                :data-role "portfolio-optimizer-execution-resume"
                :disabled (boolean confirm-disabled?)
+               :title stale-message
                :on (when-not confirm-disabled?
                      {:click [[:actions/resume-portfolio-optimizer-execution]]})}
       (if resume-from (str "Resume from #" resume-from) "Resume")]]))
@@ -378,6 +390,18 @@
       [:p {:class ["mt-0.5" "font-mono" "text-[0.65rem]" "text-trading-muted"]}
        "Open limit orders are live on Hyperliquid — they fill as the market reaches your price. Manage or cancel them from the trade ticket."]]
      [:span {:class ["flex-1"]}]]))
+
+(defn- follow-up-note
+  "Why the orders of the finished run on screen can't be resumed, reverted or updated
+  now."
+  [{:keys [phase follow-up-refusal]}]
+  (when (and (contains? #{:halted :partial :resting :done} phase)
+             (some? follow-up-refusal))
+    [:p {:replicant/key "execution-follow-up-note"
+         :class ["border-b" "border-base-300" "px-5" "py-2" "text-xs" "font-semibold"
+                 "text-warning"]
+         :data-role "portfolio-optimizer-execution-follow-up-note"}
+     follow-up-refusal]))
 
 (defn- carryover-note
   "Pre-submit notice that resting orders from a PREVIOUS run are still live on the book
@@ -779,6 +803,7 @@
         (header model)
         (carryover-note model)
         (overlap-decision model)
+        (follow-up-note model)
         (control-band model rows)
         (kpi-strip model rows)
         [:div {:class ["grid" "grid-cols-1" "xl:grid-cols-[minmax(0,1fr)_380px]"]}

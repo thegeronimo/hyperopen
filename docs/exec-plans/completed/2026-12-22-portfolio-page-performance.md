@@ -6,6 +6,8 @@ This direct maintainer request follows a measurement of the Portfolio page on De
 
 Pausing the order book and trades feeds on pages that do not show them was measured too and stays out. It changes feeds that trading depends on.
 
+`docs/exec-plans/completed/2026-12-23-portfolio-open-risks.md` has since settled what is marked "Settled since" below.
+
 ## Progress
 
 - [x] The nine failing optimizer browser tests run and pass again.
@@ -25,7 +27,7 @@ Pausing the order book and trades feeds on pages that do not show them was measu
 - A plain list of ignored state would have frozen outcome prices, freshness hints and the last point of the benchmark line. Outcome shares are priced from their own books. The benchmark line can read the very candle the chart keeps writing.
 - Every request for the account waited for the WebSocket, although nothing the page itself shows needs one.
 - A random test of account, page and connection changes broke three earlier versions of the early start: data stayed when an account was left on another page, and an answer that arrived late stayed as well.
-- The same test found a mix-up at `092014ab0` that this change leaves alone. Switch between two accounts four times while the connection is down, and a late answer for one can stay under the other.
+- The same test found a mix-up at `092014ab0` that this change leaves alone. Switch between two accounts four times while the connection is down, and a late answer for one can stay under the other. Settled since: the account is loaded anew once the connection is back.
 - Five optimizer specs named the market type as text, which the asset search ignores. They passed only when the live market list arrived after the test's own and replaced it. With the optimizer in its own file it arrives before.
 - Portfolio's own totals leave out outcome shares. Only the Outcomes tab prices them.
 - Asking for vault equity early made a wrong first Total Equity easier to see. The total counted a missing spot or perps balance as zero, and an account of unknown type as classic. A unified account read $275,290 for a moment where $175,618 was right.
@@ -36,10 +38,10 @@ Pausing the order book and trades feeds on pages that do not show them was measu
 - The effect that restores a draft waits for the optimizer's file first and then took whatever account was shown by then. Left in time for a trader's page, it could fill the user's own new scenario with that trader's assets. That is old, but Back is now one more way to start it.
 - The clock of a running TWAP counts seconds. A page kept for 1.5 seconds skipped some of them.
 - A new optimizer scenario fills in the holdings when the page is opened by a click, or when they arrive while it is open. Back did neither. Whoever opened an optimizer link, left within the first moments and came back found no assets, for good. That is old, but the optimizer's own file made the time in which it can happen longer, from about half a second to more than one.
-- On a direct visit the optimizer fills in the holdings before the account type is known. For a unified account it then derives the leverage limits from the wrong account value: 7.88 times where 5.00 is right, on every one of 18 visits, before and after this change. This change leaves it alone. Which market stands for a held asset, spot or perp, varies the same way.
+- On a direct visit the optimizer fills in the holdings before the account type is known. For a unified account it then derives the leverage limits from the wrong account value: 7.88 times where 5.00 is right, on every one of 18 visits, before and after this change. Which market stands for a held asset, spot or perp, varied the same way. Settled since.
 - With the total unknown more often, the Monte Carlo tab showed an ending equity of $0.
-- One test counts every timer that is cleared while it runs. Two optimizer execution tests leave requests with retries behind, at `092014ab0` too, and once in about eight full runs such a retry fell into that moment.
-- Eighteen tests of the benchmark picker and the metrics table had not run since March. A missing parenthesis nested them inside the first test of the file. Six had gone stale unnoticed. `runtime/effect_adapters` has the same slip in `vaults_test`, `funding_test` and `staking_test`, eight tests in all. This change leaves those alone.
+- One test counts every timer that is cleared while it runs. Two optimizer execution tests leave requests with retries behind, at `092014ab0` too, and once in about eight full runs such a retry fell into that moment. Settled since.
+- Eighteen tests of the benchmark picker and the metrics table had not run since March. A missing parenthesis nested them inside the first test of the file. Six had gone stale unnoticed. `runtime/effect_adapters` has the same slip in `vaults_test`, `funding_test` and `staking_test`, eight tests in all. Settled since.
 
 ## Decision Log
 
@@ -49,17 +51,17 @@ Pausing the order book and trades feeds on pages that do not show them was measu
 - Decide in one pure function whether a write can change the page (`views/portfolio/page_inputs.cljs`). Every part of the state counts unless it is listed there, so state added later is covered without a change.
 - Build the page from the whole state, never from a reduced copy. A forgotten input then shows late, not wrong.
 - Build again after 1.5 seconds whatever changed. That bounds how late a forgotten input can show and keeps countdowns and "updated" labels moving. While a running TWAP shows its clock the limit is 0.25 seconds, so that no second is skipped.
-- Leave two popovers that may follow their button up to 1.5 seconds late when the page moves under them.
+- Leave two popovers that may follow their button up to 1.5 seconds late when the page moves under them. Settled since.
 - Leave the once-a-second rebuild as it is. Narrowing the market list to the markets on the page would save more, at the price of a second list of inputs to keep right.
 - Ask for the eight things Portfolio shows as soon as the address is known, before the first connection. Whatever the streams also deliver still waits.
 - Accept that a connection which opens late repeats a few requests. Answers are cached for 5 to 60 seconds, so after a longer wait the route refresh reads the balances and the account type once more.
 - Show Total Equity only when the balances and the account type are known, on Portfolio and in the strip above it. Until then it shows dashes. A failed read of the type counts as an answer, and the account is then taken as classic, as before.
 - Do not hold the total back until every held coin has a price. That was built and measured. The list is fifteen more requests. With slow answers the first total came after 10.5 seconds instead of 3.3, for every account that holds a coin besides USDC. A request for coin prices alone would be the better way, and is left for later.
-- Let Back and Forward restore the draft or fill in the holdings, as a click does. The first page load stays as it was, because the watchers cover it.
+- Let Back and Forward restore the draft or fill in the holdings, as a click does. The first page load stays as it was, because the watchers cover it. Changed since: it restores as well.
 - Restore a draft, or fill in the holdings, only while an optimizer page is open and still shows the account that the draft was read for. Any optimizer page counts, because `/portfolio/optimize/draft` shows the same draft.
 - Do not make a unified account with USDC wait for its perps balances. Its total comes from the spot balances alone, and a failed perps read would otherwise hide a total that is known.
-- Leave one rare case: the answers about the account are lost when the connection drops, another account is shown meanwhile and the first one is back before the connection. The total then shows dashes until the next change of account or a reload.
-- Leave another: on a trader's page the perps balances have no stream. When their request fails for good, the total of a classic account shows dashes until a reload, and the strip says they are loading. Before, the total silently lacked them.
+- Leave one rare case: the answers about the account are lost when the connection drops, another account is shown meanwhile and the first one is back before the connection. The total then shows dashes until the next change of account or a reload. Settled since.
+- Leave another: on a trader's page the perps balances have no stream. When their request fails for good, the total of a classic account shows dashes until a reload, and the strip says they are loading. Before, the total silently lacked them. Settled since: the request is repeated until it is answered.
 - Do not start early for a wallet whose browser remembers a subaccount. That subaccount replaces the wallet's own account soon after the connection, and the early requests would be for nothing.
 - Keep the mark of an early start when an account is left by signing out. Answers can still arrive for it.
 - Store history rows only while the account they belong to is shown. A request number alone does not change with the account. The answer always ends the wait of the tab that asked, whatever account is shown.

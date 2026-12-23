@@ -4,6 +4,7 @@
             [hyperopen.portfolio.optimizer.actions.common :as action-common]
             [hyperopen.portfolio.optimizer.application.return-inputs :as return-inputs]
             [hyperopen.portfolio.optimizer.application.setup-readiness :as setup-readiness]
+            [hyperopen.portfolio.optimizer.arrived-holdings :as arrived-holdings]
             [hyperopen.portfolio.optimizer.fixtures :as fixtures]
             [hyperopen.views.portfolio.optimize.view :as optimize-view]
             [hyperopen.views.portfolio.optimize.test-support
@@ -631,6 +632,63 @@
     (is (= false (get-in save-button [1 :disabled])))
     (is (= [[:actions/open-portfolio-optimizer-scenario-save-modal]]
            (click-actions save-button)))))
+
+(deftest portfolio-optimizer-scenario-stale-banner-says-when-holdings-are-awaited-test
+  (let [state (assoc-in (ready-scenario-state "draft" {:kind :historical-mean})
+                        [:wallet :address] "0x1111111111111111111111111111111111111111")
+        stale (-> (arrived-holdings/with-arrived-holdings state)
+                  (assoc-in [:portfolio :optimizer :last-successful-run] (solved-run-for-state state))
+                  (assoc-in [:portfolio :optimizer :draft :metadata :dirty?] true)
+                  (assoc-in [:portfolio :optimizer :draft :objective :kind] :minimum-variance))
+        banner-text #(str/join " " (collect-strings
+                                    (node-by-role (optimize-view/route-view %)
+                                                  "portfolio-optimizer-scenario-stale-banner")))]
+    (is (str/includes? (banner-text stale) "Draft inputs differ"))
+    (is (str/includes? (banner-text (arrived-holdings/without-part stale :spot-balances))
+                       "holdings are still loading"))
+    (is (str/includes? (banner-text (arrived-holdings/without-part stale :venue))
+                       "Draft inputs differ")
+        "a venue without an asset of the draft does not matter")))
+
+(deftest portfolio-optimizer-scenario-detail-names-a-result-of-another-account-test
+  (let [shown-to (fn [state address] (assoc-in state [:wallet :address] address))
+        state (shown-to (ready-scenario-state "draft" {:kind :historical-mean})
+                        "0x1111111111111111111111111111111111111111")
+        solved-run (solved-run-for-state state)
+        finished (-> state
+                     (assoc-in [:portfolio :optimizer :run-state :request-signature]
+                               (:request-signature solved-run))
+                     (assoc-in [:portfolio :optimizer :last-successful-run] solved-run))
+        banners (fn [state]
+                  (let [view-node (optimize-view/route-view state)]
+                    (is (some? (node-by-role view-node "portfolio-optimizer-target-exposure-table")))
+                    (filterv #(some? (node-by-role view-node %))
+                             ["portfolio-optimizer-scenario-other-account-banner"
+                              "portfolio-optimizer-scenario-gave-up-banner"
+                              "portfolio-optimizer-scenario-stale-banner"
+                              "portfolio-optimizer-stale-result-banner"])))
+        gave-up #(assoc-in % [:portfolio :optimizer :optimization-progress]
+                           {:status :failed :run-id "run-2" :scenario-id "draft" :steps []})
+        other-account "0x2222222222222222222222222222222222222222"]
+    (is (= [] (banners finished)))
+    (is (= ["portfolio-optimizer-scenario-other-account-banner"]
+           (banners (shown-to finished other-account)))
+        "It says so and starts no run, as a stale one does.")
+    (is (= [] (banners (-> finished
+                           (shown-to other-account)
+                           (assoc-in [:portfolio :optimizer :optimization-progress]
+                                     {:status :running :run-id "run-2" :steps []})))))
+    (is (= ["portfolio-optimizer-scenario-gave-up-banner"] (banners (gave-up finished))))
+    (is (= [] (banners (gave-up (arrived-holdings/with-arrived-holdings finished))))
+        "The holdings have arrived since, or it failed for another reason.")
+    (is (= ["portfolio-optimizer-scenario-other-account-banner"
+            "portfolio-optimizer-scenario-gave-up-banner"]
+           (banners (gave-up (shown-to finished other-account)))))
+    (is (= ["portfolio-optimizer-scenario-stale-banner"
+            "portfolio-optimizer-stale-result-banner"]
+           (banners (-> (gave-up finished)
+                        (assoc-in [:portfolio :optimizer :draft :metadata :dirty?] true)
+                        (assoc-in [:portfolio :optimizer :draft :objective :kind] :minimum-variance)))))))
 
 (deftest portfolio-optimizer-scenario-save-modal-collects-name-before-save-test
   (let [scenario-id "draft"

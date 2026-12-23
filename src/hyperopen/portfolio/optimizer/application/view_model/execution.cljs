@@ -1,6 +1,7 @@
 (ns hyperopen.portfolio.optimizer.application.view-model.execution
   (:require [clojure.string :as str]
             [hyperopen.portfolio.optimizer.application.execution :as execution]
+            [hyperopen.portfolio.optimizer.application.execution-account :as execution-account]
             [hyperopen.portfolio.optimizer.application.execution-amend :as execution-amend]
             [hyperopen.portfolio.optimizer.application.execution-carryover :as carryover]
             [hyperopen.portfolio.optimizer.application.execution-cloid :as cloid]
@@ -195,18 +196,24 @@
                            :else plan-rows))
         exit-ids (or (:exit-instrument-ids modal) #{})
         pre-run? (and (not submitting?) (not terminal?))
+        exits-open? (and pre-run?
+                         (not (execution-account/not-shown? state plan)))
+        follow-up-refusal (execution-account/send-refusal
+                           state
+                           {:plan plan :ledger (when terminal? latest-attempt)})
         stamp-exit (fn [row]
                      (cond-> row
                        (and pre-run? (contains? exit-ids (:instrument-id row)))
-                       (assoc :exit? true)
+                       (assoc :exit? true
+                              :exit-fixed? (not exits-open?))
 
-                       (and pre-run?
+                       (and exits-open?
                             (= :skipped (:status row))
                             (= :excluded-from-optimization (:reason row)))
                        (assoc :exitable? true)))
         display-rows (stamp-amend-affordances
                       state modal
-                      (and (not (:execution-disabled? plan))
+                      (and (nil? follow-up-refusal)
                            (not submitting?))
                       (mapv stamp-exit
                             (order-numbered-and-sorted reconciled-rows)))
@@ -221,18 +228,20 @@
         execution-disabled? (boolean (:execution-disabled? plan))
         scenario-stale? (boolean (workspace/scenario-stale?
                                   state (setup-readiness/build-readiness state)))
-        stale-notice? (and scenario-stale? (not execution-disabled?))
-        disabled-message (when execution-disabled?
-                           (or (:disabled-message plan)
-                               "Execution is disabled for this scenario."))
+        refusal (execution-account/send-refusal
+                 state
+                 {:plan plan
+                  :ledger (when terminal? latest-attempt)
+                  :stale-message (when scenario-stale? stale-recommendation-message)})
+        stale-notice? (and (some? refusal) (not execution-disabled?))
+        disabled-message (when execution-disabled? refusal)
         commit-blocked-reason (when execution-disabled? (:disabled-reason plan))
         commit-blocked-message (when execution-disabled?
                                  (if (= :read-only commit-blocked-reason)
                                    (str disabled-message " " simulation-allowed-note)
                                    disabled-message))
         confirm-disabled? (or submitting?
-                              execution-disabled?
-                              scenario-stale?
+                              (some? refusal)
                               (not ready?))
         ready-rows (filter #(= :ready (:status %)) plan-rows)
         side-notional (fn [side]
@@ -273,6 +282,7 @@
      :open-row (:open-row modal)
      :order-filter (or (:order-filter modal) :all)
      :auto-exit-excluded? (boolean (trading-settings/optimizer-auto-exit-excluded? state))
+     :exits-refusal (when (and pre-run? (not exits-open?)) refusal)
      :submitting? submitting?
      :error (:error modal)
      :ready? ready?
@@ -280,12 +290,10 @@
      :commit-blocked-reason commit-blocked-reason
      :commit-blocked-message commit-blocked-message
      :stale? stale-notice?
-     :stale-message (when stale-notice? stale-recommendation-message)
-     :arm-disabled? (or execution-disabled? scenario-stale?)
-     :arm-disabled-message (cond
-                             execution-disabled? disabled-message
-                             scenario-stale? stale-recommendation-message
-                             :else nil)
+     :stale-message (when stale-notice? refusal)
+     :arm-disabled? (some? refusal)
+     :arm-disabled-message refusal
+     :follow-up-refusal follow-up-refusal
      :confirm-disabled? (boolean confirm-disabled?)
      :disabled-message disabled-message
      :has-plan? (boolean (seq (:rows plan)))}))

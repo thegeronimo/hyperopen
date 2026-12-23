@@ -5,6 +5,7 @@
             [hyperopen.api.trading :as trading-api]
             [hyperopen.order.effects :as order-effects]
             [hyperopen.config :as app-config]
+            [hyperopen.platform :as platform]
             [hyperopen.portfolio.optimizer.application.assumption-library :as assumption-library]
             [hyperopen.portfolio.optimizer.application.constraint-profiles :as constraint-profiles]
             [hyperopen.portfolio.optimizer.application.view-library :as view-library]
@@ -22,7 +23,8 @@
             [hyperopen.runtime.effect-adapters.portfolio-optimizer.history :as history]
             [hyperopen.runtime.effect-adapters.portfolio-optimizer.tracking :as tracking]
             [hyperopen.runtime.effect-adapters.portfolio-optimizer-pipeline :as pipeline]
-            [hyperopen.runtime.effect-adapters.portfolio-optimizer-scenarios :as scenario-effects]))
+            [hyperopen.runtime.effect-adapters.portfolio-optimizer-scenarios :as scenario-effects]
+            [hyperopen.subaccounts.saved-selection :as saved-selection]))
 
 (def ^:dynamic *request-run!* run-bridge/request-run!)
 (def ^:dynamic *request-history-bundle!* history-client/request-history-bundle!)
@@ -648,7 +650,8 @@
      :load-history-cache! *load-history-cache!*
      :now-ms *now-ms*
      :dispatch! *dispatch!*
-     :note-restored! draft-autosave/note-persisted!}
+     :note-restored! draft-autosave/note-persisted!
+     :saved-subaccount-pending? #(saved-selection/pending? %1 %2 platform/local-storage-get)}
     store
     path)))
 

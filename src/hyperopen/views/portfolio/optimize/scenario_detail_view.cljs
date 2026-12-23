@@ -176,21 +176,46 @@
                   nil
                   [[:actions/auto-recompute-stale-portfolio-optimizer-scenario]])))
 
+(defn- outdated-banner
+  [attrs title text]
+  [:section (merge {:class ["rounded-xl"
+                            "border"
+                            "border-warning/50"
+                            "bg-warning/10"
+                            "p-3"
+                            "text-sm"
+                            "text-warning"]}
+                   attrs)
+   [:span {:class ["font-semibold"]} title]
+   [:span {:class ["ml-2"]} text]])
+
 (defn- stale-banner
-  [stale?]
+  "The recalculation is asked for whenever the banner appears or its text changes."
+  [stale? positions-missing?]
   (when stale?
-    [:section {:class ["rounded-xl"
-                       "border"
-                       "border-warning/50"
-                       "bg-warning/10"
-                       "p-3"
-                       "text-sm"
-                       "text-warning"]
-               :data-role "portfolio-optimizer-scenario-stale-banner"
-               :replicant/on-render auto-recompute-stale-scenario!}
-     [:span {:class ["font-semibold"]} "Stale"]
-     [:span {:class ["ml-2"]}
-      "Draft inputs differ from the last successful run. Refreshing automatically while previous output stays visible."]]))
+    (outdated-banner
+     {:data-role "portfolio-optimizer-scenario-stale-banner"
+      :replicant/on-render auto-recompute-stale-scenario!}
+     "Stale"
+     (if positions-missing?
+       "This account's holdings are still loading. Refreshing automatically once they arrive, while previous output stays visible."
+       "Draft inputs differ from the last successful run. Refreshing automatically while previous output stays visible."))))
+
+(defn- other-account-banner
+  [shown?]
+  (when shown?
+    (outdated-banner
+     {:data-role "portfolio-optimizer-scenario-other-account-banner"}
+     "Not this account"
+     "This result was not calculated for the account shown. Press Rerun to calculate it for that account.")))
+
+(defn- gave-up-banner
+  [shown?]
+  (when shown?
+    (outdated-banner
+     {:data-role "portfolio-optimizer-scenario-gave-up-banner"}
+     "Not recalculated"
+     "This account's holdings are still loading. Press Rerun to try again.")))
 
 (defn- provenance-strip
   [{:keys [state draft result readiness scenario-id]}]
@@ -309,6 +334,7 @@
            draft
            result
            stale?
+           other-accounts-result?
            running?
            optimization-progress
            frontier-overlay-mode
@@ -339,7 +365,7 @@
                      draft
                      {:state state
                       :readiness readiness
-                      :stale? (and stale? (not running?))
+                      :stale? (and stale? (not running?) (not other-accounts-result?))
                       :frontier-overlay-mode frontier-overlay-mode
                       :constrain-frontier? constrain-frontier?
                       :refinement refinement}))))
@@ -375,7 +401,11 @@
                 selected-tab
                 result
                 stale?
-                running?] :as model} (optimizer-view-model/scenario-detail-model state route)]
+                other-accounts-result?
+                positions-missing?
+                gave-up-on-holdings?
+                running?] :as model} (optimizer-view-model/scenario-detail-model state route)
+        stale-notice? (and stale? (not running?) (not other-accounts-result?))]
     [:section {:class ["portfolio-optimizer" "optimizer-scenario-surface"
                        "space-y-0" "leading-4" "text-trading-text"]
                :data-role "portfolio-optimizer-scenario-detail-surface"
@@ -385,7 +415,9 @@
      (scenario-tabs scenario-id selected-tab)
      (target-sigma/target-sigma-strip model)
      (kpi-strip/kpi-strip result)
-     (stale-banner (and stale? (not running?)))
+     (stale-banner stale-notice? positions-missing?)
+     (other-account-banner other-accounts-result?)
+     (gave-up-banner (and gave-up-on-holdings? (not stale-notice?)))
      (if loading?
        (scenario-loading-state scenario-id)
        (tab-body model))]))

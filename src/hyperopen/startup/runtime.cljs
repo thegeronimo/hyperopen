@@ -8,6 +8,7 @@
             [hyperopen.startup.runtime.account-bootstrap :as account-bootstrap]
             [hyperopen.startup.runtime.support :as support]
             [hyperopen.startup.route-refresh :as route-refresh]
+            [hyperopen.subaccounts.saved-selection :as saved-selection]
             [hyperopen.wallet.address-watcher :as address-watcher]))
 (defn default-startup-runtime-state
   []
@@ -257,6 +258,16 @@
                              new-address))]
       (dispatch! store nil effects))))
 
+(defn- request-saved-subaccount!
+  "Has the wallet's subaccounts loaded before the WebSocket first connects when
+   one of them is about to replace the shown account."
+  [{:keys [store dispatch! local-storage-get]
+    :or {local-storage-get platform/local-storage-get}}
+   address]
+  (when (and (fn? dispatch!)
+             (saved-selection/pending? @store address local-storage-get))
+    (dispatch! store nil [[:effects/api-load-subaccounts]])))
+
 (defn install-address-handlers!
   [{:keys [store
            bootstrap-account-data!
@@ -288,6 +299,7 @@
     (start-watching! store))
   (add-handler! (create-user-handler subscribe-user! unsubscribe-user!))
   (let [on-address-changed (fn [new-address]
+                             (account-bootstrap/forget-bootstrapped-account! deps)
                              (if new-address
                                (bootstrap-account-data! new-address)
                                (clear-disconnected-account-state! deps))
@@ -296,7 +308,9 @@
      (if (fn? start-visible-account-surfaces!)
        (address-handler-reify on-address-changed
                               address-handler-name
-                              start-visible-account-surfaces!)
+                              (fn [address]
+                                (start-visible-account-surfaces! address)
+                                (request-saved-subaccount! deps address)))
        (address-handler-reify on-address-changed address-handler-name))))
   (when sync-current-address-on-install?
     (sync-current-address! store)))

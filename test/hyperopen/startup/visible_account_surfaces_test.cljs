@@ -7,7 +7,8 @@
             [hyperopen.platform :as platform]
             [hyperopen.startup.runtime :as startup-runtime]
             [hyperopen.subaccounts.actions :as subaccounts-actions]
-            [hyperopen.wallet.address-watcher :as watcher]))
+            [hyperopen.wallet.address-watcher :as watcher]
+            [hyperopen.websocket.user-runtime.subscriptions :as user-subscriptions]))
 
 (def ^:private address-a
   "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
@@ -51,9 +52,11 @@
 
 (defn- start-app!
   "The real address watcher and startup functions. Requests are recorded;
-   `respond` returns what each one gives back. `saved-subaccounts` are the ones
-   the browser remembers, by wallet."
-  [{:keys [address path tab respond set-timeout-fn saved-subaccounts account-context]
+   `respond` returns what each one gives back; the scheduled repeats wait in
+   `:repeats` as `[surface failures ask-again!]`. `saved-subaccounts` are the
+   ones the browser remembers, by wallet. `dispatch!` gets what the page asks
+   for itself."
+  [{:keys [address path tab respond set-timeout-fn saved-subaccounts account-context dispatch!]
     :or {path "/portfolio"
          tab :performance-metrics
          respond (constantly nil)}}]
@@ -62,8 +65,10 @@
                      :router {:path path}
                      :portfolio-ui {:account-info-tab tab}})
         requests (atom [])
+        repeats (atom [])
         storage (update-keys saved-subaccounts subaccounts-actions/selected-subaccount-storage-key)
         deps (merge {:store store
+                     :dispatch! dispatch!
                      :local-storage-get #(get storage %)
                      :startup-runtime (atom (startup-runtime/default-startup-runtime-state))
                      :log-fn (fn [& _] nil)
@@ -73,7 +78,10 @@
                      :remove-handler! watcher/remove-handler!
                      :sync-current-address! watcher/sync-current-address!
                      :create-user-handler (fn [& _]
-                                            (startup-runtime/reify-address-handler (fn [_] nil) "user"))
+                                            (user-subscriptions/create-user-handler
+                                             (fn [_] nil) (fn [_] nil)))
+                     :schedule-surface-retry! (fn [& repeat] (swap! repeats conj (vec repeat)))
+                     :cancel-surface-retries! #(reset! repeats [])
                      :fetch-historical-orders! (fn [& _]
                                                  (swap! requests conj [:order-history
                                                                        (account-context/effective-account-address @store)])
@@ -93,7 +101,8 @@
             :start-visible-account-surfaces! #(startup-runtime/start-visible-account-surfaces! (with-address %))))
     {:store store
      :deps deps
-     :requests requests}))
+     :requests requests
+     :repeats repeats}))
 
 (defn- take-requests!
   [{:keys [requests]}]
@@ -224,6 +233,38 @@
         (is (= (requests-for address-b portfolio-page-order) (take-requests! app)))
         (is (nil? (shown-owner app)))))))
 
+(deftest an-account-shown-again-after-an-outage-is-loaded-in-full-test
+  (doseq [in-between [address-b nil]]
+    (testing (or in-between "no account")
+      (reset-watcher-state!)
+      (with-recorded-timers
+        (fn [_timers]
+          (let [app (start-app! {:address address-a})]
+            (watcher/on-websocket-connected!)
+            (watcher/on-websocket-disconnected!)
+            (choose-account! app in-between)
+            (take-requests! app)
+            (choose-account! app address-a)
+            (is (= [] (take-requests! app)))
+            (watcher/on-websocket-connected!)
+            (is (= (requests-for address-a portfolio-page-order) (take-requests! app))
+                "answers that arrived in between were dropped")))))))
+
+(deftest an-answer-that-arrives-during-an-outage-does-not-stay-under-another-account-test
+  (with-recorded-timers
+    (fn [_timers]
+      (let [app (start-app! {:address address-a})]
+        (watcher/on-websocket-connected!)
+        (choose-account! app address-b)
+        (watcher/on-websocket-disconnected!)
+        (choose-account! app address-a)
+        (answer! app address-a)
+        (choose-account! app address-b)
+        (take-requests! app)
+        (watcher/on-websocket-connected!)
+        (is (= (requests-for address-b portfolio-page-order) (take-requests! app)))
+        (is (nil? (shown-owner app)))))))
+
 (defn- failing
   [failures]
   (fn [surface address]
@@ -245,6 +286,28 @@
          (is (= (requests-for address-a [:abstraction :vault-equities :fees])
                 (take-requests! app)))
          (done))
+       0))))
+
+(deftest failed-early-requests-are-asked-again-until-the-connection-asks-for-them-test
+  (async done
+    (let [{:keys [repeats] :as app} (start-app! {:address address-a
+                                                 :respond (failing #{[:fees address-a]})
+                                                 :set-timeout-fn (fn [& _] nil)})
+          waiting #(mapv (fn [[surface failures]] [surface failures]) @repeats)]
+      (take-requests! app)
+      (js/setTimeout
+       (fn []
+         (is (= [[:fees 1]] (waiting)))
+         ((peek (peek @repeats)))
+         (is (= (requests-for address-a [:fees]) (take-requests! app)))
+         (js/setTimeout
+          (fn []
+            (is (= [[:fees 1] [:fees 2]] (waiting)))
+            (watcher/on-websocket-connected!)
+            (is (= [] (waiting)))
+            (is (= (requests-for address-a [:fees]) (take-requests! app)))
+            (done))
+          0))
        0))))
 
 (deftest a-failure-for-the-previous-account-does-not-repeat-requests-for-the-next-test
@@ -278,7 +341,7 @@
 (deftest a-saved-subaccount-is-not-preceded-by-its-master-account-test
   (with-recorded-timers
     (fn [_timers]
-      (testing "the wallet's own account waits for the connection, as the subaccounts do"
+      (testing "the wallet's own account waits for the connection"
         (let [app (start-app! {:address address-a :saved-subaccounts {address-a address-b}})]
           (is (= [] (take-requests! app)))
           (watcher/on-websocket-connected!)
@@ -298,6 +361,46 @@
             (is (= (requests-for (shown-account app) portfolio-page-order)
                    (take-requests! app)))))))))
 
+(deftest a-saved-subaccount-is-asked-for-before-the-websocket-connects-test
+  (let [asked-for (fn [app]
+                    (let [dispatched (atom [])]
+                      (reset-watcher-state!)
+                      [(start-app! (merge {:address address-a
+                                           :saved-subaccounts {address-a address-b}
+                                           :dispatch! (fn [_store _event effects]
+                                                        (swap! dispatched conj effects))}
+                                          app))
+                       dispatched]))]
+    (doseq [path ["/portfolio" "/portfolio/optimize/new" "/trade"]]
+      (let [[app dispatched] (asked-for {:path path})]
+        (is (= [[[:effects/api-load-subaccounts]]] @dispatched) path)
+        (choose-account! app nil)
+        (is (= 1 (count @dispatched)) path)))
+    (doseq [[label app] [["nothing saved" {:saved-subaccounts {}}]
+                         ["back to its master account" {:saved-subaccounts {address-a ""}}]
+                         ["no wallet" {:address nil}]
+                         ["a trader's page" {:path (str "/portfolio/trader/" address-b)}]
+                         ["already loaded" {:account-context
+                                            {:subaccounts {:selection-loaded? true
+                                                           :loaded-for-owner address-a}}}]]]
+      (is (= [] @(second (asked-for app))) label))))
+
+(deftest the-data-of-a-saved-subaccount-do-not-wait-for-the-websocket-test
+  (with-recorded-timers
+    (fn [_timers]
+      (let [app (start-app! {:address address-a :saved-subaccounts {address-a address-b}})]
+        (swap! (:store app) assoc-in [:account-context :subaccounts]
+               {:rows [{:sub-account-user address-b :master address-a}]
+                :selected-address address-b
+                :selection-loaded? true
+                :loaded-for-owner address-a})
+        (is (= address-b (shown-account app)))
+        (is (= (requests-for address-b portfolio-page-order) (take-requests! app)))
+        (answer! app address-b)
+        (watcher/on-websocket-connected!)
+        (is (= address-b (shown-owner app)) "what has arrived stays")
+        (is (= [] (filterv #(= address-a (second %)) (take-requests! app))))))))
+
 (def ^:private event-gen
   (gen/frequency
    [[4 (gen/fmap (fn [address] [:choose address]) (gen/elements [nil address-a address-b]))]
@@ -307,7 +410,8 @@
                                 (str "/portfolio/trader/" address-b)]))]
     [1 (gen/return [:sign-out])]
     [3 (gen/return [:answer])]
-    [1 (gen/return [:connect])]]))
+    [1 (gen/return [:connect])]
+    [1 (gen/return [:disconnect])]]))
 
 (defn- apply-event!
   [app {:keys [address in-flight] :as model} [kind value]]
@@ -317,15 +421,19 @@
     :sign-out (sign-out! app)
     :answer (when (contains? in-flight address)
               (answer! app address))
-    :connect (watcher/on-websocket-connected!))
+    :connect (watcher/on-websocket-connected!)
+    :disconnect (watcher/on-websocket-disconnected!))
   (let [shown (shown-account app)]
     (cond-> (assoc model :address shown)
+      (= :connect kind) (assoc :connected-before? true :outage? false)
+      (= :disconnect kind) (assoc :outage? (true? (:connected-before? model)))
       (= :answer kind) (update :in-flight disj address)
       (not= shown address) (assoc :asked #{}))))
 
 (defn- step
   "Applies one event. nil when it breaks a rule: a surface is asked for at most
-   once per stay on an account, and the store never holds another account's data."
+   once per stay on an account, and the store holds no other account's data
+   except during an outage."
   [app model event]
   (let [{:keys [address asked] :as model*} (apply-event! app model event)
         sent (remove #(= :order-history (first %)) (take-requests! app))
@@ -333,7 +441,7 @@
     (when (and (every? #(= address (second %)) sent)
                (= (count sent) (count (distinct sent)))
                (not-any? asked sent)
-               (or (nil? owner) (= owner address)))
+               (or (nil? owner) (= owner address) (:outage? model*)))
       (cond-> (update model* :asked into sent)
         (some #{[:portfolio address]} sent) (update :in-flight conj address)))))
 
@@ -356,7 +464,7 @@
              (or (= address owner)
                  (and (nil? owner) (contains? in-flight address))))))))
 
-(deftest account-and-page-changes-around-the-first-connection-never-mix-accounts-or-repeat-requests-property-test
+(deftest account-page-and-connection-changes-never-mix-accounts-or-repeat-requests-property-test
   (let [result (tc/quick-check 400 (prop/for-all [events (gen/vector event-gen 1 14)]
                                      (replay-holds? events)))]
     (is (true? (:pass? result)) (pr-str (get-in result [:shrunk :smallest])))))

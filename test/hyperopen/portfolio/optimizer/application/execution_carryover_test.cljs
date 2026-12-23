@@ -52,6 +52,43 @@
                        entries)))
         "hydrated book -> only oids still on the book survive")))
 
+(deftest working-orders-are-only-canceled-for-their-own-account-test
+  (let [wallet "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        subaccount "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        run (fn [attempt-id address oid]
+              {:attempt-id attempt-id
+               :account-address address
+               :rows [(resting-ledger-row oid 42)]})
+        twap (-> (run "exec_3" wallet 0)
+                 (assoc-in [:rows 0 :response :response :data] {:status {:running {:twapId 9}}}))
+        remembered (-> [{:oid 1 :asset-id 7}]
+                       (carryover/record-resting-carryover (run "exec_1" wallet 2))
+                       (carryover/record-resting-carryover twap)
+                       (carryover/record-resting-carryover (run "exec_2" subaccount 3)))
+        ids-for (fn [state]
+                  (mapv #(or (:oid %) [:twap (:twap-id %)])
+                        (carryover/live-resting-carryover state remembered)))
+        own {:wallet {:address wallet}}
+        selected (assoc-in own [:account-context :subaccounts]
+                           {:selected-address subaccount
+                            :rows [{:sub-account-user subaccount :master wallet}]})]
+    (is (= [1 2 [:twap 9]] (ids-for own)) "what notes no account is anybody's")
+    (is (= [1 3] (ids-for selected)))
+    (is (= [1 2 [:twap 9]]
+           (ids-for (assoc-in own [:account-context :spectate-mode]
+                              {:active? true :address subaccount})))
+        "orders are charged to the wallet, whoever it watches")
+    (is (= [1 2 [:twap 9] 3] (ids-for {})) "without a trading account")
+    (is (= [1 2 [:twap 9]]
+           (mapv #(or (:oid %) [:twap (:twap-id %)])
+                 (carryover/record-resting-carryover
+                  remembered
+                  {:attempt-id "exec_4"
+                   :account-address subaccount
+                   :cancellations {:status :ok :oids [3]}
+                   :rows []})))
+        "the subaccount's next run forgets its own only")))
+
 (deftest carryover-cancels-splits-wire-ready-from-unresolved-test
   (let [{:keys [cancels unresolved]}
         (carryover/carryover-cancels [{:oid 111 :asset-id 7}

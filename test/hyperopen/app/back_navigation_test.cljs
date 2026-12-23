@@ -26,10 +26,10 @@
                                     @dispatched))))
               paths)))))
 
-(deftest back-to-an-untouched-scenario-restores-the-draft-test
+(deftest a-page-load-and-back-restore-the-draft-of-an-untouched-scenario-test
   (doseq [draft [nil (optimizer-defaults/default-draft)]
           optimizer-page [new-scenario "/portfolio/optimize"]]
-    (is (= [false false true]
+    (is (= [true false true]
            (visits-that-restore-the-draft
             draft [optimizer-page "/portfolio" optimizer-page])))))
 

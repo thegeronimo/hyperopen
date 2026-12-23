@@ -112,9 +112,11 @@
   (reset! route-view-cache nil))
 
 (defn- inputs-outside-state
-  []
+  [state]
   {:hover-active? (chart-hover-state/surface-hover-active? :portfolio)
-   :viewport-size [(.-innerWidth js/globalThis) (.-innerHeight js/globalThis)]})
+   :viewport-size [(.-innerWidth js/globalThis) (.-innerHeight js/globalThis)]
+   :popover-anchors [(volume-history-popover/page-anchor state)
+                     (fee-schedule-view/page-anchor state)]})
 
 (defn ^:export route-view
   "The page as last built while nothing it shows has changed, rebuilt after at
@@ -122,7 +124,7 @@
   while one of them counts seconds."
   [state]
   (let [now-ms (platform/now-ms)
-        outside (inputs-outside-state)
+        outside (inputs-outside-state state)
         cached @route-view-cache
         max-age-ms (if (page-inputs/running-clock-shown? state)
                      max-running-clock-age-ms

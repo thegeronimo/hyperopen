@@ -124,7 +124,8 @@
   (reify
     address-watcher/IAddressChangeHandler
     (on-address-changed [_ old-address new-address]
-      (when old-address
+      (when (and old-address
+                 (not= old-address new-address))
         (unsubscribe-fn old-address))
       (when new-address
         (subscribe-fn new-address)))

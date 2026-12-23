@@ -128,6 +128,15 @@
          :viewport-width (some-> js/globalThis .-innerWidth)
          :viewport-height (some-> js/globalThis .-innerHeight)}))))
 
+(defn page-anchor
+  "Where the trigger stands in the page while the open popover is placed by it.
+  Nil when the popover is closed or its place is stored."
+  [state]
+  (when (and (get-in state [:portfolio-ui :volume-history-open?])
+             (not (anchored-popover/complete-anchor?
+                   (get-in state [:portfolio-ui :volume-history-anchor]))))
+    (trigger-anchor-bounds)))
+
 (defn- popover-style
   [anchor]
   (let [anchor* (if (anchored-popover/complete-anchor? anchor)

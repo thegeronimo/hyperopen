@@ -353,11 +353,12 @@ async function interceptSubaccountsApi(page, options = {}) {
       return;
     }
 
-    if (payload?.type === "spotMeta") {
+    if (payload?.type === "spotMeta" || payload?.type === "spotMetaAndAssetCtxs") {
+      const spotMeta = { tokens: spotMetaTokens, universe: [] };
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ tokens: spotMetaTokens, universe: [] })
+        body: JSON.stringify(payload.type === "spotMeta" ? spotMeta : [spotMeta, []])
       });
       return;
     }

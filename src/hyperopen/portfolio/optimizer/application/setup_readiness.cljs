@@ -1,6 +1,7 @@
 (ns hyperopen.portfolio.optimizer.application.setup-readiness
   (:require [clojure.set :as set]
             [clojure.string :as str]
+            [hyperopen.account.context :as account-context]
             [hyperopen.portfolio.optimizer.application.current-portfolio :as current-portfolio]
             [hyperopen.portfolio.optimizer.application.draft-enrichment :as draft-enrichment]
             [hyperopen.portfolio.optimizer.application.history-loader.calendar :as calendar]
@@ -579,6 +580,7 @@
 (defn build-readiness
   [state]
   (let [draft (get-in state contracts/draft-path)
+        shown-address (account-context/effective-account-address state)
         requested-universe (vec (or (:universe draft) []))
         history-loading? (and (= :loading
                                  (get-in state contracts/history-load-state-status-path))
@@ -588,6 +590,7 @@
        :reason :missing-universe
        :runnable? false
        :request nil
+       :shown-address shown-address
        :warnings []}
       (let [request (with-native-marks state
                       (with-cost-contexts state (build-request state draft)))
@@ -629,6 +632,7 @@
          :runnable? (boolean runnable?)
          :refreshing? (history-refreshing? state)
          :request request
+         :shown-address shown-address
          :blocking-warnings blocking-warnings
          :warnings (into (vec (:warnings request))
                          (universe-duplicates/duplicate-warnings requested-universe))}))))

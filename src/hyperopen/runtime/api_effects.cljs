@@ -45,6 +45,15 @@
                       (swap! store apply-asset-selector-error err))
                     (promise-effects/reject-error err)))))))
 
+(defn- while-shown
+  "`apply-fn`, changing nothing once `address` is no longer the account shown."
+  [address apply-fn]
+  (let [address* (account-context/normalize-address address)]
+    (fn [state & args]
+      (if (= address* (account-context/effective-account-address state))
+        (apply apply-fn state args)
+        state))))
+
 (defn load-user-data!
   [{:keys [store
            address
@@ -61,11 +70,11 @@
       (-> (request-frontend-open-orders! address* {:priority :high})
         (.then (promise-effects/apply-success-and-return
                 store
-                apply-open-orders-success
+                (while-shown address* apply-open-orders-success)
                 nil))
         (.catch (promise-effects/apply-error-and-reject
                  store
-                 apply-open-orders-error)))
+                 (while-shown address* apply-open-orders-error))))
       (-> (request-user-fills! address* {:priority :high})
         (.then (promise-effects/apply-success-and-return
                 store

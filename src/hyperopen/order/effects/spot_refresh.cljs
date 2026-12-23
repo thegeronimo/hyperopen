@@ -35,10 +35,10 @@
   [request]
   {:refresh-spot? (spot-balance-order-mutation? request)})
 
-(defn- active-wallet-address?
+(defn- shown-address?
   [state address]
   (= (account-context/normalize-address address)
-     (account-context/normalize-address (get-in state [:wallet :address]))))
+     (account-context/effective-account-address state)))
 
 (defn refresh-spot-clearinghouse-snapshot!
   [store address opts]
@@ -46,13 +46,13 @@
       (.then (fn [data]
                (swap! store
                       (fn [state]
-                        (if (active-wallet-address? state address)
+                        (if (shown-address? state address)
                           (api-projections/apply-spot-balances-success state data)
                           state)))))
       (.catch (fn [err]
                 (swap! store
                        (fn [state]
-                         (if (active-wallet-address? state address)
+                         (if (shown-address? state address)
                            (api-projections/apply-spot-balances-error state err)
                            state)))
                 (telemetry/log! "Error refreshing spot clearinghouse state after order mutation:" err)))))

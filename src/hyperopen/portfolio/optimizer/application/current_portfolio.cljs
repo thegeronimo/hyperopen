@@ -70,7 +70,7 @@
                (not (neg? value)))
       value)))
 
-(defn- market-mark-price
+(defn market-mark-price
   [market]
   (some (fn [k]
           (let [value (parse-number (get market k))]
@@ -120,24 +120,6 @@
       (get-in state [:spot :clearinghouseState :balances])
       (get-in state [:spot :balances])
       []))
-
-(defn holdings-sources-signature
-  "Cheap per-source availability slices (no snapshot build). Store watchers
-  re-attempt the holdings preseed on EACH source's false->true transition: the
-  spot balances routinely land before the perp clearinghouse snapshot, and a
-  single any-source trigger would be consumed by the spot arrival while the perp
-  book — usually the seedable part — is still in flight."
-  [state]
-  {:perp? (some? (clearinghouse-state state))
-   :spot? (boolean (seq (spot-balances state)))})
-
-(defn holdings-source-arrived?
-  "True when `new-state` gained a holdings source `old-state` did not have."
-  [old-state new-state]
-  (let [old-sig (holdings-sources-signature old-state)
-        new-sig (holdings-sources-signature new-state)]
-    (boolean (or (and (:perp? new-sig) (not (:perp? old-sig)))
-                 (and (:spot? new-sig) (not (:spot? old-sig)))))))
 
 (defn- position-rows
   [state]

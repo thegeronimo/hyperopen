@@ -2,6 +2,7 @@
   (:require [cljs.test :refer-macros [async deftest is]]
             [hyperopen.api.default :as api]
             [hyperopen.account.history.effects :as account-history-effects]
+            [hyperopen.account.surface-retry :as surface-retry]
             [hyperopen.runtime.state :as runtime-state]
             [hyperopen.startup.collaborators :as collaborators]
             [hyperopen.websocket.active-asset-ctx :as active-ctx]
@@ -22,6 +23,10 @@
                     (:get-request-stats deps)))
     (is (identical? account-history-effects/fetch-and-merge-funding-history!
                     (:fetch-and-merge-funding-history! deps)))
+    (is (identical? surface-retry/schedule!
+                    (:schedule-surface-retry! deps)))
+    (is (identical? surface-retry/cancel-all!
+                    (:cancel-surface-retries! deps)))
     (is (identical? ws-client/init-connection!
                     (:init-connection! deps)))))
 

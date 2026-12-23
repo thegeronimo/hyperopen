@@ -131,6 +131,17 @@
          :loading? true
          :error nil}))))
 
+(defn- selection-still-loaded?
+  "Whether the subaccounts of `master-address` count as loaded, or not loadable,
+  while they are asked for again. Never with a subaccount selected: without its row
+  the master account is shown in its place."
+  [state master-address]
+  (let [{:keys [loaded-for-owner selection-loaded? selected-address]}
+        (get-in state [:account-context :subaccounts])]
+    (and (= master-address loaded-for-owner)
+         (true? selection-loaded?)
+         (nil? selected-address))))
+
 (defn- load-route-path-values
   [state master-address]
   (if (seq master-address)
@@ -153,7 +164,8 @@
      [[:account-context :subaccounts :transfer-token] "USDC"]
      [[:account-context :subaccounts :transfer-token-menu-open?] false]
      [[:account-context :subaccounts :show-zero-balances?] false]
-     [[:account-context :subaccounts :selection-loaded?] false]]
+     [[:account-context :subaccounts :selection-loaded?]
+      (selection-still-loaded? state master-address)]]
     [[[:account-context :subaccounts :status] :idle]
      [[:account-context :subaccounts :loaded-for-owner] nil]
      [[:account-context :subaccounts :owner-mode] nil]
@@ -218,6 +230,8 @@
         missing-owner-message]]
       (cond-> [[:effects/save-many [[[:account-context :subaccounts :refreshing?] true]
                                     [[:account-context :subaccounts :loaded-for-owner] master-address]
+                                    [[:account-context :subaccounts :selection-loaded?]
+                                     (selection-still-loaded? state master-address)]
                                     [[:account-context :subaccounts :owner-mode]
                                      (owner-mode-record state master-address)]
                                     [[:account-context :subaccounts :owner-snapshot]

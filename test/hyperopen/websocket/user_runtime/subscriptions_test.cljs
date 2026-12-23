@@ -238,6 +238,15 @@
     (is (= "user-ws-subscription-handler"
            (address-watcher/get-handler-name handler)))))
 
+(deftest user-handler-keeps-the-streams-of-an-account-that-is-shown-again-test
+  (let [address "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        calls (atom [])
+        handler (subscriptions-runtime/create-user-handler
+                 #(swap! calls conj [:subscribe %])
+                 #(swap! calls conj [:unsubscribe %]))]
+    (address-watcher/on-address-changed handler address address)
+    (is (= [[:subscribe address]] @calls))))
+
 (deftest user-handler-watched-value-disables-trader-portfolio-routes-test
   (let [address "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         handler (subscriptions-runtime/create-user-handler

@@ -236,7 +236,7 @@
       (is (identical? api-projections/apply-vault-ledger-updates-success
                       (get-in captured [:ledger-updates :apply-vault-ledger-updates-success])))
       (is (identical? api-projections/apply-vault-ledger-updates-error
-                      (get-in captured [:ledger-updates :apply-vault-ledger-updates-error])))))
+                      (get-in captured [:ledger-updates :apply-vault-ledger-updates-error]))))))
 
 (deftest vault-preview-persist-helper-delegates-only-when-route-module-hook-is-loaded-test
   (let [calls (atom [])]
@@ -281,7 +281,7 @@
 
       (is (= store (:store custom-deps)))
       (is (= request (:request custom-deps)))
-      (is (identical? custom-show-toast! (:show-toast! custom-deps)))))))
+      (is (identical? custom-show-toast! (:show-toast! custom-deps))))))
 
 (deftest vault-submit-adapter-refreshes-vault-equity-through-the-route-override-seam-test
   (let [store (atom {})

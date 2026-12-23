@@ -62,6 +62,16 @@
                           (element-anchor-bounds restore-selector))]
     (or fallback-anchor stored-anchor)))
 
+(defn page-anchor
+  "Where the trigger stands in the page while the open popover is placed by it.
+  Nil when the popover is closed or its place is stored."
+  [state]
+  (when (and (get-in state [:portfolio-ui :fee-schedule-open?])
+             (not (complete-layout-anchor?
+                   (with-current-viewport
+                    (get-in state [:portfolio-ui :fee-schedule-anchor])))))
+    (element-anchor-bounds restore-selector)))
+
 (defn- close-icon []
   [:svg {:viewBox "0 0 20 20"
          :class ["h-4" "w-4"]

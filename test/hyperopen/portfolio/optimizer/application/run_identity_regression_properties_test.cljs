@@ -123,6 +123,42 @@
                          (false? (boolean (workspace-vm/scenario-stale? state readiness)))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
+(def ^:private shown-address
+  "0x1111111111111111111111111111111111111111")
+
+(defn- made-for
+  "`ctx` with a run that notes `run-account`, shown to `shown-address`."
+  [ctx run-account]
+  (let [note #(cond-> %
+                (:request %) (assoc-in [:request :current-portfolio :address] run-account)
+                (:input-signature %) (assoc-in [:input-signature :current-portfolio :address]
+                                               run-account))]
+    (-> ctx
+        (assoc-in [:readiness :shown-address] shown-address)
+        (update-in [:run-state :request-signature] note)
+        (update-in [:last-successful-run :request-signature] note))))
+
+(deftest completed-run-of-another-account-is-never-current-property-test
+  (let [result (tc/quick-check
+                150
+                (prop/for-all [{:keys [ctx]} completed-ctx-gen
+                               run-account (gen/elements
+                                            [shown-address
+                                             "0x2222222222222222222222222222222222222222"
+                                             nil])]
+                  (let [ctx* (made-for ctx run-account)
+                        state (ctx->state ctx*)
+                        readiness (:readiness ctx*)
+                        own? (= shown-address run-account)]
+                    (and (= own? (boolean (run-identity/completed-run? ctx*)))
+                         (= own? (boolean (run-identity/current-solved-run? ctx*)))
+                         (= own? (not (run-identity/stale-run? ctx*)))
+                         (= own? (not (run-identity/completed-for-other-account? ctx*)))
+                         (= own? (boolean (workspace-vm/current-result? state readiness)))
+                         (= own? (not (workspace-vm/scenario-stale? state readiness)))
+                         (= own? (not (workspace-vm/other-accounts-result? state readiness)))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
 (deftest completed-run-requires-matching-optimizer-inputs-and-scenario-property-test
   (let [result (tc/quick-check
                 150

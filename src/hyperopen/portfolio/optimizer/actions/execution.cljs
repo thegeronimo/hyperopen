@@ -3,6 +3,7 @@
             [hyperopen.margin-rec.state :as margin-rec-state]
             [hyperopen.portfolio.optimizer.actions.common :as common]
             [hyperopen.portfolio.optimizer.application.execution :as execution]
+            [hyperopen.portfolio.optimizer.application.execution-account :as execution-account]
             [hyperopen.portfolio.optimizer.application.execution-amend :as execution-amend]
             [hyperopen.portfolio.optimizer.application.execution-carryover :as carryover]
             [hyperopen.portfolio.optimizer.application.execution-cloid :as cloid]
@@ -38,6 +39,19 @@
            :run-state (get-in state contracts/run-state-path)
            :running? (optimizer-running? state)
            :last-successful-run last-successful-run}))))
+
+(defn- new-plan-refusal
+  "Why the staged `plan` is not sent now, or nil. Its recommendation must hold."
+  [state plan]
+  (execution-account/send-refusal
+   state
+   {:plan plan
+    :stale-message (when (stale-recommendation? state)
+                     stale-recommendation-message)}))
+
+(defn- refuse
+  [message]
+  [[:effects/save contracts/execution-modal-error-path message]])
 
 (def ^:private phase-path (conj contracts/execution-modal-path :phase))
 (def ^:private default-order-type-path
@@ -85,13 +99,14 @@
          preview (:rebalance-preview result)]
      (when (and (= :solved (:status result))
                 (map? preview))
-       (let [plan (execution/build-execution-plan
-                   {:scenario-id (common/current-scenario-id state)
-                    :rebalance-preview preview
-                    :execution-assumptions (get-in state
-                                                   contracts/draft-execution-assumptions-path)
-                    :mutations-blocked-message
-                    (account-context/mutations-blocked-message state)})]
+       (let [plan (assoc (execution/build-execution-plan
+                          {:scenario-id (common/current-scenario-id state)
+                           :rebalance-preview preview
+                           :execution-assumptions (get-in state
+                                                          contracts/draft-execution-assumptions-path)
+                           :mutations-blocked-message
+                           (account-context/mutations-blocked-message state)})
+                         :account-address (execution-account/sized-for state last-successful-run))]
          (if (and (not (:execution-disabled? plan))
                   (stale-recommendation? state))
            (assoc plan
@@ -169,14 +184,16 @@
   "Pre-submit phase toggle: :armed asks for a second confirm, :staged returns to the
   default order-type selector. Clears any stale confirm-time error. Arming a stale
   recommendation is refused (the surface stays :staged with a re-run prompt) so a plan
-  computed from since-edited inputs can never reach the live-commit button."
+  computed from since-edited inputs can never reach the live-commit button. So is
+  arming whatever else confirm would refuse to send."
   [state phase]
-  (let [arm? (= :armed (keyword phase))]
-    (if (and arm? (stale-recommendation? state))
-      [[:effects/save phase-path :staged]
-       [:effects/save contracts/execution-modal-error-path stale-recommendation-message]]
-      [[:effects/save phase-path (if arm? :armed :staged)]
-       [:effects/save contracts/execution-modal-error-path nil]])))
+  (let [arm? (= :armed (keyword phase))
+        refusal (when arm?
+                  (new-plan-refusal
+                   state
+                   (get-in state (conj contracts/execution-modal-path :plan))))]
+    [[:effects/save phase-path (if (and arm? (nil? refusal)) :armed :staged)]
+     [:effects/save contracts/execution-modal-error-path refusal]]))
 
 (defn set-portfolio-optimizer-execution-default-order-type
   [_state order-type]
@@ -226,7 +243,8 @@
   one the app has.
 
   No-ops unless the surface is still pre-commit and idle: an armed, submitting, or
-  post-run plan must never change under the trader's hands."
+  post-run plan must never change under the trader's hands. The choices made for
+  another account's plan never pass to a plan for the account shown."
   [state]
   (let [modal (get-in state contracts/execution-modal-path)
         run-status (or (get-in state (conj contracts/execution-path :status)) :idle)]
@@ -234,7 +252,8 @@
             (not (map? (:plan modal)))
             (:submitting? modal)
             (not= :idle run-status)
-            (not= :staged (:phase modal)))
+            (not= :staged (:phase modal))
+            (execution-account/not-shown? state (:plan modal)))
       []
       (if-let [plan (staged-plan state (or (get-in state exit-instrument-ids-path) #{}))]
         [[:effects/save (conj contracts/execution-modal-path :plan) plan]]
@@ -252,7 +271,7 @@
   is an explicit per-staging decision. Re-staging drops an :armed surface back to
   :staged: the order set just changed and must be re-reviewed before commit. No-ops
   while submitting or once a run attempt left :idle (the staged plan was already sent;
-  a fresh staging starts from tab re-entry)."
+  a fresh staging starts from tab re-entry), and for another account's plan."
   [state instrument-ids exit?]
   (let [modal (get-in state contracts/execution-modal-path)
         run-status (or (get-in state (conj contracts/execution-path :status)) :idle)
@@ -262,7 +281,8 @@
     (if (or (not (map? (:plan modal)))
             (:submitting? modal)
             (not= :idle run-status)
-            (empty? ids))
+            (empty? ids)
+            (execution-account/not-shown? state (:plan modal)))
       []
       (let [exits (or (get-in state exit-instrument-ids-path) #{})
             exits* (if exit?
@@ -281,7 +301,8 @@
   re-seeds it: ON recomputes the candidate set (which also clears any manual per-row
   reverts — the preference is the source of truth when toggled), OFF returns every
   auto-staged close to a held row. Mirrors the margin-rec settings persistence
-  pattern (projection save + local-storage-set-json)."
+  pattern (projection save + local-storage-set-json). No-ops for another account's
+  plan, which is not re-seeded and would contradict the preference."
   [state enabled?]
   (let [enabled?* (boolean enabled?)
         settings (trading-settings/normalize-state
@@ -295,8 +316,14 @@
         restage? (and (map? (:plan modal))
                       (not (:submitting? modal))
                       (= :idle run-status))]
-    (if-not restage?
+    (cond
+      (execution-account/not-shown? state (:plan modal))
+      []
+
+      (not restage?)
       persist
+
+      :else
       (let [base-plan (staged-plan state #{})
             exits (if (and enabled?* (map? base-plan))
                     (auto-exit-candidate-ids
@@ -396,6 +423,7 @@
                  :overrides (:overrides modal)
                  :params (:params modal)}))
         ready-count (get-in plan [:summary :ready-count])
+        refusal (new-plan-refusal state plan)
         agent-status (get-in state [:wallet :agent :status])]
     (cond
       (not (map? plan))
@@ -404,16 +432,8 @@
       (:submitting? modal)
       []
 
-      (:execution-disabled? plan)
-      [[:effects/save
-        contracts/execution-modal-error-path
-        (or (:disabled-message plan)
-            "Execution is disabled for this scenario.")]]
-
-      (stale-recommendation? state)
-      [[:effects/save
-        contracts/execution-modal-error-path
-        stale-recommendation-message]]
+      (some? refusal)
+      (refuse refusal)
 
       (not (pos? (or ready-count 0)))
       [[:effects/save
@@ -476,6 +496,7 @@
   (let [modal (get-in state contracts/execution-modal-path)
         plan (:plan modal)
         ledger (last (get-in state contracts/execution-history-path))
+        refusal (execution-account/send-refusal state {:plan plan :ledger ledger})
         agent-status (get-in state [:wallet :agent :status])]
     (cond
       (not (map? plan))
@@ -487,11 +508,8 @@
       (not (map? ledger))
       []
 
-      (:execution-disabled? plan)
-      [[:effects/save
-        contracts/execution-modal-error-path
-        (or (:disabled-message plan)
-            "Execution is disabled for this scenario.")]]
+      (some? refusal)
+      (refuse refusal)
 
       :else
       (let [row (some #(when (= row-id (:row-id %)) %) (:rows ledger))
@@ -547,7 +565,8 @@
   [state]
   (let [modal (get-in state contracts/execution-modal-path)
         plan (:plan modal)
-        ledger (last (get-in state contracts/execution-history-path))]
+        ledger (last (get-in state contracts/execution-history-path))
+        refusal (execution-account/send-refusal state {:plan plan :ledger ledger})]
     (cond
       (not (map? plan))
       []
@@ -558,11 +577,8 @@
       (not (map? ledger))
       []
 
-      (:execution-disabled? plan)
-      [[:effects/save
-        contracts/execution-modal-error-path
-        (or (:disabled-message plan)
-            "Execution is disabled for this scenario.")]]
+      (some? refusal)
+      (refuse refusal)
 
       :else
       (let [resume-plan (execution/build-resume-plan plan ledger)
@@ -583,7 +599,8 @@
   [state]
   (let [modal (get-in state contracts/execution-modal-path)
         plan (:plan modal)
-        ledger (last (get-in state contracts/execution-history-path))]
+        ledger (last (get-in state contracts/execution-history-path))
+        refusal (execution-account/send-refusal state {:plan plan :ledger ledger})]
     (cond
       (not (map? plan))
       []
@@ -594,11 +611,8 @@
       (not (map? ledger))
       []
 
-      (:execution-disabled? plan)
-      [[:effects/save
-        contracts/execution-modal-error-path
-        (or (:disabled-message plan)
-            "Execution is disabled for this scenario.")]]
+      (some? refusal)
+      (refuse refusal)
 
       :else
       (let [revert-plan (execution/build-revert-plan plan ledger)]
@@ -617,13 +631,17 @@
   [state]
   (let [modal (get-in state contracts/execution-modal-path)
         plan (:plan modal)
-        ledger (last (get-in state contracts/execution-history-path))]
+        ledger (last (get-in state contracts/execution-history-path))
+        refusal (execution-account/send-refusal state {:plan plan :ledger ledger})]
     (cond
       (not (map? plan))
       []
 
       (:submitting? modal)
       []
+
+      (some? refusal)
+      (refuse refusal)
 
       :else
       (let [restaged (execution/build-restaged-plan plan ledger 0.5)]

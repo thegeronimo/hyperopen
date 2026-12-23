@@ -274,9 +274,8 @@
                             :defer-trading-indicators? page-load?
                             :defer-account-surfaces? page-load?
                             :defer-account-tab-modules? page-load?})
-                          (when-not page-load?
-                            (optimizer-draft-persistence/restore-or-preseed-portfolio-optimizer-draft
-                             state path)))]
+                          (optimizer-draft-persistence/restore-or-preseed-portfolio-optimizer-draft
+                           state path))]
         (reset! defer-initial-trade-module-loads?* false)
         (when (seq effects)
           (nxr/dispatch startup-store nil effects))))))

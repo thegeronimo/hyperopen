@@ -1,5 +1,6 @@
 (ns hyperopen.portfolio.optimizer.application.view-model.scenario
   (:require [clojure.string :as str]
+            [hyperopen.portfolio.optimizer.application.holdings-readiness :as holdings-readiness]
             [hyperopen.portfolio.optimizer.application.instrument-labels :as instrument-labels]
             [hyperopen.portfolio.optimizer.domain.history-assumptions :as history-assumptions]
             [hyperopen.portfolio.optimizer.application.rebalance-preview :as rebalance-preview]
@@ -111,6 +112,8 @@
         run-state (get-in state* contracts/run-state-path)
         running? (or (= :running (:status run-state))
                      progress-running?)
+        positions-missing? (holdings-readiness/positions-missing?
+                            state* (get-in state* contracts/draft-universe-path))
         rerun-blocked-reason (when-not (seq (get-in state
                                              (conj contracts/draft-path :universe)))
                                "Add assets to the universe before rerunning.")]
@@ -123,6 +126,13 @@
      :readiness readiness
      :current-result? (boolean current-result?*)
      :stale? (boolean stale?)
+     :other-accounts-result? (boolean (workspace/other-accounts-result? state* readiness))
+     :positions-missing? positions-missing?
+     :gave-up-on-holdings? (and positions-missing?
+                                (not (or running? loading? rerun-blocked-reason))
+                                (= :failed (:status optimization-progress))
+                                (= (get-in state* contracts/draft-id-path)
+                                   (:scenario-id optimization-progress)))
      :scenario-name (scenario-name state* scenario-id)
      :draft (workspace/optimizer-draft state*)
      :result (:result last-successful-run)

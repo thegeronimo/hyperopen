@@ -41,10 +41,14 @@
                         (swap! store api-projections/apply-user-fees-error owner* err))
                       nil)))))))
 
+(defn- shown-address?
+  [store address]
+  (= address (account-context/effective-account-address @store)))
+
 (defn- refresh-spot-balances!
   [store owner]
   (let [owner* (account-context/normalize-address owner)]
-    (if-not owner*
+    (if-not (and owner* (shown-address? store owner*))
       (js/Promise.resolve nil)
       (do
         (swap! store api-projections/begin-spot-balances-load)
@@ -52,11 +56,11 @@
                                                    {:priority :high
                                                     :dedupe-key [:referrals :spot-balances owner*]})
             (.then (fn [payload]
-                     (when (active-owner-address? store owner*)
+                     (when (shown-address? store owner*)
                        (swap! store api-projections/apply-spot-balances-success payload))
                      payload))
             (.catch (fn [err]
-                      (when (active-owner-address? store owner*)
+                      (when (shown-address? store owner*)
                         (swap! store api-projections/apply-spot-balances-error err))
                       nil)))))))
 

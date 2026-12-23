@@ -462,11 +462,12 @@
                          (.then (fn [rows] {:rows rows :cancellations cancellations})))))
             (.then (fn [{:keys [rows cancellations]}]
                      (let [completed-at-ms (now-ms-fn)
-                           ledger (cond-> (execution-workflow/execution-ledger
-                                           attempt
-                                           started-at-ms
-                                           completed-at-ms
-                                           rows)
+                           ledger (cond-> (assoc (execution-workflow/execution-ledger
+                                                  attempt
+                                                  started-at-ms
+                                                  completed-at-ms
+                                                  rows)
+                                                 :account-address account-address)
                                     (some? cancellations)
                                     (assoc :cancellations cancellations))]
                        (swap! store execution-workflow/apply-execution-ledger ledger)

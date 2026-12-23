@@ -203,6 +203,51 @@
           :new-address nil}
          (:pending-subscription (watcher-state)))))
 
+(deftest an-outage-is-told-to-each-handler-as-one-change-test
+  (let [address-a "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        address-b "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        address-c "0xcccccccccccccccccccccccccccccccccccccccc"
+        store (atom nil)
+        calls (atom [])
+        handler (fn [handler-name watched]
+                  (reify
+                    watcher/IAddressChangeHandler
+                    (on-address-changed [_ old-address new-address]
+                      (swap! calls conj [handler-name old-address new-address]))
+                    (get-handler-name [_] handler-name)
+
+                    watcher/IWatchedValueHandler
+                    (watched-value [_ state] (watched state))))
+        show! #(swap! store assoc-in [:wallet :address] %)]
+    (watcher/add-handler! (handler "streams" #(when (:streams? %) (get-in % [:wallet :address]))))
+    (watcher/add-handler! (handler "account" #(get-in % [:wallet :address])))
+    (watcher/start-watching! store)
+    (doseq [[label told changes]
+            [["the last change concerns one of them"
+              [["streams" address-a nil] ["account" address-a address-b]]
+              [#(show! address-b) #(swap! store assoc :streams? false)]]
+             ["two accounts later"
+              [["streams" address-a address-c] ["account" address-a address-c]]
+              [#(show! address-b) #(show! address-c)]]
+             ["three accounts later"
+              [["streams" address-a nil] ["account" address-a nil]]
+              [#(show! address-b) #(show! address-c) #(show! nil)]]
+             ["back again"
+              [["streams" address-a address-a] ["account" address-a address-a]]
+              [#(show! address-b) #(show! address-a)]]]]
+      (testing label
+        (watcher/on-websocket-connected!)
+        (reset! store (assoc (state-with-address address-a) :streams? true))
+        (reset! calls [])
+        (watcher/on-websocket-disconnected!)
+        (run! #(%) changes)
+        (is (= [] @calls))
+        (watcher/on-websocket-connected!)
+        (is (= told @calls))
+        (watcher/on-websocket-connected!)
+        (is (= told @calls) "it is told once")))
+    (watcher/stop-watching! store)))
+
 (defn- early-recording-handler
   [calls]
   (reify

@@ -476,6 +476,49 @@ async function stubPortfolioLedgerRows(page, rows, observedRequests = []) {
   });
 }
 
+async function stubClassicAccountWithoutHoldings(page) {
+  const context = {
+    funding: "0",
+    openInterest: "1000",
+    prevDayPx: "500",
+    dayNtlVlm: "1000000",
+    oraclePx: "500",
+    markPx: "500",
+    midPx: "500",
+    impactPxs: ["500", "500"]
+  };
+  const perps = [{ name: "BTC", szDecimals: 5, maxLeverage: 40 }, { name: "ETH", szDecimals: 4, maxLeverage: 25 }];
+  const spotMeta = { tokens: [{ name: "USDC", index: 0, szDecimals: 8, weiDecimals: 8 }], universe: [] };
+  const answers = {
+    perpDexs: () => [null, { name: "xyz" }],
+    metaAndAssetCtxs: ({ dex }) => {
+      const universe = dex ? [] : perps;
+      return [{ universe, marginTables: [], collateralToken: 0 }, universe.map(() => context)];
+    },
+    spotMeta: () => spotMeta,
+    spotMetaAndAssetCtxs: () => [spotMeta, []],
+    webData2: () => ({ spotAssetCtxs: [] }),
+    outcomeMeta: () => ({ outcomes: [], questions: [] }),
+    userAbstraction: () => "default",
+    spotClearinghouseState: () => ({ balances: [] }),
+    clearinghouseState: () => ({ marginSummary: { accountValue: "0" }, assetPositions: [] })
+  };
+
+  await page.route("https://api.hyperliquid.xyz/info", async (route) => {
+    const payload = JSON.parse(route.request().postData() || "{}");
+    const answer = answers[payload.type];
+    if (!answer) {
+      await route.fallback();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(answer(payload))
+    });
+  });
+}
+
 function optimizerApiV2HistoryBundleResponse(payload, requestId = "rid-portfolio-prefetch") {
   const requestedIds = payload.instruments.map((instrument) => instrument.client_instrument_id);
   const baseByInstrument = {
@@ -1594,6 +1637,7 @@ test("portfolio optimizer setup turnover cap switch disables and restores cap @r
 });
 
 test("portfolio optimizer From holdings seeds current exposure constraints @regression", async ({ page }) => {
+  await stubClassicAccountWithoutHoldings(page);
   await visitRoute(page, "/portfolio/optimize/new");
   await seedPortfolioWalletAddress(page, "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
   await waitForIdle(page, { quietMs: 800, timeoutMs: 8_000, pollMs: 50 });

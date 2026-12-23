@@ -1,8 +1,20 @@
 (ns hyperopen.views.portfolio.optimize.setup-layout-test
   (:require [cljs.test :refer-macros [deftest is]]
             [clojure.string :as str]
+            [hyperopen.subaccounts.saved-selection :as saved-selection]
             [hyperopen.views.portfolio.optimize.view :as optimize-view]
             [hyperopen.views.portfolio.optimize.setup-layout-fixtures :refer [node-children find-first-node collect-strings node-by-role child-roles node-text click-actions input-actions change-actions keydown-actions day-start-ms summary-from-points class-token-set count-nodes btc-instrument eth-instrument black-litterman-ready-readiness black-litterman-ready-draft black-litterman-empty-readiness black-litterman-empty-draft candle-rows]]))
+
+(deftest setup-takes-no-input-while-the-account-of-the-draft-is-not-settled-test
+  (let [address "0x1111111111111111111111111111111111111111"
+        state {:router {:path "/portfolio/optimize/new"}
+               :wallet {:address address}}
+        locks #(select-keys (second (node-by-role (optimize-view/route-view %)
+                                                  "portfolio-optimizer-setup-route-surface"))
+                            [:inert :aria-busy])]
+    (is (= {:inert nil :aria-busy nil} (locks state)))
+    (is (= {:inert "true" :aria-busy "true"}
+           (locks (saved-selection/note-pending state address true))))))
 
 (deftest setup-new-route-uses-canonical-grid-instead-of-old-left-rail-test
   (let [view-node (optimize-view/route-view

@@ -62,25 +62,27 @@
       (= address* wallet-address*)
       (= address wallet-address))))
 
+(defn- for-active-address
+  "`apply-fn`, changing nothing once `address` is no longer active."
+  [address apply-fn]
+  (fn [state & args]
+    (if (active-wallet-address? state address)
+      (apply apply-fn state args)
+      state)))
+
 (defn- apply-open-orders-success-for-active-address
   [store address dex requested-at-ms]
   (fn [payload]
     (swap! store
-           (fn [state]
-             (if (active-wallet-address? state address)
-               (api-projections/apply-open-orders-success state dex payload requested-at-ms)
-               state)))
+           (for-active-address address api-projections/apply-open-orders-success)
+           dex payload requested-at-ms)
     payload))
 
 (defn- apply-open-orders-error-for-active-address
   [store address]
-  (fn [err]
-    (swap! store
-           (fn [state]
-             (if (active-wallet-address? state address)
-               (api-projections/apply-open-orders-error state err)
-               state)))
-    (promise-effects/reject-error err)))
+  (promise-effects/apply-error-and-reject
+   store
+   (for-active-address address api-projections/apply-open-orders-error)))
 
 (defn- refresh-open-orders-snapshot!
   [store address dex opts]
@@ -109,11 +111,11 @@
   (-> (api/request-clearinghouse-state! address dex opts)
       (.then (promise-effects/apply-success-and-return
               store
-              api-projections/apply-perp-dex-clearinghouse-success
+              (for-active-address address api-projections/apply-perp-dex-clearinghouse-success)
               dex))
       (.catch (promise-effects/apply-error-and-reject
                store
-               api-projections/apply-perp-dex-clearinghouse-error))))
+               (for-active-address address api-projections/apply-perp-dex-clearinghouse-error)))))
 
 (defn- ensure-perp-dex-metadata!
   [store opts]

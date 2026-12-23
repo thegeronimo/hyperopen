@@ -4,7 +4,7 @@
             [hyperopen.platform :as platform]
             [hyperopen.startup.runtime.account-state :as account-state]
             [hyperopen.startup.runtime.support :as support]
-            [hyperopen.subaccounts.actions :as subaccounts-actions]))
+            [hyperopen.subaccounts.saved-selection :as saved-selection]))
 
 (defn- next-order-history-request-id
   [state]
@@ -56,6 +56,11 @@
 (def ^:private left-early-account
   {:address nil})
 
+(defn- cancel-surface-retries!
+  [{:keys [cancel-surface-retries!]}]
+  (when (fn? cancel-surface-retries!)
+    (cancel-surface-retries!)))
+
 (defn clear-disconnected-account-state!
   [{:keys [store
            address
@@ -67,6 +72,7 @@
       (unsubscribe-user! address)))
   (when (fn? stop-user-vault-equity-poller!)
     (stop-user-vault-equity-poller!))
+  (cancel-surface-retries! deps)
   (support/swap-startup-state! deps
                                (fn [startup-state]
                                  (cond-> (assoc startup-state :bootstrapped-address nil)
@@ -84,10 +90,13 @@
    (assoc deps :resolve-current-address account-context/effective-account-address)))
 
 (defn- drop-previous-account!
-  [{:keys [store stop-user-vault-equity-poller!]}]
+  "Clears the account data and notes that those to come are for `address`."
+  [{:keys [store address stop-user-vault-equity-poller!] :as deps}]
   (when (fn? stop-user-vault-equity-poller!)
     (stop-user-vault-equity-poller!))
-  (swap! store account-state/reset-account-surface-state))
+  (cancel-surface-retries! deps)
+  (swap! store #(assoc (account-state/reset-account-surface-state %)
+                       :account-data-for address)))
 
 (defn- note-failed-early-surface!
   [deps address surface]
@@ -96,16 +105,6 @@
                                  (cond-> early-account
                                    (= address (:address early-account))
                                    (update :requested disj surface)))))
-
-(defn- saved-subaccount-pending?
-  "True for the wallet's own account while a subaccount saved in the browser
-   waits to replace it."
-  [state address local-storage-get]
-  (and (nil? (account-context/trader-portfolio-address state))
-       (not (account-context/spectate-mode-active? state))
-       (some? (account-context/normalize-address
-               (local-storage-get
-                (subaccounts-actions/selected-subaccount-storage-key address))))))
 
 (defn start-visible-account-surfaces!
   "Requests what the Portfolio page shows about `address` before the WebSocket
@@ -118,7 +117,7 @@
   (let [state @store
         start? (and (some? address)
                     (account-surface-service/portfolio-page? state)
-                    (not (saved-subaccount-pending? state address local-storage-get)))]
+                    (not (saved-selection/pending? state address local-storage-get)))]
     (when (or start? (:early-account (support/startup-state deps)))
       (support/swap-startup-state! deps assoc :early-account
                                    (if start?
@@ -129,6 +128,12 @@
       (when start?
         (account-surface-service/bootstrap-visible-account-surfaces!
          (assoc deps :on-surface-failed #(note-failed-early-surface! deps address %)))))))
+
+(defn forget-bootstrapped-account!
+  "Has the next `bootstrap-account-data!` start over, for the same account too:
+   answers that arrived while another account was shown are lost."
+  [deps]
+  (support/swap-startup-state! deps assoc :bootstrapped-address nil))
 
 (defn bootstrap-account-data!
   [{:keys [store address fetch-historical-orders!
@@ -147,7 +152,8 @@
         (support/swap-startup-state! deps assoc
                                      :bootstrapped-address address
                                      :early-account nil)
-        (when-not started-early?
+        (if started-early?
+          (cancel-surface-retries! deps)
           (drop-previous-account! deps))
         (when-not portfolio-performance-route?
           (prefetch-order-history! {:store store

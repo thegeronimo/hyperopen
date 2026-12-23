@@ -1,9 +1,11 @@
 (ns hyperopen.account.surface-service
   (:require [hyperopen.account.context :as account-context]
+            [hyperopen.account.surface-arrival :as surface-arrival]
             [hyperopen.account.surface-policy :as surface-policy]
             [hyperopen.platform :as platform]
             [hyperopen.portfolio.actions :as portfolio-actions]
             [hyperopen.portfolio.routes :as portfolio-routes]
+            [hyperopen.staking.actions :as staking-actions]
             [hyperopen.websocket.migration-flags :as migration-flags]))
 
 (def ^:private default-startup-stream-backfill-delay-ms
@@ -49,6 +51,29 @@
       (when (instance? js/Promise request)
         (.catch request (fn [_] nil))))))
 
+(defn- ask-until-answered!
+  "Calls `ask!`. Each time its request fails, tells `on-surface-failed` and has
+   `schedule-surface-retry!` ask again later, for as long as `address` is shown
+   and the state is not `answered?` otherwise, as by a stream."
+  ([deps surface answered? ask!]
+   (ask-until-answered! deps surface answered? ask! 1))
+  ([{:keys [store address resolve-current-address on-surface-failed schedule-surface-retry!]
+     :as deps}
+    surface answered? ask! attempt]
+   (let [request (ask!)]
+     (when (instance? js/Promise request)
+       (.catch request
+               (fn [_]
+                 (call-when-fn! on-surface-failed surface)
+                 (when (active-address? store address resolve-current-address)
+                   (call-when-fn! schedule-surface-retry!
+                                  surface
+                                  attempt
+                                  (fn []
+                                    (when (and (active-address? store address resolve-current-address)
+                                               (not (answered? @store)))
+                                      (ask-until-answered! deps surface answered? ask! (inc attempt))))))))))))
+
 (defn- refresh-dex-open-orders?
   [open-orders-live? refresh-dex-open-orders-when-stream-live?]
   (or (not open-orders-live?)
@@ -61,36 +86,52 @@
       (seq (get-in state [:orders :open-orders-snapshot]))
       (some seq (vals (get-in state [:orders :open-orders-snapshot-by-dex] {})))))
 
+(defn- streamed?
+  [{:keys [address topic surface-hydrated?]} state]
+  (and (surface-policy/topic-usable-for-address? state topic address)
+       (or (not (fn? surface-hydrated?))
+           (surface-hydrated? state))))
+
+(defn- ask-for-streamed-surface!
+  [{:keys [store address topic opts fetch-fn] :as deps}]
+  (when (fn? fetch-fn)
+    (ask-until-answered! deps
+                         topic
+                         #(streamed? deps %)
+                         #(fetch-fn store address (or opts {})))))
+
 (defn schedule-stream-backed-fallback!
+  "Has `fetch-fn` ask for what the stream `topic` has not brought by the end of
+   the delay."
   [{:keys [store
            address
            topic
-           opts
            fetch-fn
-           surface-hydrated?
            startup-stream-backfill-delay-ms
            set-timeout-fn
            resolve-current-address]
-    :or {set-timeout-fn platform/set-timeout!}}]
-  (let [delay-ms (max 0 (or startup-stream-backfill-delay-ms
+    :as deps}]
+  (let [set-timeout-fn (or set-timeout-fn platform/set-timeout!)
+        delay-ms (max 0 (or startup-stream-backfill-delay-ms
                             default-startup-stream-backfill-delay-ms))]
     (when (and (some? store)
                (seq address)
                (string? topic)
-               (fn? fetch-fn))
-      (when-not (and (surface-policy/topic-usable-for-address? @store topic address)
-                     (if (fn? surface-hydrated?)
-                       (surface-hydrated? @store)
-                       true))
-        (set-timeout-fn
-         (fn []
-           (when (active-address? store address resolve-current-address)
-             (when-not (and (surface-policy/topic-usable-for-address? @store topic address)
-                            (if (fn? surface-hydrated?)
-                              (surface-hydrated? @store)
-                              true))
-               (fetch-fn store address (or opts {})))))
-         delay-ms)))))
+               (fn? fetch-fn)
+               (not (streamed? deps @store)))
+      (set-timeout-fn
+       (fn []
+         (when (and (active-address? store address resolve-current-address)
+                    (not (streamed? deps @store)))
+           (ask-for-streamed-surface! deps)))
+       delay-ms))))
+
+(defn- bootstrap-streamed-surface!
+  "Asks for the surface at once, unless its stream can be expected to bring it."
+  [{:keys [store] :as deps}]
+  (if (migration-flags/startup-bootstrap-ws-first-enabled? @store)
+    (schedule-stream-backed-fallback! deps)
+    (ask-for-streamed-surface! deps)))
 
 (defn stage-b-account-bootstrap!
   [{:keys [store
@@ -102,9 +143,14 @@
            fetch-clearinghouse-state!
            set-timeout-fn
            resolve-current-address]
-    :or {set-timeout-fn platform/set-timeout!}}]
+    :or {set-timeout-fn platform/set-timeout!}
+    :as deps}]
   (let [dex-names (surface-policy/normalize-dex-names dexs)
-        stagger-ms (max 0 (or per-dex-stagger-ms 0))]
+        stagger-ms (max 0 (or per-dex-stagger-ms 0))
+        ws-first-enabled? #(migration-flags/startup-bootstrap-ws-first-enabled? %)
+        open-orders-streamed? #(and (ws-first-enabled? %)
+                                    (surface-policy/topic-usable-for-address?
+                                     % "openOrders" address))]
     (when (account-context/user-stream-subscriptions-enabled? @store)
       (call-when-fn! sync-perp-dex-clearinghouse-subscriptions! address dex-names))
     (doseq [[idx dex] (map-indexed vector dex-names)]
@@ -112,22 +158,22 @@
        (fn []
          (when (active-address? store address resolve-current-address)
            (let [state @store
-                 ws-first-enabled? (migration-flags/startup-bootstrap-ws-first-enabled? state)]
+                 venue (surface-arrival/venue-surface dex)]
              (when (and (fn? fetch-frontend-open-orders!)
-                        (or (not ws-first-enabled?)
-                            (not (surface-policy/topic-usable-for-address? state
-                                                                          "openOrders"
-                                                                          address))))
-               (fetch-frontend-open-orders! store address {:dex dex
-                                                           :priority :low}))
+                        (not (open-orders-streamed? state)))
+               (ask-until-answered! deps
+                                    [:open-orders dex]
+                                    open-orders-streamed?
+                                    #(fetch-frontend-open-orders! store address {:dex dex
+                                                                                 :priority :low})))
              (when (and (fn? fetch-clearinghouse-state!)
-                        (or (not ws-first-enabled?)
-                            (not (surface-policy/topic-usable-for-address-and-dex?
-                                  state
-                                  "clearinghouseState"
-                                  address
-                                  dex))))
-               (fetch-clearinghouse-state! store address dex {:priority :low})))))
+                        (not (and (ws-first-enabled? state)
+                                  (surface-policy/topic-usable-for-address-and-dex?
+                                   state "clearinghouseState" address dex))))
+               (ask-until-answered! deps
+                                    venue
+                                    (fn [state] (surface-arrival/answered? state venue))
+                                    #(fetch-clearinghouse-state! store address dex {:priority :low}))))))
        (* stagger-ms (inc idx))))))
 
 (defn- funding-opts-with-priority
@@ -172,100 +218,84 @@
       :staking (call-when-fn! fetch-staking-delegator-summary! store address opts)
       :lending (call-when-fn! fetch-borrow-lend-state! store address opts))))
 
+(defn- repeat-unneeded?
+  "The Staking page asks for the staking summary itself, for the wallet's own
+   account. A repeat for a selected subaccount would replace it."
+  [state surface]
+  (or (surface-arrival/answered? state surface)
+      (and (= :staking surface)
+           (staking-actions/staking-route? (get-in state [:router :path])))))
+
 (defn bootstrap-visible-account-surfaces!
   "Requests what the open page shows about `address`, leaving out the
    `requested-surfaces`. None of it needs the WebSocket. `on-surface-failed` is
    called with each surface whose request fails."
-  [{:keys [store requested-surfaces on-surface-failed] :as deps}]
+  [{:keys [store requested-surfaces] :as deps}]
   (doseq [surface (remove (set requested-surfaces)
                           (if (portfolio-page? @store)
                             portfolio-page-surface-order
                             visible-surface-order))]
-    (let [request (request-visible-account-surface! deps surface)]
-      (when (instance? js/Promise request)
-        (.catch request (fn [_] (call-when-fn! on-surface-failed surface)))))))
+    (ask-until-answered! deps
+                         surface
+                         (fn [state] (repeat-unneeded? state surface))
+                         #(request-visible-account-surface! deps surface))))
 
 (defn- bootstrap-open-orders-and-fills!
-  [{:keys [store
-           address
-           fetch-frontend-open-orders!
-           fetch-user-fills!
-           startup-stream-backfill-delay-ms
-           set-timeout-fn
-           resolve-current-address]}
+  [{:keys [fetch-frontend-open-orders!
+           fetch-user-fills!]
+    :as deps}
    priority]
-  (let [state @store
-        ws-first-enabled? (migration-flags/startup-bootstrap-ws-first-enabled? state)
-        set-timeout-fn* (or set-timeout-fn platform/set-timeout!)
-        open-orders-opts {:priority priority}
-        fills-opts {:priority priority}]
-    (if ws-first-enabled?
-      (do
-        (schedule-stream-backed-fallback!
-         {:store store
-          :address address
-          :topic "openOrders"
-          :fetch-fn fetch-frontend-open-orders!
-          :opts open-orders-opts
-          :surface-hydrated? open-orders-surface-hydrated?
-          :startup-stream-backfill-delay-ms startup-stream-backfill-delay-ms
-          :set-timeout-fn set-timeout-fn*
-          :resolve-current-address resolve-current-address})
-        (schedule-stream-backed-fallback!
-         {:store store
-          :address address
-          :topic "userFills"
-          :fetch-fn fetch-user-fills!
-          :opts fills-opts
-          :startup-stream-backfill-delay-ms startup-stream-backfill-delay-ms
-          :set-timeout-fn set-timeout-fn*
-          :resolve-current-address resolve-current-address}))
-      (do
-        (call-when-fn! fetch-frontend-open-orders! store address open-orders-opts)
-        (call-when-fn! fetch-user-fills! store address fills-opts)))))
+  (let [opts {:priority priority}]
+    (bootstrap-streamed-surface!
+     (assoc deps
+            :topic "openOrders"
+            :fetch-fn fetch-frontend-open-orders!
+            :opts opts
+            :surface-hydrated? open-orders-surface-hydrated?))
+    (bootstrap-streamed-surface!
+     (assoc deps
+            :topic "userFills"
+            :fetch-fn fetch-user-fills!
+            :opts opts))))
 
 (defn- bootstrap-funding-history-and-stage-b!
   [{:keys [store
            address
            fetch-and-merge-funding-history!
            ensure-perp-dexs!
-           startup-stream-backfill-delay-ms
            startup-funding-request-opts
-           set-timeout-fn
            resolve-current-address
            log-fn]
     :or {log-fn (fn [& _] nil)}
     :as deps}
    priority]
-  (let [state @store
-        ws-first-enabled? (migration-flags/startup-bootstrap-ws-first-enabled? state)
-        set-timeout-fn* (or set-timeout-fn platform/set-timeout!)
-        funding-opts (funding-opts-with-priority startup-funding-request-opts priority)
+  (let [funding-opts (funding-opts-with-priority startup-funding-request-opts priority)
         run-stage-b! (or (:stage-b-account-bootstrap! deps)
                          (fn [stage-b-address dex-names]
                            (stage-b-account-bootstrap!
                             (assoc deps
                                    :address stage-b-address
                                    :dexs dex-names))))]
-    (if ws-first-enabled?
-      (schedule-stream-backed-fallback!
-       {:store store
-        :address address
-        :topic "userFundings"
-        :fetch-fn fetch-and-merge-funding-history!
-        :opts funding-opts
-        :startup-stream-backfill-delay-ms startup-stream-backfill-delay-ms
-        :set-timeout-fn set-timeout-fn*
-        :resolve-current-address resolve-current-address})
-      (call-when-fn! fetch-and-merge-funding-history! store address funding-opts))
+    (bootstrap-streamed-surface!
+     (assoc deps
+            :topic "userFundings"
+            :fetch-fn fetch-and-merge-funding-history!
+            :opts funding-opts))
     (when (fn? ensure-perp-dexs!)
-      (-> (ensure-perp-dexs! store {:priority :low})
-          (.then (fn [dexs]
-                   (when (active-address? store address resolve-current-address)
-                     (run-stage-b! address
-                                   (surface-policy/normalize-dex-names dexs)))))
-          (.catch (fn [err]
-                    (log-fn "Error bootstrapping per-dex account data:" err)))))))
+      (ask-until-answered!
+       deps
+       :venue-list
+       (constantly false)
+       (fn []
+         (let [request (ensure-perp-dexs! store {:priority :low})]
+           (-> request
+               (.then (fn [dexs]
+                        (when (active-address? store address resolve-current-address)
+                          (run-stage-b! address
+                                        (surface-policy/normalize-dex-names dexs)))))
+               (.catch (fn [err]
+                         (log-fn "Error bootstrapping per-dex account data:" err))))
+           request))))))
 
 (defn- bootstrap-non-visible-account-surfaces!
   [deps priority]

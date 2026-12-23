@@ -3,6 +3,7 @@
             [hyperopen.portfolio.optimizer.actions.common :as action-common]
             [hyperopen.portfolio.optimizer.actions.default-assumptions :as default-assumptions-actions]
             [hyperopen.portfolio.optimizer.actions.route :as route-actions]
+            [hyperopen.portfolio.optimizer.application.holdings-readiness :as holdings-readiness]
             [hyperopen.portfolio.optimizer.application.run-identity :as run-identity]
             [hyperopen.portfolio.optimizer.application.setup-readiness :as setup-readiness]
             [hyperopen.portfolio.optimizer.black-litterman-actions.common :as bl-common]
@@ -80,16 +81,19 @@
   (or (= :running (get-in state contracts/run-state-status-path))
       (= :running (get-in state contracts/optimization-progress-status-path))))
 
-(defn- stale-solved-run?
+(defn- replaceable-stale-run?
+  "False for a run made for another account, so that it is still there when that
+  account is shown again."
   [state readiness]
-  (let [last-successful-run (get-in state contracts/last-successful-run-path)]
+  (let [last-successful-run (get-in state contracts/last-successful-run-path)
+        ctx {:draft (get-in state contracts/draft-path)
+             :readiness readiness
+             :last-successful-run last-successful-run
+             :run-state (get-in state contracts/run-state-path)
+             :running? (optimizer-running? state)}]
     (and (run-identity/solved-run? last-successful-run)
-         (run-identity/stale-run?
-          {:draft (get-in state contracts/draft-path)
-           :readiness readiness
-           :last-successful-run last-successful-run
-           :run-state (get-in state contracts/run-state-path)
-           :running? (optimizer-running? state)}))))
+         (run-identity/stale-run? ctx)
+         (not (run-identity/completed-for-other-account? ctx)))))
 
 (defn auto-recompute-stale-portfolio-optimizer-scenario
   [state]
@@ -107,7 +111,9 @@
              input-signature
              (not (optimizer-running? state))
              (seq (get-in state contracts/draft-universe-path))
-             (stale-solved-run? state readiness)
+             (not (holdings-readiness/positions-missing?
+                   state (get-in state contracts/draft-universe-path)))
+             (replaceable-stale-run? state readiness)
              (not= input-signature last-requested-input-signature))
       [[:effects/save
         contracts/ui-stale-auto-recompute-path

@@ -3,6 +3,7 @@
             [hyperopen.portfolio.optimizer.contracts :as contracts]
             [hyperopen.portfolio.optimizer.defaults :as optimizer-defaults]
             [hyperopen.runtime.effect-adapters.portfolio-optimizer-scenarios :as scenario-effects]
+            [hyperopen.subaccounts.saved-selection :as saved-selection]
             [hyperopen.test-support.async :as async-support]))
 
 (def ^:private own-address
@@ -88,3 +89,35 @@
         []
         (assoc restore :read-result read-result)])
      done)))
+
+(deftest nothing-is-read-while-a-saved-subaccount-may-replace-the-account-test
+  (async done
+    (let [reads (atom [])
+          reader (fn [record]
+                   (fn [address]
+                     (swap! reads conj [record address])
+                     (js/Promise.resolve nil)))
+          store (atom on-new-scenario)
+          restore! (fn [waits-for]
+                     (scenario-effects/restore-portfolio-optimizer-draft-effect
+                      {:load-draft! (reader :draft)
+                       :load-history-cache! (reader :history)
+                       :dispatch! (fn [_store _ctx actions]
+                                    (swap! reads into actions))
+                       :saved-subaccount-pending? (fn [state address]
+                                                    (= waits-for [state address]))}
+                      store
+                      nil))]
+      (-> (restore! [on-new-scenario own-address])
+          (.then (fn [_]
+                   (is (= [[:effects/api-load-subaccounts]] @reads)
+                       "what it waits for is asked for")
+                   (is (saved-selection/awaited? @store))
+                   (reset! reads [])
+                   (restore! nil)))
+          (.then (fn [_]
+                   (is (= (into #{[:history own-address] [:draft own-address]} fills-in-holdings)
+                          (set @reads)))
+                   (is (not (saved-selection/awaited? @store)))
+                   (done)))
+          (.catch (async-support/unexpected-error done))))))

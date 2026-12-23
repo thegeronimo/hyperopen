@@ -4,7 +4,8 @@
             [hyperopen.api.trading :as trading-api]
             [hyperopen.funding.domain.spot-tokens :as spot-tokens]
             [hyperopen.platform :as platform]
-            [hyperopen.subaccounts.actions :as actions]))
+            [hyperopen.subaccounts.actions :as actions]
+            [hyperopen.subaccounts.saved-selection :as saved-selection]))
 
 (defn- subaccount-row-address
   [row]
@@ -75,16 +76,11 @@
           :renaming-address nil
           :transferring-address nil}))
 
-(defn- stored-selected-address
-  [owner-address local-storage-get]
-  (account-context/normalize-address
-   (local-storage-get (actions/selected-subaccount-storage-key owner-address))))
-
 (defn- next-selected-address
   [state owner-address rows local-storage-get]
   (let [current-selected (account-context/normalize-address
                           (get-in state [:account-context :subaccounts :selected-address]))
-        stored-selected (stored-selected-address owner-address local-storage-get)]
+        stored-selected (saved-selection/saved-address owner-address local-storage-get)]
     (cond
       (owned-subaccount-address? owner-address rows current-selected)
       current-selected
@@ -242,6 +238,27 @@
                     nil))))
     (js/Promise.resolve nil)))
 
+(defn- drop-answer
+  "Leaves nothing loading for an owner whose answer comes to nothing."
+  [{:keys [status loaded-for-owner] :as subaccounts} owner-address]
+  (cond-> subaccounts
+    (and (= :loading status)
+         (= owner-address loaded-for-owner))
+    (assoc :status :idle)))
+
+(defn- settle-subaccounts!
+  [store owner-address outcome]
+  (swap! store
+         (fn [state]
+           (update-in state [:account-context :subaccounts]
+                      (fn [subaccounts]
+                        (if (= owner-address (actions/viewed-master-address state))
+                          (merge subaccounts outcome
+                                 {:loaded-for-owner owner-address
+                                  :selection-loaded? true})
+                          (drop-answer subaccounts owner-address))))))
+  nil)
+
 (defn load-subaccounts!
   [{:keys [store
            request-sub-accounts!
@@ -274,24 +291,15 @@
                                                                               owner-address
                                                                               rows*
                                                                               local-storage-get)]
-                                          (swap! store
-                                                 (fn [state]
-                                                   (-> state
-                                                       (assoc-in [:account-context :subaccounts :status] :loaded)
-                                                       (assoc-in [:account-context :subaccounts :loaded-for-owner] owner-address)
-                                                       (assoc-in [:account-context :subaccounts :rows] rows*)
-                                                       (assoc-in [:account-context :subaccounts :error] nil)
-                                                       (assoc-in [:account-context :subaccounts :selected-address] selected)
-                                                       (assoc-in [:account-context :subaccounts :selection-loaded?] true))))
-                                          nil)))
+                                          (settle-subaccounts! store owner-address
+                                                               {:status :loaded
+                                                                :rows rows*
+                                                                :error nil
+                                                                :selected-address selected}))))
                                (.catch (fn [err]
-                                         (swap! store
-                                                (fn [state]
-                                                  (-> state
-                                                      (assoc-in [:account-context :subaccounts :status] :error)
-                                                      (assoc-in [:account-context :subaccounts :error] (error-message err))
-                                                      (assoc-in [:account-context :subaccounts :selection-loaded?] true))))
-                                         nil)))]
+                                         (settle-subaccounts! store owner-address
+                                                              {:status :error
+                                                               :error (error-message err)}))))]
           (-> (js/Promise.all #js [rows-promise owner-mode-promise owner-snapshot-promise])
               (.then (fn [_] nil))))))))
 

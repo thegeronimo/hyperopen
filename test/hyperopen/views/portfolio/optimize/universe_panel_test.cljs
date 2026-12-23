@@ -1,6 +1,7 @@
 (ns hyperopen.views.portfolio.optimize.universe-panel-test
   (:require [cljs.test :refer-macros [deftest is]]
             [clojure.string :as str]
+            [hyperopen.portfolio.optimizer.arrived-holdings :as arrived-holdings]
             [hyperopen.views.portfolio.optimize.view :as optimize-view]))
 
 (defn- node-children
@@ -285,11 +286,10 @@
 
 (deftest portfolio-optimizer-universe-empty-holdings-states-why-test
   (let [view-node (optimize-view/route-view
-                   {:router {:path "/portfolio/optimize/new"}
-                    :webdata2 {:clearinghouseState
-                               {:marginSummary {:accountValue "1000"}
-                                :assetPositions []}}
-                    :portfolio {:optimizer {:draft nil}}})
+                   (arrived-holdings/with-arrived-holdings
+                    {:router {:path "/portfolio/optimize/new"}
+                     :wallet {:address "0x1111111111111111111111111111111111111111"}
+                     :portfolio {:optimizer {:draft nil}}}))
         note (node-by-role view-node "portfolio-optimizer-universe-holdings-empty")]
     (is (some? note))
     (is (some #(= "No open positions to import for this account." %)

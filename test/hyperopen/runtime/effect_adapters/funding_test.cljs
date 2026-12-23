@@ -187,7 +187,7 @@
       (is (identical? platform/now-ms
                       (get-in captured [:withdrawal-queue :now-ms-fn])))
       (is (identical? common/runtime-error-message
-                      (get-in captured [:withdrawal-queue :runtime-error-message])))))
+                      (get-in captured [:withdrawal-queue :runtime-error-message]))))))
 
 (deftest sync-active-asset-funding-predictability-skips-invalid-coins-test
   (async done
@@ -384,4 +384,4 @@
       (is (identical? api/request-hyperunit-operations!
                       (:request-hyperunit-operations! deposit-default)))
       (is (identical? platform/set-timeout! (:set-timeout-fn deposit-default)))
-      (is (identical? platform/now-ms (:now-ms-fn deposit-default)))))))
+      (is (identical? platform/now-ms (:now-ms-fn deposit-default))))))

@@ -78,7 +78,8 @@
                                      :side :buy
                                      :quantity 0.25
                                      :order-type :market
-                                     :reduce-only? false}}]}}]
+                                     :reduce-only? false}}]
+                    :account-address nil}}]
            (first effects)))
     (is (= [:effects/save [:portfolio :optimizer :execution]
             {:status :idle :attempt nil :history [] :error nil}]

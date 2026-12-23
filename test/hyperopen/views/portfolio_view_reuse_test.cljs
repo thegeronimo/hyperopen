@@ -315,6 +315,51 @@
       (chart-hover-state/set-surface-hover-active! :portfolio false)
       (is (pressed? (portfolio-view/route-view on-pnl)) "released with no other write"))))
 
+(defn- document-with-button-at
+  [left]
+  (js-obj "querySelector"
+          (fn [selector]
+            (when (re-find #"portfolio-(volume-history|fee-schedule)-trigger" selector)
+              (js-obj "getBoundingClientRect"
+                      (fn []
+                        (js-obj "left" @left "right" (+ @left 80) "top" 200
+                                "bottom" 220 "width" 80 "height" 20)))))))
+
+(deftest an-open-popover-follows-its-button-test
+  (let [global js/globalThis
+        had-document? (.hasOwnProperty global "document")
+        original-document (aget global "document")
+        left (atom 800)]
+    (try
+      (aset global "document" (document-with-button-at left))
+      (with-redefs [platform/now-ms (constantly now)]
+        (doseq [[open? anchor role] [[:volume-history-open? :volume-history-anchor
+                                      "portfolio-volume-history-popover"]
+                                     [:fee-schedule-open? :fee-schedule-anchor
+                                      "portfolio-fee-schedule-dialog"]]]
+          (testing role
+            (let [opened (assoc-in account [:portfolio-ui open?] true)
+                  placed (assoc-in opened [:portfolio-ui anchor]
+                                   {:left 700 :right 780 :top 200 :bottom 220 :width 80 :height 20
+                                    :viewport-width 1440 :viewport-height 900})
+                  popover-left (fn [state]
+                                 (get-in (hiccup/find-by-data-role (portfolio-view/route-view state) role)
+                                         [1 :style :left]))]
+              (reset! left 800)
+              (let [view (portfolio-view/route-view opened)
+                    before (popover-left opened)]
+                (is (identical? view (portfolio-view/route-view opened)))
+                (reset! left 760)
+                (is (= 40 (- (js/parseFloat before) (js/parseFloat (popover-left opened))))))
+              (let [view (portfolio-view/route-view placed)]
+                (reset! left 800)
+                (is (identical? view (portfolio-view/route-view placed))
+                    "one that was placed by a click stays"))))))
+      (finally
+        (if had-document?
+          (aset global "document" original-document)
+          (js-delete global "document"))))))
+
 (deftest the-page-is-rebuilt-when-the-window-size-changes-test
   (let [width (.-innerWidth js/globalThis)]
     (try

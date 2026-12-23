@@ -185,6 +185,23 @@
         "Refresh must not clear the rendered rows.")
     (is (= [:effects/api-refresh-subaccounts] (second effects)))))
 
+(deftest asking-again-settles-no-selection-for-another-owner-test
+  (doseq [[label ask] [["refresh" actions/refresh-subaccounts]
+                       ["opening the page" #(actions/load-subaccounts-route % "/subAccounts")]]
+          [loaded-for selection-loaded? selected expected]
+          [[owner-address true nil true]
+           [owner-address true subaccount-address false]
+           [owner-address false nil false]
+           [subaccount-address true nil false]]]
+    (is (= expected
+           (path-value (ask {:wallet {:address owner-address}
+                             :account-context {:subaccounts {:status :error
+                                                             :loaded-for-owner loaded-for
+                                                             :selected-address selected
+                                                             :selection-loaded? selection-loaded?}}})
+                       [:account-context :subaccounts :selection-loaded?]))
+        label)))
+
 (deftest refresh-subaccounts-reloads-spot-metadata-when-missing-test
   (let [state {:wallet {:address owner-address}
                :account-context {:subaccounts {:status :loaded
