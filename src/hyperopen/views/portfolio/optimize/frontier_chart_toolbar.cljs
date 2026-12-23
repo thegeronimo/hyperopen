@@ -46,7 +46,8 @@
 
 (defn toolbar
   [{:keys [overlay-mode constrain-frontier? subtitle point-count]}]
-  [:div {:class ["grid" "items-start" "gap-3" "lg:grid-cols-[minmax(0,1fr)_auto]"]
+  [:div {:class ["optimizer-frontier-toolbar"
+                 "grid" "items-start" "gap-3" "lg:grid-cols-[minmax(0,1fr)_auto]"]
          :data-role "portfolio-optimizer-frontier-toolbar"}
    [:div {:class ["min-w-0"]}
     [:p {:class ["font-mono"

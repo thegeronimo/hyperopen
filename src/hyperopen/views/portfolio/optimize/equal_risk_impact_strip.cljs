@@ -169,7 +169,7 @@
                       "text-[0.62rem]" "uppercase" "tracking-[0.08em]"
                       "text-trading-muted/70"]}
           "What changes if you execute"]
-         (into [:div {:class ["mt-3" "grid" "grid-cols-1" "gap-2"
+         (into [:div {:class ["optimizer-equal-risk-impact-chips" "mt-3" "grid" "grid-cols-1" "gap-2"
                               "sm:grid-cols-2" "xl:grid-cols-3"]}]
                (map (fn [{:keys [data-role tone icon label value sub
                                  for-radio]}]

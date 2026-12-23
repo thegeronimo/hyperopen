@@ -258,6 +258,12 @@
     :set-portfolio-optimizer-constrain-frontier]
    [:actions/set-portfolio-optimizer-tear-sheet-option
     :set-portfolio-optimizer-tear-sheet-option]
+   [:actions/set-portfolio-optimizer-results-panes
+    :set-portfolio-optimizer-results-panes]
+   [:actions/set-portfolio-optimizer-results-pane-menu
+    :set-portfolio-optimizer-results-pane-menu]
+   [:actions/measure-portfolio-optimizer-results-panes
+    :measure-portfolio-optimizer-results-panes]
    [:actions/set-portfolio-optimizer-vault-funding-field
     :set-portfolio-optimizer-vault-funding-field]
    [:actions/portfolio-optimizer-vault-funding-command

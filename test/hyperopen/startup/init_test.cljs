@@ -34,6 +34,7 @@
       :restore-agent-passkey-capability! (record-store-call :restore-agent-passkey-capability)
       :restore-trading-settings! (record-store-call :restore-trading-settings)
       :restore-trade-panes! (record-store-call :restore-trade-panes)
+      :restore-optimizer-panes! (record-store-call :restore-optimizer-panes)
       :restore-spectate-mode-preferences! (record-store-call :restore-spectate-mode-preferences)
       :restore-spectate-mode-url! (record-store-call :restore-spectate-mode-url)
       :restore-trade-route-tab! (record-store-call :restore-trade-route-tab)
@@ -81,6 +82,7 @@
             [:restore-agent-passkey-capability true]
             [:restore-trading-settings true]
             [:restore-trade-panes true]
+            [:restore-optimizer-panes true]
             [:restore-spectate-mode-preferences true]
             [:restore-spectate-mode-url true]
             [:restore-trade-route-tab true]

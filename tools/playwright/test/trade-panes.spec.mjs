@@ -277,7 +277,7 @@ test.describe("trade page panes", () => {
 
     test("the account line's menu opens clear of the finger on its handle @regression", async ({ page }) => {
       await openTrade(page);
-      const grip = await middleOf(accountLine(page).locator(".trade-pane-grip"));
+      const grip = await middleOf(accountLine(page).locator(".pane-grip"));
       await page.touchscreen.tap(grip.x, grip.y - 25);
 
       const menu = byRole(page, "trade-pane-menu");

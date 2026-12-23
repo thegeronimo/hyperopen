@@ -169,9 +169,12 @@
             :data-role (str "portfolio-optimizer-target-exposure-pnl-corr-"
                             (data-role-token instrument-id))
             :data-effect effect :title title}
-     "P&L corr. to portfolio "
-     [:span {:class ["font-mono" "tabular-nums"] :data-effect effect} correlation]
-     " · " effect]))
+     [:span {:class ["inline-block"]} "P&L corr. to portfolio"]
+     " "
+     [:span {:class ["inline-block"]}
+      [:span {:class ["font-mono" "tabular-nums"] :data-effect effect} correlation]
+      " · " effect]]))
+
 (defn- selection-attrs
   "Attrs merged onto a row's <tr>: click-to-select + the highlight ring on the
   EFFECTIVE selection (explicit or view-model fallback), so the ring always
@@ -231,7 +234,7 @@
            :data-target-sign target-sign}
           (selection-attrs ctx instrument-id excluded?))
      [:td {:class ["text-trading-muted"]} ""]
-     [:td {:class ["pl-8" "text-trading-muted"]}
+     [:td {:class ["optimizer-target-exposure-asset-cell" "pl-8" "text-trading-muted"]}
       [:span {:class (cond-> ["inline-flex" "items-center" "gap-2"]
                        excluded? (conj "line-through" "decoration-trading-muted/70"))}
        leg-label]
@@ -285,14 +288,16 @@
                               instrument-id]]}}
        "⌀"]
       (when expandable? "▾"))]
-   [:td {:class ["font-mono" "font-semibold" "text-trading-text"]}
-    [:span {:class ["inline-flex" "min-w-0" "items-center" "gap-2"]}
-     (allocation-asset-icon asset group)
-     [:span {:class (cond-> []
-                      excluded? (conj "line-through" "decoration-trading-muted/70"))
-             :data-role (str "portfolio-optimizer-target-exposure-group-"
-                             (data-role-token asset))}
-      asset]
+   [:td {:class ["optimizer-target-exposure-asset-cell" "font-mono" "font-semibold"
+                 "text-trading-text"]}
+    [:span {:class ["optimizer-target-exposure-name" "inline-flex" "min-w-0" "items-center" "gap-2"]}
+     [:span {:class ["inline-flex" "min-w-0" "items-center" "gap-2"]}
+      (allocation-asset-icon asset group)
+      [:span {:class (cond-> []
+                       excluded? (conj "line-through" "decoration-trading-muted/70"))
+              :data-role (str "portfolio-optimizer-target-exposure-group-"
+                              (data-role-token asset))}
+       asset]]
      (when excluded?
        [:span {:class ["optimizer-target-exposure-excluded-tag"]}
         "excluded"])]
@@ -473,7 +478,7 @@
                             (structure-model/selected-instrument
                              result
                              selected-risk-instrument))}]
-    [:div {:class ["overflow-auto"]}
+    [:div {:class ["optimizer-target-exposure-scroll" "overflow-auto"]}
       [:table {:class ["w-full" "border-collapse" "text-[0.6875rem]"]}
        [:thead
         [:tr
@@ -484,7 +489,7 @@
          [:th {:class ["sticky" "top-0" "border-b" "border-base-300" "bg-base-100" "px-3" "py-2" "text-right" "font-mono" "text-[0.58rem]" "font-normal" "uppercase" "tracking-[0.06em]" "text-trading-muted/70"]} "Target"]
          [:th {:class ["sticky" "top-0" "border-b" "border-base-300" "bg-base-100" "px-3" "py-2" "text-right" "font-mono" "text-[0.58rem]" "font-normal" "uppercase" "tracking-[0.06em]" "text-trading-muted/70"]
                :data-role "portfolio-optimizer-target-exposure-change-header"} "Change"]
-         [:th {:class ["sticky" "top-0" "w-[76px]" "border-b" "border-base-300" "bg-base-100" "px-3" "py-2" "text-right" "font-mono" "text-[0.58rem]" "font-normal" "uppercase" "tracking-[0.06em]" "text-trading-muted/70"]
+         [:th {:class ["optimizer-target-exposure-delta-bar-header" "sticky" "top-0" "w-[76px]" "border-b" "border-base-300" "bg-base-100" "px-3" "py-2" "text-right" "font-mono" "text-[0.58rem]" "font-normal" "uppercase" "tracking-[0.06em]" "text-trading-muted/70"]
                :data-role "portfolio-optimizer-target-exposure-delta-bar-header"
                :aria-label "Rebalance magnitude"} ""]]]
 	       (into

@@ -664,6 +664,7 @@
             [hyperopen.portfolio.optimizer.instrument-keyed-codec-regression-properties-test]
             [hyperopen.portfolio.optimizer.instrument-keyed-codec-test]
             [hyperopen.portfolio.optimizer.inverse-volatility-plan-test]
+            [hyperopen.portfolio.optimizer.pane-layout-test]
             [hyperopen.portfolio.optimizer.query-state-test]
             [hyperopen.portfolio.optimizer.recommended-assumptions-actions-test]
             [hyperopen.portfolio.optimizer.refinement-actions-test]
@@ -882,6 +883,7 @@
             [hyperopen.trading.vol-range-draft-test]
             [hyperopen.ui.fonts-test]
             [hyperopen.ui.fx-test]
+            [hyperopen.ui.pane-line-steps-test]
             [hyperopen.ui.preferences-test]
             [hyperopen.ui.sfx-test]
             [hyperopen.ui.table.sort-kernel-test]
@@ -1154,6 +1156,7 @@
             [hyperopen.views.portfolio.optimize.result-vault-labels-test]
             [hyperopen.views.portfolio.optimize.results-diagnostics-rail-regression-properties-test]
             [hyperopen.views.portfolio.optimize.results-diagnostics-rail-test]
+            [hyperopen.views.portfolio.optimize.results-pane-line-test]
             [hyperopen.views.portfolio.optimize.results-panel-equal-risk-structure-test]
             [hyperopen.views.portfolio.optimize.results-panel-equal-risk-test]
             [hyperopen.views.portfolio.optimize.results-panel-hierarchy-test]
@@ -1352,6 +1355,7 @@
             [hyperopen.views.ui.dismissible-tooltip-test]
             [hyperopen.views.ui.funding-modal-positioning-test]
             [hyperopen.views.ui.location-chip-test]
+            [hyperopen.views.ui.pane-line-drag-test]
             [hyperopen.views.ui.toggle-test]
             [hyperopen.views.vaults.detail-view-hover-freeze-test]
             [hyperopen.views.vaults.detail-view-test]
@@ -2237,6 +2241,7 @@
              'hyperopen.portfolio.optimizer.instrument-keyed-codec-regression-properties-test
              'hyperopen.portfolio.optimizer.instrument-keyed-codec-test
              'hyperopen.portfolio.optimizer.inverse-volatility-plan-test
+             'hyperopen.portfolio.optimizer.pane-layout-test
              'hyperopen.portfolio.optimizer.query-state-test
              'hyperopen.portfolio.optimizer.recommended-assumptions-actions-test
              'hyperopen.portfolio.optimizer.refinement-actions-test
@@ -2455,6 +2460,7 @@
              'hyperopen.trading.vol-range-draft-test
              'hyperopen.ui.fonts-test
              'hyperopen.ui.fx-test
+             'hyperopen.ui.pane-line-steps-test
              'hyperopen.ui.preferences-test
              'hyperopen.ui.sfx-test
              'hyperopen.ui.table.sort-kernel-test
@@ -2727,6 +2733,7 @@
              'hyperopen.views.portfolio.optimize.result-vault-labels-test
              'hyperopen.views.portfolio.optimize.results-diagnostics-rail-regression-properties-test
              'hyperopen.views.portfolio.optimize.results-diagnostics-rail-test
+             'hyperopen.views.portfolio.optimize.results-pane-line-test
              'hyperopen.views.portfolio.optimize.results-panel-equal-risk-structure-test
              'hyperopen.views.portfolio.optimize.results-panel-equal-risk-test
              'hyperopen.views.portfolio.optimize.results-panel-hierarchy-test
@@ -2925,6 +2932,7 @@
              'hyperopen.views.ui.dismissible-tooltip-test
              'hyperopen.views.ui.funding-modal-positioning-test
              'hyperopen.views.ui.location-chip-test
+             'hyperopen.views.ui.pane-line-drag-test
              'hyperopen.views.ui.toggle-test
              'hyperopen.views.vaults.detail-view-hover-freeze-test
              'hyperopen.views.vaults.detail-view-test

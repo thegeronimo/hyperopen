@@ -164,7 +164,7 @@ The third round found two popups that a narrow chart cut off, after every menu h
 
 A size that used to be fixed was an assumption in more places than the grid. The chart's menus, the account panel's filter menu, the funding form, the market selector, the outcome chart, the price line on the chart and the header of an outcome market each relied on the old sizes. Opening every menu and every kind of market at both extremes found them; reading the layout code did not.
 
-Left for later: more table height on Portfolio, Vault detail and Staking, and a divider on the optimizer results page.
+Left for later: more table height on Portfolio, Vault detail and Staking. The divider on the optimizer results page has its own plan, `2026-12-22-optimizer-results-line.md`. Building it moved the drag code of `pane_resize.cljs` and the parts drawn by `pane_dividers.cljs` and `pane_marks.cljs` into files that both pages share.
 
 ## Revision note
 

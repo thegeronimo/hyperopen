@@ -4,6 +4,7 @@
             [hyperopen.schema.contracts.common :as common]
             [hyperopen.schema.contracts.funding-action-args :as funding-action-args]
             [hyperopen.schema.contracts.hyperevm-action-args :as hyperevm-action-args]
+            [hyperopen.schema.contracts.optimizer-pane-action-args :as optimizer-pane-action-args]
             [hyperopen.schema.contracts.vault-screener-action-args :as vault-screener-action-args]
             [hyperopen.schema.contracts.strategies-action-args :as strategies-action-args]
             [hyperopen.schema.contracts.trade-pane-action-args :as trade-pane-action-args]
@@ -748,6 +749,7 @@
          funding-action-args/funding-action-args-spec-by-id
          borrow-lend-action-args/borrow-lend-action-args-spec-by-id
          hyperevm-action-args/hyperevm-action-args-spec-by-id
+         optimizer-pane-action-args/optimizer-pane-action-args-spec-by-id
          vault-screener-action-args/vault-screener-action-args-spec-by-id
          vol-range-action-args/vol-range-action-args-spec-by-id
          strategies-action-args/strategies-action-args-spec-by-id

@@ -275,7 +275,7 @@
        [:p {:class ["optimizer-target-context-title" "font-mono" "text-[0.62rem]"
                     "uppercase" "tracking-[0.08em]" "text-trading-muted/70"]}
         "Why this risk allocation"]
-       [:div {:class ["mt-3" "grid" "grid-cols-1" "gap-2" "sm:grid-cols-2"
+       [:div {:class ["optimizer-equal-risk-facts" "mt-3" "grid" "grid-cols-1" "gap-2" "sm:grid-cols-2"
                       "xl:grid-cols-4"]}
         (equal-risk-fact-card "portfolio-optimizer-equal-risk-context-shape"
                               "info" lucide-list

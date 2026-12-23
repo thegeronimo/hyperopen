@@ -8,6 +8,8 @@
             [hyperopen.router :as router]
             [hyperopen.platform :as platform]
             [hyperopen.platform.webauthn :as webauthn]
+            [hyperopen.portfolio.optimizer.contracts :as optimizer-contracts]
+            [hyperopen.portfolio.optimizer.pane-layout :as optimizer-pane-layout]
             [hyperopen.trade.pane-layout :as pane-layout]
             [hyperopen.trading-settings :as trading-settings]
             [hyperopen.wallet.agent-session :as agent-session]))
@@ -41,11 +43,24 @@
   [store]
   (swap! store assoc :trading-settings (trading-settings/restore-state)))
 
+(defn- restore-panes!
+  [store path panes]
+  (when (seq panes)
+    (swap! store assoc-in path panes)))
+
 (defn restore-trade-panes!
   [store]
-  (let [panes (pane-layout/restore (platform/local-storage-get pane-layout/storage-key))]
-    (when (seq panes)
-      (swap! store assoc-in [:trade-ui :panes] panes))))
+  (restore-panes! store
+                  [:trade-ui :panes]
+                  (pane-layout/restore
+                   (platform/local-storage-get pane-layout/storage-key))))
+
+(defn restore-optimizer-panes!
+  [store]
+  (restore-panes! store
+                  optimizer-contracts/ui-results-panes-path
+                  (optimizer-pane-layout/restore
+                   (platform/local-storage-get optimizer-pane-layout/storage-key))))
 
 (defn- parse-watchlist-storage
   [raw]

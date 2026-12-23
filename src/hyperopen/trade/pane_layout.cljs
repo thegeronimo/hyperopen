@@ -11,7 +11,8 @@
   than usual the browser's text is; heights that hold text grow with it.
 
   `sizes` is what is on screen: `:book-width` and `:account-height` in px, and
-  `:account-hidden?`.")
+  `:account-hidden?`."
+  (:require [hyperopen.ui.pane-line-steps :as steps]))
 
 (def storage-key
   "hyperopen:trade-panes:v1")
@@ -26,17 +27,6 @@
 (def ^:private book-default-px 280)
 (def ^:private book-wide-px 400)
 (def ^:private trades-beside-book-px 520)
-(def ^:private snap-px 8)
-(def ^:private key-step-px 10)
-(def ^:private key-big-step-px 50)
-
-(defn- clamp
-  [least value most]
-  (max least (min most value)))
-
-(defn- round
-  [value]
-  (js/Math.round value))
 
 (def ^:private text-heights-px
   "Heights that hold text, at the usual text size."
@@ -52,16 +42,12 @@
 
 (defn- text-height
   [{:keys [text-scale]} height-id]
-  (round (* (get text-heights-px height-id) (or text-scale 1))))
-
-(defn- usable-number?
-  [value]
-  (and (number? value) (js/isFinite value)))
+  (steps/round (* (get text-heights-px height-id) (or text-scale 1))))
 
 (defn- share-between
   [value least most]
-  (when (and (usable-number? value) (pos? value) (< value 1))
-    (clamp least (/ (round (* value 10000)) 10000) most)))
+  (when (and (steps/usable-number? value) (pos? value) (< value 1))
+    (steps/clamp least (/ (steps/round (* value 10000)) 10000) most)))
 
 (defn normalize
   "Only the keys that hold a usable, non-default size."
@@ -70,8 +56,8 @@
         account-share* (share-between account-share 0.02 0.98)
         volume-share* (share-between volume-share 0.05 0.95)]
     (cond-> {}
-      (and (usable-number? book-width) (pos? book-width))
-      (assoc :book-width (max book-min-px (round book-width)))
+      (and (steps/usable-number? book-width) (pos? book-width))
+      (assoc :book-width (max book-min-px (steps/round book-width)))
       account-share* (assoc :account-share account-share*)
       (true? account-hidden?) (assoc :account-hidden? true)
       volume-share* (assoc :volume-share volume-share*))))
@@ -79,10 +65,7 @@
 (defn restore
   "Saved panes from the stored JSON text; anything unreadable is the default."
   [raw]
-  (try
-    (normalize (some-> raw js/JSON.parse (js->clj :keywordize-keys true)))
-    (catch :default _
-      {})))
+  (steps/restore normalize raw))
 
 (defn wide?
   "Whether the order book has its own column, so its width can change."
@@ -90,8 +73,8 @@
   (>= (or viewport-width 0) wide-viewport-px))
 
 (defn measured?
-  [{:keys [width height viewport-width viewport-height]}]
-  (every? #(and (usable-number? %) (pos? %)) [width height viewport-width viewport-height]))
+  [geometry]
+  (steps/measured? geometry [:width :height :viewport-width :viewport-height]))
 
 (defn window-geometry
   "The measured geometry, or the window's width alone when that has changed
@@ -109,9 +92,9 @@
 
 (defn- account-default
   [{:keys [viewport-height] :as geometry}]
-  (clamp (text-height geometry :account-default-least)
-         (round (* 0.3 viewport-height))
-         (text-height geometry :account-default-most)))
+  (steps/clamp (text-height geometry :account-default-least)
+               (steps/round (* 0.3 viewport-height))
+               (text-height geometry :account-default-most)))
 
 (defn- account-limits
   [{:keys [height] :as geometry}]
@@ -133,12 +116,12 @@
 (defn- fit-book
   [geometry width]
   (let [{:keys [least most]} (book-limits geometry)]
-    (clamp least (round width) most)))
+    (steps/clamp least (steps/round width) most)))
 
 (defn- fit-account
   [geometry height]
   (let [{:keys [least most]} (account-limits geometry)]
-    (clamp least (round height) most)))
+    (steps/clamp least (steps/round height) most)))
 
 (defn- shown-account
   [geometry height]
@@ -189,19 +172,14 @@
   [line]
   (not= :book line))
 
-(defn- snap
-  [value targets]
-  (or (some #(when (<= (js/Math.abs (- value %)) snap-px) %) targets)
-      value))
-
 (defn drag
   "Sizes once the pointer is `dx`/`dy` px from where it picked up `line`, with
   `from` on screen at the time."
   [geometry from line dx dy]
   (cond-> from
     (moves-book? geometry line)
-    (assoc :book-width (fit-book geometry (snap (- (:book-width from) dx)
-                                                [book-default-px trades-beside-book-px])))
+    (assoc :book-width (fit-book geometry (steps/snap (- (:book-width from) dx)
+                                                      [book-default-px trades-beside-book-px])))
 
     (moves-account? line)
     (merge (let [picked-up (cond->> (:account-height from)
@@ -209,7 +187,7 @@
                  height (- picked-up dy)]
              (if (and (wide? geometry) (< height (text-height geometry :tabs-only-below)))
                (hidden-account geometry)
-               (shown-account geometry (snap height [(account-default geometry)])))))))
+               (shown-account geometry (steps/snap height [(account-default geometry)])))))))
 
 (defn- press-book
   [geometry width key-name step]
@@ -237,7 +215,7 @@
 (defn press
   "Sizes after `key-name` on `line`, or nil when that key does not move it."
   [geometry from line key-name shift?]
-  (let [step (if shift? key-big-step-px key-step-px)
+  (let [step (steps/key-step shift?)
         book (when (moves-book? geometry line)
                (press-book geometry (:book-width from) key-name step))
         account (when (moves-account? line)
@@ -442,6 +420,6 @@
     (assoc :--trade-account-want
            (if (and (measured? geometry)
                     (< height (+ (text-height geometry :chart-row-least) (account-default geometry))))
-             (str (round (* account-share height)) "px")
-             (str (/ (round (* account-share 10000)) 100) "%"))
+             (str (steps/round (* account-share height)) "px")
+             (str (/ (steps/round (* account-share 10000)) 100) "%"))
            :--trade-account-panel-height "var(--trade-account-saved-height)")))

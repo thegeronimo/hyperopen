@@ -304,6 +304,7 @@
        :restore-agent-passkey-capability! startup-restore/restore-agent-passkey-capability!
        :restore-trading-settings! startup-restore/restore-trading-settings!
        :restore-trade-panes! startup-restore/restore-trade-panes!
+       :restore-optimizer-panes! startup-restore/restore-optimizer-panes!
        :restore-spectate-mode-preferences! startup-restore/restore-spectate-mode-preferences!
        :restore-spectate-mode-url! startup-restore/restore-spectate-mode-url!
        :restore-trade-route-tab! startup-restore/restore-trade-route-tab!
