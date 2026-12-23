@@ -160,6 +160,50 @@
                   (is false (str err))
                   (done))))))
 
+(defn- market-requests-after-a-failure
+  "Market list requests once the `failing` startup requests have failed on
+   `path`. The market list answers last and counts as loading until it does."
+  [path failing]
+  (let [market-requests (atom [])
+        store (atom {:router {:path path}
+                     :active-asset "BTC"
+                     :active-market {:coin "BTC"}})
+        answer (fn [request]
+                 (if (contains? failing request)
+                   (js/Promise.reject (js/Error. "429"))
+                   (js/Promise.resolve request)))]
+    (-> (startup-runtime/start-critical-bootstrap!
+         {:store store
+          :fetch-asset-contexts! (fn [_store _opts] (answer :contexts))
+          :fetch-asset-selector-markets!
+          (fn [_store {:keys [phase]}]
+            (swap! market-requests conj phase)
+            (swap! store assoc-in [:asset-selector :loading?] true)
+            (-> (js/Promise. (fn [resolve _reject] (js/setTimeout resolve 5)))
+                (.then (fn [_]
+                         (swap! store assoc-in [:asset-selector :loading?] false)
+                         (answer phase)))))
+          :mark-performance! (fn [_mark] nil)})
+        (.then (fn [_] [:unexpected-success])
+               (fn [_] @market-requests)))))
+
+(deftest a-failed-startup-request-still-loads-the-markets-the-page-names-test
+  (async done
+    (-> (js/Promise.all
+         #js [(market-requests-after-a-failure "/earn" #{:bootstrap})
+              (market-requests-after-a-failure "/earn" #{:contexts})
+              (market-requests-after-a-failure "/earn" #{:contexts :bootstrap})
+              (market-requests-after-a-failure "/leaderboard" #{:contexts :bootstrap})])
+        (.then (fn [[list-failed contexts-failed both-failed other-page]]
+                 (is (= [:bootstrap :full] list-failed))
+                 (is (= [:bootstrap :full] contexts-failed))
+                 (is (= [:bootstrap :full] both-failed))
+                 (is (= [:bootstrap] other-page))
+                 (done)))
+        (.catch (fn [err]
+                  (is false (str err))
+                  (done))))))
+
 (deftest schedule-deferred-bootstrap-uses-timeout-delay-on-portfolio-performance-route-test
   (let [store (atom {:router {:path "/portfolio"}
                      :portfolio-ui {:account-info-tab :performance-metrics}})

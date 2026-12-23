@@ -269,21 +269,21 @@
         (= timestamp (get-in @orderbook-state [:l2-seed-at-ms coin]))
         nil
 
-        (not (l2/grouped-levels-compatible?
-              (get-in @orderbook-state [:l2-subscriptions coin :s])
-              (:upserts delta)))
-        (quarantine-incompatible-l2! coin timestamp context)
-
         :else
         (let [next-sides (l2/apply-delta sides delta)]
-          (swap! orderbook-state
-                 (fn [state]
-                   (-> state
-                       (assoc-in [:l2-sides coin] next-sides)
-                       (assoc-in [:l2-sides-at-ms coin] timestamp))))
-          (when-not (stale-snapshot? coin timestamp)
-            (publish-book! store coin (first next-sides) (second next-sides) timestamp)
-            (record-l2-book-applied! coin timestamp context generation)))))))
+          (if-not (l2/grouped-levels-compatible?
+                   (get-in @orderbook-state [:l2-subscriptions coin :s])
+                   next-sides)
+            (quarantine-incompatible-l2! coin timestamp context)
+            (do
+              (swap! orderbook-state
+                     (fn [state]
+                       (-> state
+                           (assoc-in [:l2-sides coin] next-sides)
+                           (assoc-in [:l2-sides-at-ms coin] timestamp))))
+              (when-not (stale-snapshot? coin timestamp)
+                (publish-book! store coin (first next-sides) (second next-sides) timestamp)
+                (record-l2-book-applied! coin timestamp context generation)))))))))
 
 (defn- queue-l2-delta! [store inflate-fn blob context generations]
   (swap! l2-decode-chain

@@ -166,6 +166,8 @@
                                                               (swap! calls conj [:mark-secondary-panels (= store store-arg)]))
             :load-post-render-route-effects! (fn [store-arg]
                                                (swap! calls conj [:load-post-render-route-effects (= store store-arg)]))
+            :start-position-risk! (fn [store-arg]
+                                    (swap! calls conj [:start-position-risk (= store store-arg)]))
             :yield-to-main! (fn []
                               (swap! calls conj :yield-to-main)
                               (js/Promise.resolve :yielded))
@@ -186,6 +188,7 @@
                            :install-position-tpsl-clickaway
                            [:mark-secondary-panels true]
                            [:load-post-render-route-effects true]
+                           [:start-position-risk true]
                            :initialize-streams
                            :yield-to-main
                            :restore-deferred-ui-state

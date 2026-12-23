@@ -5,9 +5,9 @@
    Every component renders nil unless the degen voice is active, projects
    *real* account/market state into joke chrome where data is available,
    and uses semantic tokens only — no raw colors."
-  (:require [hyperopen.ui.voice :as voice]
+  (:require [hyperopen.surface-modules :as surface-modules]
+            [hyperopen.ui.voice :as voice]
             [hyperopen.views.account-equity.format :as equity-format]
-            [hyperopen.views.account-equity.metrics :as equity-metrics]
             [hyperopen.views.degen.illustrations :as illustrations]
             [hyperopen.wallet.core :as wallet]))
 
@@ -91,6 +91,14 @@
     :else
     {:status "NUMB 😶" :meter "▱▱▱▱▱" :class "text-ho-text-dim"}))
 
+(defn- account-metrics
+  "The account figures, from the module that also draws the account tables. Nil
+   until it has loaded."
+  [state]
+  (when-let [metrics (surface-modules/resolved-surface-export
+                      :account-surfaces :account-equity-metrics)]
+    (metrics state)))
+
 (defn- change-24h-pct
   [state]
   (let [raw (get-in state [:active-assets :contexts (:active-asset state) :change24hPct])
@@ -132,11 +140,13 @@
   "Parody stat strip over the trade surface; real numbers where available."
   [state]
   (when (voice/degen? state)
-    (let [metrics (equity-metrics/account-equity-metrics state)
+    (let [metrics (account-metrics state)
           ratio (or (:unified-account-ratio metrics)
                     (:cross-margin-ratio metrics))
-          pnl (:pnl-info metrics)
-          risk (liq-risk ratio)
+          pnl (or (:pnl-info metrics) (equity-format/pnl-display nil))
+          risk (if metrics
+                 (liq-risk ratio)
+                 {:text "--" :class "text-ho-text-dim"})
           vibes (market-vibes (change-24h-pct state))]
       [:div {:class ["flex" "items-stretch" "gap-2" "px-2" "pt-2"
                      "overflow-x-auto" "scrollbar-hide"]
@@ -312,7 +322,7 @@
   "Bottom row of parody widget cards on the trade route."
   [state]
   (when (voice/degen? state)
-    (let [metrics (equity-metrics/account-equity-metrics state)
+    (let [metrics (account-metrics state)
           mood (feeling (:unrealized-pnl metrics))
           shill (top-gainer state)
           lives (get-in state [:degen :life-resets] 0)]

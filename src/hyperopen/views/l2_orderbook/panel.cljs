@@ -20,6 +20,21 @@
             [hyperopen.websocket.orderbook-policy :as orderbook-policy]
             [hyperopen.views.websocket-freshness :as ws-freshness]))
 
+(defn- precision-controls
+  [coin market orderbook-ui best-bid best-ask]
+  (let [selected-mode (get (:price-aggregation-by-coin orderbook-ui) coin :full)
+        dollar-options (price-agg/build-options
+                        {:market-type (infer-market-type coin market)
+                         :sz-decimals (:szDecimals market)
+                         :reference-price (resolve-reference-price best-bid best-ask market)})
+        dollar-selected-option (price-agg/option-for-mode dollar-options selected-mode)
+        cents (outcome-cents/context coin market dollar-selected-option)]
+    {:selected-mode selected-mode
+     :cents cents
+     :price-options (outcome-cents/relabel-options cents dollar-options)
+     :selected-option (cond-> dollar-selected-option
+                        cents outcome-cents/relabel-option)}))
+
 (defn l2-orderbook-panel
   ([coin market orderbook-data orderbook-ui]
    (l2-orderbook-panel coin market orderbook-data orderbook-ui nil))
@@ -36,27 +51,14 @@
          size-unit (normalize-size-unit (:size-unit orderbook-ui))
          size-unit-dropdown-visible? (boolean (:size-unit-dropdown-visible? orderbook-ui))
          price-dropdown-visible? (boolean (:price-aggregation-dropdown-visible? orderbook-ui))
-         aggregation-by-coin (or (:price-aggregation-by-coin orderbook-ui) {})
-         selected-mode (get aggregation-by-coin coin :full)
          base-symbol (resolve-base-symbol coin market)
          quote-symbol (resolve-quote-symbol coin market)
          selected-size-symbol (if (= size-unit :quote) quote-symbol base-symbol)
          desktop-layout? (desktop-orderbook-layout? layout)
          visible-branch (if desktop-layout? :desktop :mobile)
          snapshot (render-snapshot orderbook-data visible-branch)
-         best-bid (:best-bid snapshot)
-         best-ask (:best-ask snapshot)
-         reference-price (resolve-reference-price best-bid best-ask market)
-         market-type (infer-market-type coin market)
-         sz-decimals (:szDecimals market)
-         dollar-price-options (price-agg/build-options {:market-type market-type
-                                                        :sz-decimals sz-decimals
-                                                        :reference-price reference-price})
-         dollar-selected-option (price-agg/option-for-mode dollar-price-options selected-mode)
-         cents (outcome-cents/context coin market dollar-selected-option)
-         price-options (outcome-cents/relabel-options cents dollar-price-options)
-         selected-option (cond-> dollar-selected-option
-                           cents outcome-cents/relabel-option)
+         {:keys [selected-mode cents price-options selected-option]}
+         (precision-controls coin market orderbook-ui (:best-bid snapshot) (:best-ask snapshot))
          desktop-asks (outcome-cents/relabel-rows cents (:desktop-asks snapshot))
          desktop-bids (outcome-cents/relabel-rows cents (:desktop-bids snapshot))
          mobile-pairs (outcome-cents/relabel-pairs cents (:mobile-pairs snapshot))
@@ -164,6 +166,30 @@
    [:h3.text-lg.font-medium.text-gray-300 "No Order Book Data"]
    [:p.text-sm.text-gray-500 "Subscribe to an asset to see its order book"]])
 
-(defn loading-orderbook []
-  [:div {:class ["flex" "items-center" "justify-center" "p-8" "bg-base-100" "rounded-none" "border" "border-base-300" "h-full"]}
-   [:div.animate-spin.rounded-full.h-8.w-8.border-b-2.border-blue-500]])
+(def ^:private loading-spinner
+  [:div.animate-spin.rounded-full.h-8.w-8.border-b-2.border-blue-500])
+
+(defn loading-orderbook
+  "The wait for the first book. With a market whose price is known it keeps the
+   book's header, so a grouping that does not load can still be changed."
+  ([]
+   [:div {:class ["flex" "items-center" "justify-center" "p-8" "bg-base-100" "rounded-none" "border" "border-base-300" "h-full"]}
+    loading-spinner])
+  ([coin market orderbook-ui]
+   (if-not (number? (orderbook-policy/parse-number (:mark market)))
+     (loading-orderbook)
+     (let [{:keys [selected-option price-options]} (precision-controls coin market orderbook-ui nil nil)]
+       [:div {:class ["bg-base-100" "border" "border-base-300" "rounded-none" "overflow-hidden" "h-full" "flex" "flex-col" "num"]
+              :data-role "orderbook-loading"}
+        (orderbook-header selected-option
+                          price-options
+                          (boolean (:price-aggregation-dropdown-visible? orderbook-ui))
+                          (resolve-base-symbol coin market)
+                          (resolve-quote-symbol coin market)
+                          (normalize-size-unit (:size-unit orderbook-ui))
+                          (boolean (:size-unit-dropdown-visible? orderbook-ui))
+                          false
+                          nil
+                          orderbook-ui)
+        [:div {:class ["flex" "flex-1" "min-h-0" "items-center" "justify-center" "p-8"]}
+         loading-spinner]]))))

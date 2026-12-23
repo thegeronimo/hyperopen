@@ -27,6 +27,8 @@
                                    :depends-on #{:main}}
                   :margin_rec {:entries [hyperopen.margin-rec.engine-module]
                                :depends-on #{:main}}
+                  :position_risk {:entries [hyperopen.position-risk.module]
+                                  :depends-on #{:main}}
                   :vol_range {:entries [hyperopen.runtime.vol-range-module
                                         hyperopen.views.vol-range-module]
                               :depends-on #{:main}}

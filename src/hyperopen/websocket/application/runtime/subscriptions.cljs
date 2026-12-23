@@ -117,8 +117,11 @@
                 effective-at-ms))))
 
 (defn- compatible-book-payload?
+  "Whether a message counts toward its stream's freshness. A book that is not
+   parsed yet does: its levels are checked before it is applied."
   [stream envelope]
   (or (not= "l2Book" (:topic stream))
+      (not (contains? (:payload envelope) :data))
       (l2/grouped-levels-compatible?
        (get-in stream [:descriptor :nSigFigs])
        (get-in envelope [:payload :data :levels]))))

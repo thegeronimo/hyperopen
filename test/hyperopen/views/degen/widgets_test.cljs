@@ -1,6 +1,9 @@
 (ns hyperopen.views.degen.widgets-test
   (:require [cljs.test :refer-macros [deftest is]]
             [clojure.string :as str]
+            [hyperopen.surface-modules :as surface-modules]
+            [hyperopen.test-support.hiccup :as hiccup]
+            [hyperopen.views.account-equity-view :as account-equity-view]
             [hyperopen.views.degen.widgets :as widgets]))
 
 (def ^:private degen-state
@@ -23,6 +26,40 @@
     (is (str/includes? rendered "Number Go Up?"))
     (is (str/includes? rendered "WHO KNOWS"))
     (is (str/includes? rendered "NOT FINANCIAL ADVICE! 🤡"))))
+
+(defn- account-figures
+  "Total value, unrealized P&L, liquidation risk and feeling on the page while
+   the account tables' module offers `metrics-fn`."
+  [state metrics-fn]
+  (with-redefs [surface-modules/resolved-surface-export
+                (fn [surface-id export-id]
+                  (when (= [:account-surfaces :account-equity-metrics]
+                           [surface-id export-id])
+                    metrics-fn))]
+    (let [strip (widgets/stats-strip state)
+          card-value #(second (hiccup/collect-strings (hiccup/find-by-data-role strip %)))
+          feelings #{"AMAZING 🤑" "NUMB 😶" "TERRIBLE 💩"}]
+      [(card-value "degen-stat-total-value")
+       (card-value "degen-stat-pnl")
+       (card-value "degen-stat-liq-risk")
+       (some feelings (hiccup/collect-strings (widgets/widgets-row state)))])))
+
+(deftest account-figures-stay-unknown-until-their-module-has-loaded-test
+  (is (= ["--" "--" "--" "NUMB 😶"]
+         (account-figures degen-state nil))))
+
+(deftest account-figures-come-from-the-loaded-module-test
+  (let [state (assoc degen-state
+                     :account {:mode :classic}
+                     :webdata2 {:clearinghouseState
+                                {:marginSummary {:accountValue "1000"}
+                                 :crossMarginSummary {:accountValue "1000"}
+                                 :crossMaintenanceMarginUsed "200"
+                                 :assetPositions [{:position {:coin "BTC"
+                                                              :szi "1"
+                                                              :unrealizedPnl "6"}}]}})]
+    (is (= ["$1,000.00" "+$6.00" "SPICY 🌶️" "AMAZING 🤑"]
+           (account-figures state account-equity-view/account-equity-metrics)))))
 
 (deftest widgets-row-renders-under-degen-test
   (let [row (widgets/widgets-row degen-state)

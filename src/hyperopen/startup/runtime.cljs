@@ -415,24 +415,29 @@
            fetch-asset-contexts!
            fetch-asset-selector-markets!
            mark-performance!]}]
-  (-> (if (account-surface-service/portfolio-performance-metrics-route? @store)
-        (js/Promise.resolve nil)
-        (-> (js/Promise.all
-             (clj->js [(fetch-asset-contexts! store {:priority :high})
-                       (fetch-asset-selector-markets! store {:phase :bootstrap})]))
+  (let [fetch-full-list! #(fetch-asset-selector-markets! store {:phase :full})]
+    (-> (if (account-surface-service/portfolio-performance-metrics-route? @store)
+          (js/Promise.resolve nil)
+          (let [requests (clj->js [(fetch-asset-contexts! store {:priority :high})
+                                   (fetch-asset-selector-markets! store {:phase :bootstrap})])]
             (.then
+             (js/Promise.all requests)
              (fn [results]
                (let [state @store]
                  (when (or (and (some? (:active-asset state))
                                 (nil? (:active-market state)))
-                           (route-refresh/spot-catalog-markets-needed?
-                            state
-                            (route-refresh/current-route-path state)))
-                   (fetch-asset-selector-markets! store {:phase :full})))
-               results))))
-      (.finally
-       (fn []
-         (mark-performance! "app:critical-data:ready")))))
+                           (route-refresh/current-page-needs-spot-catalog? state))
+                   (fetch-full-list!)))
+               results)
+             (fn [error]
+               (.then (js/Promise.allSettled requests)
+                      (fn [_]
+                        (when (route-refresh/current-page-needs-spot-catalog? @store)
+                          (fetch-full-list!))
+                        (js/Promise.reject error)))))))
+        (.finally
+         (fn []
+           (mark-performance! "app:critical-data:ready"))))))
 
 (defn run-deferred-bootstrap!
   [{:keys [mark-performance!]}]

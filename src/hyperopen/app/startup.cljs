@@ -10,6 +10,7 @@
             [nexus.registry :as nxr]
             [hyperopen.orderbook.settings :as orderbook-settings]
             [hyperopen.portfolio.actions :as portfolio-actions]
+            [hyperopen.position-risk-modules :as position-risk-modules]
             [hyperopen.route-query-state :as route-query-state]
             [hyperopen.route-modules :as route-modules]
             [hyperopen.router :as router]
@@ -348,6 +349,7 @@
                                                        {:keys [idle]} (post-render-route-effects @startup-store path)]
                                                    (when (seq idle)
                                                      (nxr/dispatch startup-store nil idle))))))))
+       :start-position-risk! position-risk-modules/start-when-idle!
        :yield-to-main! yield-to-main!
        :schedule-post-render-startup! schedule-post-render-startup!
        :kick-render! (fn [runtime-store]

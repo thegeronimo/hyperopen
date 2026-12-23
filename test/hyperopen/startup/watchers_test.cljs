@@ -1,5 +1,6 @@
 (ns hyperopen.startup.watchers-test
   (:require [cljs.test :refer-macros [deftest is testing]]
+            [hyperopen.api.projections.asset-selector :as asset-selector-projections]
             [hyperopen.platform :as platform]
             [hyperopen.startup.watchers :as watchers]))
 
@@ -228,6 +229,34 @@
     (swap! store assoc-in [:asset-selector :loaded-at-ms] 200)
     (is (nil? @queued-frame))
     (is (= [markets] @persisted))))
+
+(deftest startup-list-does-not-replace-a-fuller-saved-list-test
+  (let [btc {:key "perp:BTC" :coin "BTC"}
+        tsla {:key "perp:xyz:TSLA" :coin "xyz:TSLA"}
+        saves-after (fn [saved phase loaded]
+                      (let [store (atom (update (base-store) :asset-selector assoc
+                                                :markets saved
+                                                :cache-hydrated? true))
+                            persisted (atom [])]
+                        (watchers/install-store-cache-watchers!
+                         store
+                         {:persist-active-market-display! (fn [_] nil)
+                          :persist-asset-selector-markets-cache! (fn [markets _state]
+                                                                   (swap! persisted conj markets))
+                          :schedule-cache-write! (fn [f] (f 0))})
+                        (swap! store asset-selector-projections/apply-asset-selector-success
+                               phase
+                               {:markets loaded
+                                :market-by-key (into {} (map (juxt :key identity)) loaded)
+                                :loaded-at-ms 100})
+                        (is (= loaded (get-in @store [:asset-selector :markets])))
+                        @persisted))]
+    (testing "the stocks and spot markets saved last time stay for the next visit"
+      (is (= [] (saves-after [btc tsla] :bootstrap [(assoc btc :mark 2)]))))
+    (testing "a full load always replaces the saved list, even when markets were delisted"
+      (is (= [[btc]] (saves-after [btc tsla] :full [btc]))))
+    (testing "a saved startup list is refreshed"
+      (is (= [[(assoc btc :mark 2)]] (saves-after [btc] :bootstrap [(assoc btc :mark 2)]))))))
 
 (deftest install-store-cache-watchers-replaces-existing-selector-watchers-test
   (let [store (atom (base-store))

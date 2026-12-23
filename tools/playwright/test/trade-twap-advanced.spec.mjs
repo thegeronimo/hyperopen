@@ -21,7 +21,7 @@ async function openTwapTicket(page) {
     .first();
   await proTab.click();
 
-  await page.getByRole("button", { name: "TWAP", exact: true }).first().click();
+  await ticket(page).getByRole("button", { name: "TWAP", exact: true }).click();
   await expect(ticket(page).getByText("Runtime", { exact: true })).toBeVisible();
 }
 

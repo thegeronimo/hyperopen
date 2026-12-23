@@ -238,6 +238,44 @@ test("grouped BTC keeps a matching incremental feed while snapshots are quiet @r
   await expect.poll(() => bookHealth(page)).toMatchObject({ book: "live", age: 1000 });
 });
 
+test("a grouped book follows its price step across a power of ten @regression", async ({ page }) => {
+  const { feed, time, bestBid, subscriptions } = await openBook(page);
+  const bestAsk = page.locator('[data-role="orderbook-asks-pane"] [data-role="orderbook-level-price-cell"]').last();
+  const fastFeed = subscriptions.filter(({ subscription }) => subscription.type === "l2");
+  await dispatch(page, [":actions/select-orderbook-price-aggregation", ":sf2"]);
+  const groupedFast = { type: "l2", c: "BTC", s: 2 };
+  await expect.poll(() => subscriptions).toEqual(expect.arrayContaining([{ method: "subscribe", subscription: groupedFast }]));
+  feed.send(JSON.stringify({
+    channel: "subscriptionResponse",
+    data: { method: "subscribe", subscription: { ...groupedFast, m: null } }
+  }));
+  const side = prices => prices.map(px => ({ px, sz: "1" }));
+  const book = {
+    coin: "BTC", time: time + 1,
+    levels: [side(["99000", "98000"]), side(["100000", "101000"])]
+  };
+  feed.send(JSON.stringify({ channel: "l2Book", data: book }));
+  await expect(bestBid).toHaveText("99,000");
+  await expect(bestAsk).toHaveText("100,000");
+  feed.send(JSON.stringify({ channel: "l2", data: { s: { ...book, time: time + 2 } } }));
+
+  const midPasses100000AndStepBecomes10000 = {
+    c: "BTC", t: time + 3, r: [[0, 1], [0, 1]],
+    l: [[{ p: "100000", s: "2" }, { p: "90000", s: "3" }], [{ p: "110000", s: "4" }]]
+  };
+  sendCompressedDelta(feed, midPasses100000AndStepBecomes10000);
+  await expect(bestBid).toHaveText("100,000");
+  await expect(bestAsk).toHaveText("110,000");
+  sendCompressedDelta(feed, {
+    c: "BTC", t: time + 4, r: [[0, 1], [0]],
+    l: [[{ p: "99000", s: "2" }, { p: "98000", s: "3" }], [{ p: "100000", s: "4" }, { p: "101000", s: "5" }]]
+  });
+  await expect(bestBid).toHaveText("99,000");
+  await expect(bestAsk).toHaveText("100,000");
+  const fastFeedAfter = subscriptions.filter(({ subscription }) => subscription.type === "l2");
+  expect(fastFeedAfter).toHaveLength(fastFeed.length + 2);
+});
+
 test("grouped fast corruption keeps the fallback book and bounds recovery traffic @regression", async ({ page }) => {
   const { feed, time, bestBid, subscriptions } = await openBook(page);
   await dispatch(page, [":actions/select-orderbook-price-aggregation", ":sf3"]);

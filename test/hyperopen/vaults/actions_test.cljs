@@ -266,13 +266,13 @@
          (actions/set-vault-detail-returns-benchmark-search {} 42)))
   (is (= [[:effects/save [:vaults-ui :detail-returns-benchmark-suggestions-open?] true]]
          (actions/set-vault-detail-returns-benchmark-suggestions-open
-          {:vaults {:merged-index-rows [{:vault-address "0xabc"}]}}
+          {:vaults {:merged-index-rows [{:vault-address "0xabc"}]} :asset-selector {:phase :full}}
           true)))
   (is (= [[:effects/save [:vaults-ui :detail-returns-benchmark-suggestions-open?] true]
           [:effects/api-fetch-vault-index-with-cache]
           [:effects/api-fetch-vault-summaries]]
          (actions/set-vault-detail-returns-benchmark-suggestions-open
-          {:vaults {}}
+          {:vaults {} :asset-selector {:phase :full}}
           true)))
   (is (= [[:effects/save-many [[[:vaults-ui :detail-returns-benchmark-coins] ["ETH"]]
                                [[:vaults-ui :detail-returns-benchmark-coin] "ETH"]

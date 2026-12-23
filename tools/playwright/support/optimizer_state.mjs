@@ -37,6 +37,12 @@ export function seedPatch(path, value) {
   return { path, value };
 }
 
+/** Direct candle and funding reads of the optimizer, not the hourly candles the header's volatility asks for on every page. */
+export function isLegacyOptimizerHistoryRequest(payload) {
+  return payload?.type === "fundingHistory"
+    || (payload?.type === "candleSnapshot" && payload.req?.interval !== "1h");
+}
+
 function normalizePatches(patches) {
   if (!Array.isArray(patches)) {
     throw new TypeError("seedOptimizerState expects an array of seed patches");

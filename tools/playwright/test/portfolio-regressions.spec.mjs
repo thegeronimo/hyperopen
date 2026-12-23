@@ -8,6 +8,7 @@ import {
   waitForDebugBridge,
   waitForIdle
 } from "../support/hyperopen.mjs";
+import { isLegacyOptimizerHistoryRequest } from "../support/optimizer_state.mjs";
 
 const TRADER_ADDRESS = "0x3333333333333333333333333333333333333333";
 const SPECTATE_ADDRESS = "0x162cc7c861ebd0c06b3d72319201150482518185";
@@ -2274,12 +2275,8 @@ test("portfolio optimizer selection prefetch requests API v2 history before run 
     }
 
     const payload = request.postDataJSON();
-    if (payload?.type === "candleSnapshot") {
-      legacyHistoryRequests.push(`${payload.type}:${payload.req?.coin}`);
-    }
-
-    if (payload?.type === "fundingHistory") {
-      legacyHistoryRequests.push(`${payload.type}:${payload.coin}`);
+    if (isLegacyOptimizerHistoryRequest(payload)) {
+      legacyHistoryRequests.push(`${payload.type}:${payload.req?.coin ?? payload.coin}`);
     }
 
     await route.continue();

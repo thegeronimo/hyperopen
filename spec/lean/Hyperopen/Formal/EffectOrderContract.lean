@@ -134,7 +134,7 @@ def policyCorpus : List (String × Policy) :=
   ,("actions/select-vault-detail-returns-benchmark", defaultPolicy false ["effects/api-fetch-vault-benchmark-details", "effects/fetch-candle-snapshot"])
   ,("actions/set-portfolio-returns-benchmark-suggestions-open", defaultPolicy false ["effects/api-fetch-vault-index", "effects/api-fetch-vault-summaries"])
   ,("actions/set-vault-detail-chart-series", defaultPolicy true ["effects/fetch-candle-snapshot"])
-  ,("actions/set-vault-detail-returns-benchmark-suggestions-open", defaultPolicy false ["effects/api-fetch-vault-index", "effects/api-fetch-vault-index-with-cache", "effects/api-fetch-vault-summaries"])
+  ,("actions/set-vault-detail-returns-benchmark-suggestions-open", defaultPolicy false ["effects/api-fetch-vault-index", "effects/api-fetch-vault-index-with-cache", "effects/api-fetch-vault-summaries", "effects/fetch-asset-selector-markets"])
   ,("actions/end-vault-detail-custom-range-drag", defaultPolicy true ["effects/fetch-candle-snapshot"])
   ,("actions/open-vault-detail-custom-range", defaultPolicy true ["effects/fetch-candle-snapshot"])
   ,("actions/set-vaults-snapshot-range", defaultPolicy true ["effects/fetch-candle-snapshot"])

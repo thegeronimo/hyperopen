@@ -334,6 +334,33 @@
            (= market (markets/resolve-spot-market-by-coin market-by-key (:coin market))))
          (filter #(= :spot (:market-type %)) (vals market-by-key))))))))
 
+(defn- best-spot-market-by-scan
+  "The rule in plain words: of the token's pairs, USDC-quoted first, then by
+   quote and key."
+  [market-by-key token]
+  (->> (vals market-by-key)
+       (filter #(and (= :spot (:market-type %)) (= token (:base %))))
+       (sort-by (juxt #(not= "USDC" (:quote %)) :quote :key))
+       first))
+
+(deftest spot-token-lookup-always-answers-from-the-catalog-it-is-given-property-test
+  (run-property
+   200
+   (prop/for-all [{:keys [spot-quotes] :as catalog} collision-catalog-gen
+                  dropped gen/nat]
+     (let [before (index-by-key (collision-markets catalog))
+           tokens (map first spot-quotes)
+           spot-keys (vec (keep (fn [[k m]] (when (= :spot (:market-type m)) k)) before))
+           delisted (nth spot-keys (mod dropped (count spot-keys)))
+           after (dissoc before delisted)
+           repriced (reduce #(assoc-in %1 [%2 :mark] 7) before spot-keys)
+           matches-scan? (fn [market-by-key]
+                           (every? #(= (best-spot-market-by-scan market-by-key %)
+                                       (markets/resolve-spot-market-by-coin market-by-key %))
+                                   tokens))]
+       (and (every? matches-scan? [before after repriced before after])
+            (every? #(= 7 (:mark (markets/resolve-spot-market-by-coin repriced %))) tokens))))))
+
 (deftest bare-spot-token-market-only-answers-for-names-no-key-claims-property-test
   (run-property
    200

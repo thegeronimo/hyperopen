@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  isLegacyOptimizerHistoryRequest,
   keyword,
   optimizerPath,
   optimizerUiPath,
@@ -37,6 +38,16 @@ test("seed descriptors preserve keywords and string-keyed optimizer maps", () =>
     __hyperopenOptimizerSeed: "string-map",
     entries: [["perp:BTC", 1]]
   });
+});
+
+test("legacy history requests leave out the header's hourly candles", () => {
+  const candles = (interval) => ({ type: "candleSnapshot", req: { coin: "BTC", interval } });
+
+  assert.equal(isLegacyOptimizerHistoryRequest(candles("1d")), true);
+  assert.equal(isLegacyOptimizerHistoryRequest({ type: "fundingHistory", coin: "BTC" }), true);
+  assert.equal(isLegacyOptimizerHistoryRequest(candles("1h")), false);
+  assert.equal(isLegacyOptimizerHistoryRequest({ type: "metaAndAssetCtxs" }), false);
+  assert.equal(isLegacyOptimizerHistoryRequest(null), false);
 });
 
 test("seedPatch returns serializable path and value descriptors", () => {

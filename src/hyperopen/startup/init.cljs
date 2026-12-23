@@ -84,6 +84,7 @@
            mark-post-render-trade-secondary-panels-ready!
            initialize-remote-data-streams!
            load-post-render-route-effects!
+           start-position-risk!
            restore-deferred-ui-state!
            yield-to-main!
            kick-render!
@@ -108,6 +109,8 @@
                          (mark-post-render-trade-secondary-panels-ready! store))
                        (when (fn? load-post-render-route-effects!)
                          (load-post-render-route-effects! store))
+                       (when (fn? start-position-risk!)
+                         (start-position-risk! store))
                        (initialize-remote-data-streams!)))
               (.then (fn [_]
                        (if (fn? yield-to-main!)

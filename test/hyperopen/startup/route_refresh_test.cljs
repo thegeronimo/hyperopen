@@ -190,6 +190,34 @@
     (is (= 1 (count (filter #{full-catalog-effect} effects))))
     (is (some #{[:effects/api-load-subaccounts]} effects))))
 
+(deftest connecting-off-trade-asks-for-the-markets-the-startup-list-lacks-test
+  (let [address "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        full-catalog-effect [:effects/fetch-asset-selector-markets {:phase :full}]
+        startup-list-on (fn [path]
+                          (-> (bootstrap-trade-state "BTC")
+                              (assoc-in [:router :path] path)
+                              (assoc-in [:asset-selector :loaded-phase] :bootstrap)))
+        requests (fn [state]
+                   (count (filter #{full-catalog-effect}
+                                  (route-refresh/current-route-refresh-effects state address))))]
+    (doseq [path ["/trade" "/earn" "/portfolio" "/subAccounts" (str "/portfolio/trader/" address)]]
+      (testing path
+        (is (= 1 (requests (startup-list-on path))))
+        (is (zero? (requests (assoc-in (startup-list-on path) [:asset-selector :loading?] true)))
+            "one is already on its way")
+        (is (zero? (requests (assoc-in (startup-list-on path) [:spot :meta] {:tokens []})))
+            "the full list is already here")))
+    (testing "the optimizer's own route load asks for it"
+      (is (zero? (requests (startup-list-on "/portfolio/optimize/new")))))
+    (testing "pages that name no spot token or stock do not ask"
+      (is (zero? (requests (startup-list-on "/leaderboard")))))
+    (testing "a wallet restored at startup waits for the startup list, whose own check follows"
+      (is (zero? (requests (update (startup-list-on "/earn") :asset-selector dissoc :loaded-phase)))))
+    (testing "a startup list that failed is not waited for"
+      (is (= 1 (requests (-> (startup-list-on "/earn")
+                             (update :asset-selector dissoc :loaded-phase)
+                             (assoc-in [:asset-selector :error] "429"))))))))
+
 (deftest current-route-refresh-effects-loads-portfolio-vault-benchmark-support-test
   (let [address "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         benchmark-address "0xdfc24b077bc1425ad1dea75bcb6f8158e10df303"

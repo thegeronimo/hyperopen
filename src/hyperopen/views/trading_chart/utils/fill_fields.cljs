@@ -48,10 +48,29 @@
           str/trim
           str/lower-case))
 
+(defonce ^:private base-tokens-by-catalog
+  (js/WeakMap.))
+
+(defn- resolved-base-tokens
+  [market-by-key]
+  (or (.get base-tokens-by-catalog market-by-key)
+      (let [token-by-coin (js/Map.)]
+        (.set base-tokens-by-catalog market-by-key token-by-coin)
+        token-by-coin)))
+
 (defn- resolve-base-token
+  "The upper-cased base token of `coin`, resolved once per catalog value: a
+   chart holds thousands of fills in a handful of coins, and a coin the catalog
+   lacks costs a scan of every market."
   [coin market-by-key]
-  (let [{:keys [base-label]} (projections/resolve-coin-display coin (or market-by-key {}))]
-    (normalize-token base-label)))
+  (let [catalog (or market-by-key {})
+        token-by-coin (resolved-base-tokens catalog)]
+    (if (.has token-by-coin coin)
+      (.get token-by-coin coin)
+      (let [{:keys [base-label]} (projections/resolve-coin-display coin catalog)
+            token (normalize-token base-label)]
+        (.set token-by-coin coin token)
+        token))))
 
 (defn asset-fill-match?
   "True when `fill` belongs to the chart's `active-asset`: same wire coin, or

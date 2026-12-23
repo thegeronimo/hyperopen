@@ -129,6 +129,36 @@
         "—"
         (format-or-dash openInterest fmt/format-large-currency))]]))
 
+(defn row-store
+  "Holds the rows one list has on screen, by market key."
+  []
+  (js/Map.))
+
+(defn- reuse-row
+  "The row built last time, while its market and state are the same. Each build
+   gives a row new click handlers, so a rebuilt row never equals the one on
+   screen and Replicant compares all of it again."
+  [store build-row {:keys [key] :as asset} selected? highlighted? favorite?]
+  (let [previous (.get store key)]
+    (if (and (some? previous)
+             (= selected? (aget previous 1))
+             (= highlighted? (aget previous 2))
+             (= favorite? (aget previous 3))
+             (= asset (aget previous 0)))
+      (aget previous 4)
+      (let [row (build-row)]
+        (.set store key #js [asset selected? highlighted? favorite? row])
+        row))))
+
+(defn reusable-asset-list-item
+  [store asset selected? highlighted? favorites missing-icons loaded-icons]
+  (reuse-row store
+             #(asset-list-item asset selected? highlighted? favorites missing-icons loaded-icons)
+             asset
+             selected?
+             highlighted?
+             (contains? favorites (:key asset))))
+
 (defn market-key-present?
   [market-key assets]
   (some (fn [asset]
@@ -264,6 +294,18 @@
          (fmt/format-percentage safe-change-pct)
          "—")]]]))
 
+(defonce ^:private mobile-row-store
+  (row-store))
+
+(defn- reusable-mobile-asset-list-item
+  [asset selected? highlighted? favorites]
+  (reuse-row mobile-row-store
+             #(mobile-asset-list-item asset selected? highlighted? favorites)
+             asset
+             selected?
+             highlighted?
+             (contains? favorites (:key asset))))
+
 (defn mobile-asset-list [assets selected-market-key highlighted-market-key favorites suppress-empty-state?]
   (if (empty? assets)
     (if suppress-empty-state?
@@ -273,8 +315,7 @@
        [:div {:class ["mt-1" "text-xs"]} "Try adjusting your search"]])
     [:div {:class ["flex-1" "overflow-y-auto" "scrollbar-hide"]}
      (for [asset assets]
-       ^{:key (:key asset)}
-       (mobile-asset-list-item asset
-                               (= selected-market-key (:key asset))
-                               (= highlighted-market-key (:key asset))
-                               favorites))]))
+       (reusable-mobile-asset-list-item asset
+                                        (= selected-market-key (:key asset))
+                                        (= highlighted-market-key (:key asset))
+                                        favorites))]))

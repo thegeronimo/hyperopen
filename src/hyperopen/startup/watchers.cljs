@@ -16,6 +16,15 @@
         new-loaded-at-ms (get-in new-state [:asset-selector :loaded-at-ms])]
     (not= old-loaded-at-ms new-loaded-at-ms)))
 
+(defn- fuller-list-already-saved?
+  "True when the startup list, which has only the default perpetuals, replaces a
+   list that was read from the saved copy and has more markets."
+  [old-state new-state]
+  (let [market-count #(count (get-in % [:asset-selector :markets]))]
+    (and (= :bootstrap (get-in new-state [:asset-selector :loaded-phase]))
+         (true? (get-in old-state [:asset-selector :cache-hydrated?]))
+         (< (market-count new-state) (market-count old-state)))))
+
 (def ^:private selector-cache-write-idle-timeout-ms
   1500)
 
@@ -50,7 +59,8 @@
             new-markets (get-in new-state [:asset-selector :markets] [])]
         (when (and (selector-cache-refresh? old-state new-state)
                    (seq new-markets)
-                   (not (identical? old-markets new-markets)))
+                   (not (identical? old-markets new-markets))
+                   (not (fuller-list-already-saved? old-state new-state)))
           (reset! pending-selector-cache-write {:markets new-markets
                                                 :state new-state})
           (when-not @selector-cache-write-scheduled?

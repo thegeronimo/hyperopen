@@ -35,7 +35,7 @@
           [:effects/push-state "/trade"]
           [:effects/load-trade-chart-module]
           [:effects/load-surface-module :account-surfaces]]
-         (actions/navigate-mobile-header-menu {} "/trade"))))
+         (actions/navigate-mobile-header-menu {:spot {:meta {:tokens []}}} "/trade"))))
 
 (deftest open-spectate-mode-mobile-header-menu-closes-before-opening-modal-test
   (let [bounds {:left 10 :top 20 :right 30 :bottom 40 :width 20 :height 20}

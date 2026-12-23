@@ -10,6 +10,10 @@
 
 (def ^:private default-wei-decimals 8)
 
+(def ^:private lending-token-names
+  "The lending tokens by spot token index, for the time before spotMeta loads."
+  {0 "USDC" 150 "HYPE" 197 "UBTC" 268 "USDT0" 360 "USDH"})
+
 (defn- finite? [x] (and (number? x) (js/isFinite x)))
 
 (defn- num
@@ -52,6 +56,7 @@
 (defn token-symbol
   [state token]
   (or (some-> (token-meta state token) (as-> t (or (:name t) (get t "name"))))
+      (get lending-token-names token)
       (str "Token " token)))
 
 (defn- wei-decimals

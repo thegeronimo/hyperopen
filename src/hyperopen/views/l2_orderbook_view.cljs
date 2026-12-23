@@ -62,7 +62,7 @@
                               {:cents? (price-unit/outcome-market? coin market)}))
         (tabs/tab-content-viewport
          (cond
-           loading? (panel/loading-orderbook)
+           loading? (panel/loading-orderbook coin market orderbook-ui)
            (and coin orderbook-data) (panel/l2-orderbook-panel coin
                                                                market
                                                                orderbook-data

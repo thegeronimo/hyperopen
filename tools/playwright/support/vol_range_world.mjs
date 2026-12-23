@@ -174,7 +174,7 @@ export async function stubInfo(page, world) {
         break;
       case "clearinghouseState":
       case "webData2":
-        body = { assetPositions: [], marginSummary: {}, crossMarginSummary: {}, spotAssetCtxs: [] };
+        body = { assetPositions: [], marginSummary: {}, crossMarginSummary: {}, withdrawable: "0.0", spotAssetCtxs: [] };
         break;
       default:
         await route.continue();

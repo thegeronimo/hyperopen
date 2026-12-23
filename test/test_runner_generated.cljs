@@ -694,6 +694,7 @@
             [hyperopen.portfolio.vault-attribution-selector-test]
             [hyperopen.portfolio.vault-attribution-test]
             [hyperopen.portfolio.worker-test]
+            [hyperopen.position-risk-modules-test]
             [hyperopen.position-risk.analytics-test]
             [hyperopen.referrals.actions-test]
             [hyperopen.referrals.effects-test]
@@ -913,6 +914,7 @@
             [hyperopen.vaults.application.user-equity-regression-properties-test]
             [hyperopen.vaults.application.user-equity-surfaces-regression-properties-test]
             [hyperopen.vaults.application.user-equity-test]
+            [hyperopen.vaults.benchmark-market-list-test]
             [hyperopen.vaults.custom-range-actions-test]
             [hyperopen.vaults.detail.activity-test]
             [hyperopen.vaults.detail.benchmarks-regression-properties-test]
@@ -1057,6 +1059,7 @@
             [hyperopen.views.asset-selector.annotation-selector-test]
             [hyperopen.views.asset-selector.controls-regression-properties-test]
             [hyperopen.views.asset-selector.controls-test]
+            [hyperopen.views.asset-selector.list-window-test]
             [hyperopen.views.asset-selector.outcome-list-test]
             [hyperopen.views.asset-selector.outcome-panel-test]
             [hyperopen.views.asset-selector.processing-test]
@@ -1096,6 +1099,7 @@
             [hyperopen.views.l2-orderbook.depth-readout-test]
             [hyperopen.views.l2-orderbook.depth-regression-properties-test]
             [hyperopen.views.l2-orderbook.depth-transition-test]
+            [hyperopen.views.l2-orderbook.loading-panel-test]
             [hyperopen.views.l2-orderbook.outcome-cents-test]
             [hyperopen.views.l2-orderbook.own-orders-test]
             [hyperopen.views.leaderboard-view-test]
@@ -1339,6 +1343,7 @@
             [hyperopen.views.trading-chart.utils.chart-options-test]
             [hyperopen.views.trading-chart.utils.chart-trades-model-test]
             [hyperopen.views.trading-chart.utils.data-processing-test]
+            [hyperopen.views.trading-chart.utils.fill-fields-test]
             [hyperopen.views.trading-chart.utils.indicator-catalog-regression-properties-test]
             [hyperopen.views.trading-chart.utils.indicators-regression-properties-test]
             [hyperopen.views.trading-chart.utils.indicators-test]
@@ -1494,6 +1499,8 @@
             [hyperopen.websocket.api-coverage-bridge-test]
             [hyperopen.websocket.api-wallets-application-coverage-test]
             [hyperopen.websocket.application.flight-recorder-test]
+            [hyperopen.websocket.application.grouped-book-freshness-test]
+            [hyperopen.websocket.application.market-coalescing-test]
             [hyperopen.websocket.application.runtime-engine-test]
             [hyperopen.websocket.application.runtime-reducer-regression-properties-test]
             [hyperopen.websocket.application.runtime-reducer-short-lived-backoff-test]
@@ -1538,6 +1545,7 @@
             [hyperopen.websocket.market-projection-runtime-test]
             [hyperopen.websocket.migration-flags-test]
             [hyperopen.websocket.order-feedback-runtime-coverage-test]
+            [hyperopen.websocket.orderbook-l2-price-step-test]
             [hyperopen.websocket.orderbook-l2-regression-properties-test]
             [hyperopen.websocket.orderbook-l2-test]
             [hyperopen.websocket.orderbook-level-changes-test]
@@ -2267,6 +2275,7 @@
              'hyperopen.portfolio.vault-attribution-selector-test
              'hyperopen.portfolio.vault-attribution-test
              'hyperopen.portfolio.worker-test
+             'hyperopen.position-risk-modules-test
              'hyperopen.position-risk.analytics-test
              'hyperopen.referrals.actions-test
              'hyperopen.referrals.effects-test
@@ -2486,6 +2495,7 @@
              'hyperopen.vaults.application.user-equity-regression-properties-test
              'hyperopen.vaults.application.user-equity-surfaces-regression-properties-test
              'hyperopen.vaults.application.user-equity-test
+             'hyperopen.vaults.benchmark-market-list-test
              'hyperopen.vaults.custom-range-actions-test
              'hyperopen.vaults.detail.activity-test
              'hyperopen.vaults.detail.benchmarks-regression-properties-test
@@ -2630,6 +2640,7 @@
              'hyperopen.views.asset-selector.annotation-selector-test
              'hyperopen.views.asset-selector.controls-regression-properties-test
              'hyperopen.views.asset-selector.controls-test
+             'hyperopen.views.asset-selector.list-window-test
              'hyperopen.views.asset-selector.outcome-list-test
              'hyperopen.views.asset-selector.outcome-panel-test
              'hyperopen.views.asset-selector.processing-test
@@ -2669,6 +2680,7 @@
              'hyperopen.views.l2-orderbook.depth-readout-test
              'hyperopen.views.l2-orderbook.depth-regression-properties-test
              'hyperopen.views.l2-orderbook.depth-transition-test
+             'hyperopen.views.l2-orderbook.loading-panel-test
              'hyperopen.views.l2-orderbook.outcome-cents-test
              'hyperopen.views.l2-orderbook.own-orders-test
              'hyperopen.views.leaderboard-view-test
@@ -2912,6 +2924,7 @@
              'hyperopen.views.trading-chart.utils.chart-options-test
              'hyperopen.views.trading-chart.utils.chart-trades-model-test
              'hyperopen.views.trading-chart.utils.data-processing-test
+             'hyperopen.views.trading-chart.utils.fill-fields-test
              'hyperopen.views.trading-chart.utils.indicator-catalog-regression-properties-test
              'hyperopen.views.trading-chart.utils.indicators-regression-properties-test
              'hyperopen.views.trading-chart.utils.indicators-test
@@ -3067,6 +3080,8 @@
              'hyperopen.websocket.api-coverage-bridge-test
              'hyperopen.websocket.api-wallets-application-coverage-test
              'hyperopen.websocket.application.flight-recorder-test
+             'hyperopen.websocket.application.grouped-book-freshness-test
+             'hyperopen.websocket.application.market-coalescing-test
              'hyperopen.websocket.application.runtime-engine-test
              'hyperopen.websocket.application.runtime-reducer-regression-properties-test
              'hyperopen.websocket.application.runtime-reducer-short-lived-backoff-test
@@ -3111,6 +3126,7 @@
              'hyperopen.websocket.market-projection-runtime-test
              'hyperopen.websocket.migration-flags-test
              'hyperopen.websocket.order-feedback-runtime-coverage-test
+             'hyperopen.websocket.orderbook-l2-price-step-test
              'hyperopen.websocket.orderbook-l2-regression-properties-test
              'hyperopen.websocket.orderbook-l2-test
              'hyperopen.websocket.orderbook-level-changes-test

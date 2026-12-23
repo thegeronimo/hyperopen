@@ -406,10 +406,10 @@
         (if (= :market (:tier envelope))
           (let [envelope* (assoc envelope :recv-at-ms recv-at-ms)
                 key (model/market-coalesce-key envelope*)
-                replacing? (contains? (get-in state0 [:market-coalesce :pending] {}) key)
+                coalescing? (contains? (get-in state0 [:market-coalesce :pending] {}) key)
                 state1 (-> state0
-                           (assoc-in [:market-coalesce :pending key] envelope*)
-                           (cond-> replacing? (update-in [:metrics :market-coalesced] (fnil inc 0))))
+                           (update-in [:market-coalesce :pending key] model/coalesce-market-envelopes envelope*)
+                           (cond-> coalescing? (update-in [:metrics :market-coalesced] (fnil inc 0))))
                 [state2 effects2] (if (:market-flush-active? state1)
                                     [state1 []]
                                     [(assoc state1 :market-flush-active? true)

@@ -14,6 +14,7 @@
             [hyperopen.route-modules :as route-modules]
             [hyperopen.router :as router]
             [hyperopen.staking.actions :as staking-actions]
+            [hyperopen.startup.route-refresh :as route-refresh]
             [hyperopen.strategies.actions :as strategies-actions]
             [hyperopen.subaccounts.actions :as subaccounts-actions]
             [hyperopen.surface-modules :as surface-modules]
@@ -129,6 +130,15 @@
       account-surfaces-effect (conj account-surfaces-effect)
       account-tab-effect (conj account-tab-effect))))
 
+(defn- market-catalog-effect
+  "The full market list, when the next page names markets the startup list does
+   not have and the page's own load does not already ask for it."
+  [state normalized-path follow-up-effects]
+  (when (and (route-refresh/spot-catalog-markets-needed? state normalized-path)
+             (not-any? #(= :effects/fetch-asset-selector-markets (first %))
+                       follow-up-effects))
+    [:effects/fetch-asset-selector-markets {:phase :full}]))
+
 (defn- browser-navigation-effect
   [browser-path replace?]
   (if replace?
@@ -141,12 +151,14 @@
         browser-path (navigation-browser-path state normalized-path)
         replace? (boolean (:replace? opts))
         {:keys [projection-effects follow-up-effects]}
-        (route-projection-and-follow-up-effects state normalized-path)]
+        (route-projection-and-follow-up-effects state normalized-path)
+        market-catalog (market-catalog-effect state normalized-path follow-up-effects)]
     (into [[:effects/save [:router :path] normalized-path]]
           (concat projection-effects
                   [(browser-navigation-effect browser-path replace?)]
                   (deferred-route-effects state normalized-path)
-                  follow-up-effects))))
+                  follow-up-effects
+                  (when market-catalog [market-catalog])))))
 
 (defn load-vault-route-action
   [state path]

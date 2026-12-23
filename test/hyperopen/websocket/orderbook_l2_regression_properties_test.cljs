@@ -117,3 +117,72 @@
                                          :time 1
                                          :levels [wire-bids wire-asks]}))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(def ^:private quoted-book-gen
+  "Raw quotes in units of 10^exponent. Best bids run up to five digits and the
+   levels span a tenth of the price, so many books cross a power of ten."
+  (gen/let [exponent (gen/choose -8 1)
+            best-bid (gen/one-of [(gen/choose 1000 99999)
+                                  (gen/choose 9950 10050)
+                                  (gen/choose 99500 100500)])
+            spread (gen/choose 1 60)
+            bid-gaps (gen/vector (gen/choose 1 400) 1 12)
+            ask-gaps (gen/vector (gen/choose 1 400) 1 12)
+            figures (gen/choose 2 4)]
+    {:exponent exponent
+     :figures figures
+     :mid (+ best-bid (/ spread 2))
+     :bids (filterv pos? (reductions - best-bid bid-gaps))
+     :asks (vec (reductions + (+ best-bid spread) ask-gaps))}))
+
+(defn- units->px [exponent units]
+  (if (neg? exponent)
+    (.toFixed (/ units (js/Math.pow 10 (- exponent))) (- exponent))
+    (str (* units (js/Math.pow 10 exponent)))))
+
+(defn- step-units
+  "The exchange's step: the grouping's last figure at the mid price."
+  [figures mid]
+  (js/Math.pow 10 (- (dec (count (str (js/Math.floor mid)))) (dec figures))))
+
+(defn- grouped-book [{:keys [exponent figures mid bids asks]}]
+  (let [step (step-units figures mid)
+        side (fn [round units]
+               (->> units
+                    (map #(* step (round (/ % step))))
+                    (filter pos?)
+                    distinct
+                    (mapv #(hash-map :px (units->px exponent %) :sz "1"))))]
+    (when (>= step 1)
+      [(side js/Math.floor bids) (side js/Math.ceil asks)])))
+
+(deftest grouped-books-on-the-exchange-step-are-always-compatible-property-test
+  (let [result (tc/quick-check
+                400
+                (prop/for-all [quotes quoted-book-gen]
+                  (let [book (grouped-book quotes)]
+                    (or (nil? book)
+                        (true? (l2/grouped-levels-compatible? (:figures quotes) book))))))]
+    (is (:pass? result) (pr-str (:shrunk result)))))
+
+(deftest grouped-books-with-one-off-step-level-are-never-compatible-property-test
+  (let [result (tc/quick-check
+                400
+                (prop/for-all [quotes quoted-book-gen
+                               ask? gen/boolean]
+                  (let [{:keys [exponent figures mid bids]} quotes
+                        step (step-units figures mid)
+                        fine-step (/ step 10)
+                        [grouped-bids grouped-asks :as book] (grouped-book quotes)
+                        stray-units (+ (* step (inc (js/Math.ceil (/ mid step)))) (/ fine-step 2))
+                        stray {:px (units->px exponent stray-units) :sz "1"}]
+                    (or (nil? book)
+                        (not (js/Number.isInteger stray-units))
+                        (empty? bids)
+                        (false? (boolean
+                                 (l2/grouped-levels-compatible?
+                                  figures
+                                  (if ask?
+                                    [grouped-bids (conj grouped-asks stray)]
+                                    [(conj grouped-bids stray) grouped-asks]))))))))]
+    (is (:pass? result) (pr-str (:shrunk result)))))

@@ -2,6 +2,7 @@
   (:require [cljs.test :refer-macros [deftest is]]
             [nexus.registry :as nxr]
             [hyperopen.app.startup :as app-startup]
+            [hyperopen.position-risk-modules :as position-risk-modules]
             [hyperopen.route-query-state :as route-query-state]
             [hyperopen.route-modules :as route-modules]
             [hyperopen.router :as router]
@@ -50,6 +51,8 @@
              ((:yield-to-main! @captured-init-deps))))
       (is (identical? route-query-state/restore-current-route-query-state!
                       (:restore-route-query-state! @captured-init-deps)))
+      (is (identical? position-risk-modules/start-when-idle!
+                      (:start-position-risk! @captured-init-deps)))
       (is (= 1 @yield-calls)))))
 
 (deftest init-passes-trading-settings-restore-hook-into-startup-init-test
