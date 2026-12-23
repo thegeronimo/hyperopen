@@ -12,10 +12,16 @@
 (def ^:private default-non-visible-account-bootstrap-delay-ms
   1200)
 
+(defn portfolio-page?
+  "True on the Portfolio page with any of its tabs, but not in its optimizer."
+  [state]
+  (let [path (get-in state [:router :path])]
+    (and (portfolio-routes/portfolio-route? path)
+         (not (portfolio-routes/portfolio-optimize-route? path)))))
+
 (defn portfolio-performance-metrics-route?
   [state]
-  (and (portfolio-routes/portfolio-route? (get-in state [:router :path]))
-       (not (portfolio-routes/portfolio-optimize-route? (get-in state [:router :path])))
+  (and (portfolio-page? state)
        (= :performance-metrics
           (portfolio-actions/normalize-portfolio-account-info-tab
            (get-in state [:portfolio-ui :account-info-tab])))))
@@ -130,7 +136,17 @@
     opts
     (assoc (or opts {}) :priority priority)))
 
-(defn- bootstrap-visible-account-surfaces!
+(def ^:private visible-surface-order
+  [:spot :clearinghouse :abstraction :portfolio :fees :vault-equities :staking :lending])
+
+(def ^:private portfolio-page-surface-order
+  "The chart, then the parts of Total Equity, then the rest."
+  [:portfolio :spot :clearinghouse :abstraction :vault-equities :lending :fees :staking])
+
+(def visible-surfaces
+  (set visible-surface-order))
+
+(defn- request-visible-account-surface!
   [{:keys [store
            address
            fetch-spot-clearinghouse-state!
@@ -141,16 +157,33 @@
            fetch-user-vault-equities!
            start-user-vault-equity-poller!
            fetch-staking-delegator-summary!
-           fetch-borrow-lend-state!]}]
-  (call-when-fn! fetch-spot-clearinghouse-state! store address {:priority :high})
-  (call-when-fn! fetch-default-clearinghouse-state! store address {:priority :high})
-  (call-when-fn! fetch-user-abstraction! store address {:priority :high})
-  (call-when-fn! fetch-portfolio! store address {:priority :high})
-  (call-when-fn! fetch-user-fees! store address {:priority :high})
-  (call-and-consume-rejection! fetch-user-vault-equities! store address {:priority :high})
-  (call-when-fn! start-user-vault-equity-poller! store address)
-  (call-when-fn! fetch-staking-delegator-summary! store address {:priority :high})
-  (call-when-fn! fetch-borrow-lend-state! store address {:priority :high}))
+           fetch-borrow-lend-state!]}
+   surface]
+  (let [opts {:priority :high}]
+    (case surface
+      :spot (call-when-fn! fetch-spot-clearinghouse-state! store address opts)
+      :clearinghouse (call-when-fn! fetch-default-clearinghouse-state! store address opts)
+      :abstraction (call-when-fn! fetch-user-abstraction! store address opts)
+      :portfolio (call-when-fn! fetch-portfolio! store address opts)
+      :fees (call-when-fn! fetch-user-fees! store address opts)
+      :vault-equities (let [request (call-when-fn! fetch-user-vault-equities! store address opts)]
+                        (call-when-fn! start-user-vault-equity-poller! store address)
+                        request)
+      :staking (call-when-fn! fetch-staking-delegator-summary! store address opts)
+      :lending (call-when-fn! fetch-borrow-lend-state! store address opts))))
+
+(defn bootstrap-visible-account-surfaces!
+  "Requests what the open page shows about `address`, leaving out the
+   `requested-surfaces`. None of it needs the WebSocket. `on-surface-failed` is
+   called with each surface whose request fails."
+  [{:keys [store requested-surfaces on-surface-failed] :as deps}]
+  (doseq [surface (remove (set requested-surfaces)
+                          (if (portfolio-page? @store)
+                            portfolio-page-surface-order
+                            visible-surface-order))]
+    (let [request (request-visible-account-surface! deps surface)]
+      (when (instance? js/Promise request)
+        (.catch request (fn [_] (call-when-fn! on-surface-failed surface)))))))
 
 (defn- bootstrap-open-orders-and-fills!
   [{:keys [store

@@ -35,8 +35,8 @@ const wlfiEntry = {
 
 async function seedWorkflow(page) {
   await seedOptimizerMarkets(page, [
-    { key: "perp:BTC", "market-type": "perp", coin: "BTC", symbol: "BTC-USDC", name: "Bitcoin" },
-    { key: "perp:SOL", "market-type": "perp", coin: "SOL", symbol: "SOL-USDC", name: "Solana" }
+    { key: "perp:BTC", "market-type": keyword("perp"), coin: "BTC", symbol: "BTC-USDC", name: "Bitcoin" },
+    { key: "perp:SOL", "market-type": keyword("perp"), coin: "SOL", symbol: "SOL-USDC", name: "Solana" }
   ]);
   await seedOptimizerState(page, [
     seedPatch(optimizerPath("draft", "universe"), [

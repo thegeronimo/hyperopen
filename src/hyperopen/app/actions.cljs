@@ -45,7 +45,7 @@
   (let [lazy-portfolio-optimizer-action-deps
         (:portfolio-optimizer
          (route-modules/lazy-route-action-leaf-deps
-          :portfolio
+          :portfolio-optimizer
           :portfolio-optimizer
           lazy-portfolio-optimizer-action-keys))
         lazy-vault-action-deps

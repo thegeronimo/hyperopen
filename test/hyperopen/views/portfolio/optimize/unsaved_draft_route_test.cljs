@@ -4,7 +4,7 @@
             [hyperopen.portfolio.optimizer.actions.execution :as execution-actions]
             [hyperopen.portfolio.optimizer.application.setup-readiness :as setup-readiness]
             [hyperopen.portfolio.optimizer.fixtures :as fixtures]
-            [hyperopen.views.portfolio-view :as portfolio-view]))
+            [hyperopen.views.portfolio.optimize.view :as optimize-view]))
 
 (defn- apply-saves
   "Applies the :effects/save effects from an action's return to `state`, so a test can
@@ -114,7 +114,7 @@
                                          :risk-model {:kind :diagonal-shrink}
                                          :constraints {:max-asset-weight 0.4
                                                        :gross-max 1.5}}}}}
-        view-node (portfolio-view/portfolio-view
+        view-node (optimize-view/route-view
                    (with-current-solved-run base-state solved-result))]
     (is (some? (node-by-role view-node
                              "portfolio-optimizer-scenario-detail-surface")))
@@ -204,7 +204,7 @@
         staged-state (apply-saves seeded-state
                                   (execution-actions/open-portfolio-optimizer-execution
                                    seeded-state))
-        view-node (portfolio-view/portfolio-view staged-state)
+        view-node (optimize-view/route-view staged-state)
         strings (set (collect-strings view-node))]
     (is (some? (node-by-role view-node "portfolio-optimizer-execution-tab")))
     (is (some? (node-by-role view-node
@@ -236,7 +236,7 @@
                                       :constraints {:max-asset-weight 0.4
                                                     :gross-max 1.5}}}}}
                 solved-result)
-        view-node (portfolio-view/portfolio-view state)
+        view-node (optimize-view/route-view state)
         strings (set (collect-strings view-node))]
     (is (some? (node-by-role view-node "portfolio-optimizer-results-surface"))
         "the workspace run renders — no masked idle shell")
@@ -268,7 +268,7 @@
                                     :risk-model {:kind :diagonal-shrink}
                                     :constraints {:max-asset-weight 0.4
                                                   :gross-max 1.5}}}}}
-        view-node (portfolio-view/portfolio-view state)
+        view-node (optimize-view/route-view state)
         strings (set (collect-strings view-node))]
     (is (some? (node-by-role view-node "portfolio-optimizer-recommendation-empty")))
     (is (nil? (node-by-role view-node "portfolio-optimizer-scenario-loading-state")))
@@ -278,7 +278,7 @@
 (deftest draft-route-with-empty-draft-disables-rerun-with-reason-test
   (let [state {:router {:path "/portfolio/optimize/draft"}
                :portfolio {:optimizer {:draft {:universe []}}}}
-        view-node (portfolio-view/portfolio-view state)
+        view-node (optimize-view/route-view state)
         rerun (node-by-role view-node "portfolio-optimizer-scenario-rerun")]
     (is (some? rerun))
     (is (true? (get-in rerun [1 :disabled])))
@@ -291,7 +291,7 @@
         vault-name "Alpha Yield"]
     (doseq [[case-label labels-by-instrument] [["missing label" nil]
                                                ["raw address label" {vault-id vault-address}]]]
-      (let [view-node (portfolio-view/portfolio-view
+      (let [view-node (optimize-view/route-view
                        (let [base-state {:router {:path "/portfolio/optimize/draft"}
                                          :portfolio {:optimizer
                                                      {:active-scenario {:loaded-id nil

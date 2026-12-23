@@ -10,6 +10,7 @@
             [nexus.registry :as nxr]
             [hyperopen.orderbook.settings :as orderbook-settings]
             [hyperopen.portfolio.actions :as portfolio-actions]
+            [hyperopen.portfolio.optimizer.actions.draft-persistence :as optimizer-draft-persistence]
             [hyperopen.position-risk-modules :as position-risk-modules]
             [hyperopen.route-query-state :as route-query-state]
             [hyperopen.route-modules :as route-modules]
@@ -92,21 +93,27 @@
             :address address
             :stage-b-account-bootstrap! stage-b-account-bootstrap-fn))))
 
+(defn- address-handler-deps
+  [system]
+  (assoc (startup-base-deps system)
+         :bootstrap-account-data!
+         (fn [address]
+           (bootstrap-account-data! system address))
+         :start-visible-account-surfaces!
+         (fn [address]
+           (startup-runtime-lib/start-visible-account-surfaces!
+            (assoc (startup-base-deps system)
+                   :address address)))))
+
 (defn install-address-handlers!
   [system]
   (startup-runtime-lib/install-address-handlers!
-   (assoc (startup-base-deps system)
-          :bootstrap-account-data!
-          (fn [address]
-            (bootstrap-account-data! system address)))))
+   (address-handler-deps system)))
 
 (defn reload-address-handlers!
   [system]
   (startup-runtime-lib/reload-address-handlers!
-   (assoc (startup-base-deps system)
-          :bootstrap-account-data!
-          (fn [address]
-            (bootstrap-account-data! system address)))))
+   (address-handler-deps system)))
 
 (defn start-critical-bootstrap!
   [system]
@@ -258,13 +265,18 @@
   (let [defer-initial-trade-module-loads?* (atom defer-initial-trade-module-loads?)]
     (fn [path]
       (route-query-state/restore-current-route-query-state! startup-store)
-      (let [effects (route-change-effects
-                     @startup-store
-                     path
-                     {:defer-trade-chart? @defer-initial-trade-module-loads?*
-                      :defer-trading-indicators? @defer-initial-trade-module-loads?*
-                      :defer-account-surfaces? @defer-initial-trade-module-loads?*
-                      :defer-account-tab-modules? @defer-initial-trade-module-loads?*})]
+      (let [state @startup-store
+            page-load? @defer-initial-trade-module-loads?*
+            effects (into (route-change-effects
+                           state
+                           path
+                           {:defer-trade-chart? page-load?
+                            :defer-trading-indicators? page-load?
+                            :defer-account-surfaces? page-load?
+                            :defer-account-tab-modules? page-load?})
+                          (when-not page-load?
+                            (optimizer-draft-persistence/restore-or-preseed-portfolio-optimizer-draft
+                             state path)))]
         (reset! defer-initial-trade-module-loads?* false)
         (when (seq effects)
           (nxr/dispatch startup-store nil effects))))))

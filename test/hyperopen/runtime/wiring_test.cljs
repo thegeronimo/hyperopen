@@ -29,7 +29,7 @@
                   (fn [module-id group-key handler-keys]
                     (swap! action-calls conj [module-id group-key (set handler-keys)])
                     (case [module-id group-key]
-                      [:portfolio :portfolio-optimizer]
+                      [:portfolio-optimizer :portfolio-optimizer]
                       {:portfolio-optimizer
                        {:run-portfolio-optimizer portfolio-action-handler}}
 
@@ -43,7 +43,7 @@
                     (is (identical? runtime runtime*))
                     (swap! effect-calls conj [module-id group-key (set handler-keys)])
                     (case [module-id group-key]
-                      [:portfolio :portfolio-optimizer]
+                      [:portfolio-optimizer :portfolio-optimizer]
                       {:portfolio-optimizer
                        {:load-portfolio-optimizer-history portfolio-effect-handler}}
 

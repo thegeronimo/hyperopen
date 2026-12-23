@@ -2,7 +2,7 @@
   (:require [cljs.test :refer-macros [deftest is]]
             [clojure.string :as str]
             [hyperopen.portfolio.optimizer.fixtures :as fixtures]
-            [hyperopen.views.portfolio-view :as portfolio-view]))
+            [hyperopen.views.portfolio.optimize.view :as optimize-view]))
 
 (defn- node-children
   [node]
@@ -77,7 +77,7 @@
   current by default (matching run-state/last-run signature); override :draft with a dirty
   metadata map to exercise the stale path."
   [results-tab optimizer]
-  (portfolio-view/portfolio-view
+  (optimize-view/route-view
    {:router {:path "/portfolio/optimize/scn_01"}
     :portfolio-ui {:optimizer {:results-tab results-tab}}
     :portfolio {:optimizer

@@ -98,9 +98,8 @@
         engine-horizon (if (= method :shuffle)
                          sample-size
                          (max 1 (js/Math.round (* target-years ppy-eff))))
-        live-equity (if (and (number? start-equity) (pos? start-equity))
-                      start-equity
-                      0)
+        live-equity (when (number? start-equity)
+                      (max 0 start-equity))
         method-tag (str (if (= method :shuffle) "Shuffle · " "Bootstrap · ")
                         (get scope-labels summary-scope "Portfolio")
                         " · "

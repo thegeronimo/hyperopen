@@ -1,7 +1,7 @@
 (ns hyperopen.views.portfolio.optimize.universe-panel-test
   (:require [cljs.test :refer-macros [deftest is]]
             [clojure.string :as str]
-            [hyperopen.views.portfolio-view :as portfolio-view]))
+            [hyperopen.views.portfolio.optimize.view :as optimize-view]))
 
 (defn- node-children
   [node]
@@ -54,7 +54,7 @@
   (get-in node [1 :on :keydown]))
 
 (deftest portfolio-optimizer-universe-panel-does-not-render-quick-add-buttons-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer {:draft {:universe []
                                                      :constraints {:long-only? false}}}}
@@ -85,7 +85,7 @@
                             "portfolio-optimizer-universe-quick-add-perp:AVAX")))))
 
 (deftest portfolio-optimizer-workspace-supports-manual-universe-builder-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio-ui {:optimizer {:universe-search-query "eth"}}
                     :portfolio {:optimizer
@@ -160,7 +160,7 @@
     (is (contains? strings "History starts loading after assets are included."))))
 
 (deftest portfolio-optimizer-search-results-use-active-keyboard-row-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio-ui {:optimizer {:universe-search-query "hype"
                                                :universe-search-active-index 1}}
@@ -193,7 +193,7 @@
     (is (= "true" (get-in second-row [1 :aria-selected])))))
 
 (deftest portfolio-optimizer-selected-universe-prefers-symbol-for-raw-spot-and-hip3-assets-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer
                                 {:draft {:universe [{:instrument-id "spot:@107"
@@ -220,7 +220,7 @@
     (is (not (contains? strings "@221")))))
 
 (deftest portfolio-optimizer-search-results-prefer-symbols-for-raw-spot-assets-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio-ui {:optimizer {:universe-search-query "hype"}}
                     :portfolio {:optimizer {:draft {:universe []
@@ -258,7 +258,7 @@
     (is (not (contains? strings "@232")))))
 
 (deftest portfolio-optimizer-workspace-blocks-run-when-retained-history-misses-assets-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer
                                 {:draft {:universe [{:instrument-id "perp:BTC"
@@ -284,7 +284,7 @@
     (is (contains? strings "missing-candle-history"))))
 
 (deftest portfolio-optimizer-universe-empty-holdings-states-why-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :webdata2 {:clearinghouseState
                                {:marginSummary {:accountValue "1000"}
@@ -296,7 +296,7 @@
               (collect-strings note)))))
 
 (deftest portfolio-optimizer-universe-empty-before-snapshot-keeps-promise-copy-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer {:draft nil}}})]
     (is (nil? (node-by-role view-node

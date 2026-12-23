@@ -108,8 +108,8 @@ test("portfolio optimizer proxy workflow surfaces in-flight history loading @reg
     .toBeVisible({ timeout: 60_000 });
 
   await seedOptimizerMarkets(page, [
-    { key: "perp:BTC", "market-type": "perp", coin: "BTC", symbol: "BTC-USDC", name: "Bitcoin" },
-    { key: "perp:WLFI", "market-type": "perp", coin: "WLFI", symbol: "WLFI-USDC", name: "World Liberty" }
+    { key: "perp:BTC", "market-type": keyword("perp"), coin: "BTC", symbol: "BTC-USDC", name: "Bitcoin" },
+    { key: "perp:WLFI", "market-type": keyword("perp"), coin: "WLFI", symbol: "WLFI-USDC", name: "World Liberty" }
   ]);
 
   await seedOptimizerState(page, [

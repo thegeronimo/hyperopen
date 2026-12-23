@@ -268,7 +268,10 @@ test("portfolio vaults tab reports vault PNL, per-vault rows and the value chart
     .toContainText("Realized");
 
   const table = panel.locator("[data-role='portfolio-vaults-table']");
-  for (const heading of [
+  const headings = await table.locator("thead th").evaluateAll((cells) =>
+    cells.map((cell) => (cell.querySelector("[aria-describedby]") || cell).firstChild.textContent)
+  );
+  expect(headings).toEqual([
     "Vault",
     "Status",
     "Deposited",
@@ -278,9 +281,7 @@ test("portfolio vaults tab reports vault PNL, per-vault rows and the value chart
     "Money-weighted",
     "Vault return while held",
     "Held"
-  ]) {
-    await expect(table.locator("th", { hasText: new RegExp(`^${heading}$`) })).toHaveCount(1);
-  }
+  ]);
   const rows = table.locator("[data-role='portfolio-vaults-row']");
   await expect(rows).toHaveCount(2);
   const openRow = rows.filter({ hasText: "Alpha Open Vault" });

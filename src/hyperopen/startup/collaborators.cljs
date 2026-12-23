@@ -159,7 +159,10 @@
                                     :abstraction-raw payload}]
                       (swap! store api-projections/apply-user-abstraction-snapshot requested-address snapshot)
                       snapshot)))
-           (.catch promise-effects/reject-error))))))
+           (.catch (promise-effects/apply-error-and-reject
+                    store
+                    api-projections/apply-user-abstraction-error
+                    requested-address)))))))
 
 (defn- optional-number
   [value]

@@ -2,7 +2,7 @@
   "The design-1a search: every match reachable, symbols legible, facets honest."
   (:require [cljs.test :refer-macros [deftest is testing]]
             [clojure.string :as str]
-            [hyperopen.views.portfolio-view :as portfolio-view]
+            [hyperopen.views.portfolio.optimize.view :as optimize-view]
             [hyperopen.views.portfolio.optimize.setup-layout-fixtures
              :refer [collect-strings node-by-role node-text click-actions]]))
 
@@ -32,7 +32,7 @@
 (defn- view
   ([] (view {}))
   ([{:keys [type-filter quote-filter]}]
-   (portfolio-view/portfolio-view
+   (optimize-view/route-view
     {:router {:path "/portfolio/optimize/new"}
      :portfolio-ui {:optimizer {:universe-search-query "pump"
                                 :universe-search-type-filter (or type-filter :all)

@@ -385,22 +385,31 @@
           (.catch (fn [_err] nil)))
       (js/Promise.resolve nil))))
 
+(defn- draft-restore-wanted?
+  "True while an optimizer page with an untouched draft is open and shows the
+  account of `address`."
+  [state address]
+  (and (portfolio-routes/portfolio-optimize-route? (get-in state [:router :path]))
+       (= address (account-context/effective-account-address state))
+       (optimizer-defaults/untouched-draft? (get-in state contracts/draft-path))))
+
 (defn restore-portfolio-optimizer-draft-effect
   "Restore the per-wallet persisted draft into an untouched /optimize/new draft,
   or fall back to the holdings preseed when nothing was persisted. The persisted
   draft always wins over the machine preseed, so this effect is the single funnel
   both the route loader and the holdings-arrival watcher dispatch through. The
-  wallet's cached history bundle hydrates in parallel (either branch benefits)."
+  wallet's cached history bundle hydrates in parallel (either branch benefits).
+  Fills in nothing once the user has left the optimizer or another account is
+  shown."
   [env store _path]
   (let [address (account-context/effective-account-address @store)
         load-draft! (env-fn env :load-draft!)
         dispatch! (env-fn env :dispatch!)
         note-restored! (or (env-fn env :note-restored!) (fn [_draft]))
-        untouched? (fn []
-                     (optimizer-defaults/untouched-draft?
-                      (get-in @store contracts/draft-path)))
+        wanted? (fn []
+                  (draft-restore-wanted? @store address))
         preseed! (fn []
-                   (when (untouched?)
+                   (when (wanted?)
                      (dispatch! store
                                 nil
                                 [[:actions/set-portfolio-optimizer-universe-from-current]]))
@@ -412,7 +421,7 @@
               (.then (fn [record]
                        (if (and (map? record)
                                 (map? (:draft record))
-                                (untouched?))
+                                (wanted?))
                          (do (note-restored! (:draft record))
                              (dispatch! store
                                         nil

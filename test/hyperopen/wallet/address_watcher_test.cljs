@@ -1,6 +1,7 @@
 (ns hyperopen.wallet.address-watcher-test
   (:require [clojure.string :as str]
             [cljs.test :refer-macros [deftest is testing use-fixtures]]
+            [hyperopen.telemetry :as telemetry]
             [hyperopen.wallet.address-watcher :as watcher]))
 
 (defn- reset-watcher-state! []
@@ -201,6 +202,64 @@
           :old-address "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
           :new-address nil}
          (:pending-subscription (watcher-state)))))
+
+(defn- early-recording-handler
+  [calls]
+  (reify
+    watcher/IAddressChangeHandler
+    (on-address-changed [_ _ new-address]
+      (swap! calls conj [:connected new-address]))
+    (get-handler-name [_] "early-recording")
+
+    watcher/IEarlyAddressHandler
+    (on-early-address-changed [_ new-address]
+      (swap! calls conj [:early new-address]))))
+
+(deftest early-handlers-hear-of-an-address-only-until-the-first-connection-test
+  (let [address-a "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        address-b "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        store (atom (state-with-address nil))
+        calls (atom [])
+        take-calls! (fn [] (let [seen @calls] (reset! calls []) seen))]
+    (watcher/add-handler! (early-recording-handler calls))
+    (watcher/start-watching! store)
+    (reset! store (state-with-address address-a))
+    (is (= [[:early address-a]] (take-calls!)))
+    (reset! store (state-with-address nil))
+    (is (= [[:early nil]] (take-calls!)))
+    (reset! store (state-with-address address-b))
+    (is (= [[:early address-b]] (take-calls!)))
+    (watcher/on-websocket-connected!)
+    (is (= [[:connected address-b]] (take-calls!))
+        "the usual handling still follows the connection")
+    (reset! store (state-with-address address-a))
+    (is (= [[:connected address-a]] (take-calls!)))
+    (watcher/on-websocket-disconnected!)
+    (reset! store (state-with-address address-b))
+    (is (= [] (take-calls!)) "an outage waits for the connection to return")
+    (watcher/on-websocket-connected!)
+    (is (= [[:connected address-b]] (take-calls!)))
+    (watcher/stop-watching! store)))
+
+(deftest a-failing-early-handler-keeps-the-pending-change-and-the-other-handlers-test
+  (let [address "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        calls (atom [])
+        logs (atom [])]
+    (watcher/add-handler!
+     (reify
+       watcher/IAddressChangeHandler
+       (on-address-changed [_ _ _] nil)
+       (get-handler-name [_] "failing")
+
+       watcher/IEarlyAddressHandler
+       (on-early-address-changed [_ _] (throw (js/Error. "boom")))))
+    (watcher/add-handler! (early-recording-handler calls))
+    (with-redefs [telemetry/log! (fn [& args] (swap! logs conj args))]
+      (watcher/sync-current-address! (atom (state-with-address address))))
+    (is (= [[:early address]] @calls))
+    (is (= address (get-in (watcher-state) [:pending-subscription :new-address])))
+    (is (some #(str/includes? (str (first %)) "Error in early address change handler failing: boom")
+              @logs))))
 
 (deftest empty-handler-and-no-match-removal-branches-test
   (watcher/on-websocket-connected!)

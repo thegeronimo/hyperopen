@@ -106,3 +106,28 @@
             (.catch (fn [err]
                       (is false (str "Unexpected error: " err))
                       (done))))))))
+
+(deftest rows-of-the-previous-account-are-dropped-test
+  (async done
+    (let [previous-address "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          next-address "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          change-account! (fn [answer]
+                            (let [store (atom (-> (fixtures/base-history-state previous-address)
+                                                  (assoc-in [:account-info :order-history :request-id] 7)))
+                                  request (history-effects/fetch-historical-orders!
+                                           {:store store
+                                            :request-id 7
+                                            :request-historical-orders! (fn [_address _opts] (answer))})]
+                              (swap! store assoc-in [:wallet :address] next-address)
+                              (let [after-change @store]
+                                (is (true? (get-in after-change [:account-info :order-history :loading?])))
+                                (.then request
+                                       (fn [_]
+                                         (is (= (assoc-in after-change [:account-info :order-history :loading?] false)
+                                                @store)
+                                             "the request has ended, and only that"))))))]
+      (-> (js/Promise.all
+           #js [(change-account! #(js/Promise.resolve [{:oid "previous"}]))
+                (change-account! #(js/Promise.reject (js/Error. "offline")))])
+          (.catch (fn [err] (is (nil? err))))
+          (.finally done)))))

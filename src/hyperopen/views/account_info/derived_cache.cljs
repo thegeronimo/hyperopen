@@ -45,7 +45,10 @@
                         (same-spot-markets? market-by-key (:market-by-key cache))
                         (identical? perp-dex-states (:perp-dex-states cache)))]
     (if cache-hit?
-      (:result cache)
+      (do
+        (when-not (identical? market-by-key (:market-by-key cache))
+          (reset! balance-rows-cache (assoc cache :market-by-key market-by-key)))
+        (:result cache))
       (let [result (*build-balance-rows* webdata2 spot-data account market-by-key perp-dex-states)]
         (reset! balance-rows-cache {:webdata2 webdata2
                                     :spot-data spot-data

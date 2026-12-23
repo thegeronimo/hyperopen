@@ -777,7 +777,7 @@ async function putOptimizerVaultIndexCacheRecord(page, summaries) {
       "last-modified": cacheRecord["last-modified"]
     };
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("hyperopen-persistence", 7);
+      const request = indexedDB.open("hyperopen-persistence");
       request.onupgradeneeded = (event) => {
         const database = event.target.result;
         for (const storeName of storeNames) {
@@ -1023,7 +1023,7 @@ async function seedOptimizerMisalignedVaultHistory(page) {
 async function putOptimizerRecord(page, key, payload) {
   await page.evaluate(async ({ key, payload }) => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("hyperopen-persistence", 7);
+      const request = indexedDB.open("hyperopen-persistence");
       request.onupgradeneeded = (event) => {
         const database = event.target.result;
         if (!database.objectStoreNames.contains("portfolio-optimizer")) {
@@ -1097,7 +1097,7 @@ async function seedLegacyV6PersistenceDb(page) {
 async function readOptimizerRecord(page, key) {
   return await page.evaluate(async (recordKey) => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("hyperopen-persistence", 7);
+      const request = indexedDB.open("hyperopen-persistence");
       request.onsuccess = (event) => resolve(event.target.result);
       request.onerror = () => reject(request.error);
       request.onblocked = () => reject(new Error("IndexedDB open blocked"));
@@ -1120,7 +1120,7 @@ async function readOptimizerRecord(page, key) {
 async function readOptimizerKeys(page) {
   return await page.evaluate(async () => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("hyperopen-persistence", 7);
+      const request = indexedDB.open("hyperopen-persistence");
       request.onsuccess = (event) => resolve(event.target.result);
       request.onerror = () => reject(request.error);
       request.onblocked = () => reject(new Error("IndexedDB open blocked"));
@@ -1637,9 +1637,11 @@ test("portfolio optimizer From holdings seeds current exposure constraints @regr
   await expect(page.locator("[data-role='portfolio-optimizer-constraint-gross-max-input']"))
     .toHaveValue("2");
   await expect(page.locator("[data-role='portfolio-optimizer-constraint-net-min-input']"))
-    .toHaveValue("0.95");
+    .toHaveValue("1");
   await expect(page.locator("[data-role='portfolio-optimizer-constraint-net-max-input']"))
-    .toHaveValue("1.05");
+    .toHaveValue("1");
+  await expect(page.locator("[data-role='portfolio-optimizer-exposure-net-band-value']"))
+    .toHaveText("± 2.5% of gross");
   await expect(page.locator("[data-role='portfolio-optimizer-constraint-max-asset-weight-input']"))
     .toHaveValue("1.5");
   await expect(page.locator("[data-role='portfolio-optimizer-constraint-max-turnover-toggle']"))

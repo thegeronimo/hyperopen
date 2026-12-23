@@ -23,12 +23,20 @@
   (watched-value [this state]
     "Returns the comparable watched value for the given state. State can be nil."))
 
+(defprotocol IEarlyAddressHandler
+  "Optional protocol for handlers that have work for a new address which does
+   not need the WebSocket. `on-address-changed` still follows once it connects."
+  (on-early-address-changed [this new-address]
+    "Called when the address changes before the WebSocket has connected for the
+     first time. The address can be nil."))
+
 (defonce ^:private address-watcher-state
   (atom {:handlers []
          :current-address nil
          :watching? false
          :pending-subscription nil
-         :ws-connected? false}))
+         :ws-connected? false
+         :ws-connected-before? false}))
 
 (def ^:private address-watcher-key
   :hyperopen.wallet.address-watcher/address-watcher)
@@ -72,10 +80,21 @@
            (filterv #(not= (get-handler-name %) handler-name) handlers)))
   (telemetry/log! (str "Removed address change handler: " handler-name)))
 
+(defn- notify-early-handlers!
+  [events]
+  (doseq [{:keys [handler new-value]} events
+          :when (satisfies? IEarlyAddressHandler handler)]
+    (try
+      (on-early-address-changed handler new-value)
+      (catch js/Error e
+        (telemetry/log! (str "Error in early address change handler "
+                             (get-handler-name handler) ": "
+                             (.-message e)))))))
+
 (defn- notify-handlers!
   "Notify all registered handlers of address change"
   [old-state new-state]
-  (let [{:keys [handlers ws-connected?]} @address-watcher-state
+  (let [{:keys [handlers ws-connected? ws-connected-before?]} @address-watcher-state
         events (handler-change-events handlers old-state new-state)
         old-address (default-watch-value old-state)
         new-address (default-watch-value new-state)]
@@ -93,7 +112,9 @@
           (swap! address-watcher-state assoc :pending-subscription {:old-state old-state
                                                                      :new-state new-state
                                                                      :old-address old-address
-                                                                     :new-address new-address}))))))
+                                                                     :new-address new-address})
+          (when-not ws-connected-before?
+            (notify-early-handlers! events)))))))
 
 (defn- address-change-listener
   "Watch function that detects address changes"
@@ -133,7 +154,9 @@
   "Called when WebSocket connection is established"
   []
   (telemetry/log! "Address watcher: WebSocket connected")
-  (swap! address-watcher-state assoc :ws-connected? true)
+  (swap! address-watcher-state assoc
+         :ws-connected? true
+         :ws-connected-before? true)
   (process-pending-subscription!))
 
 (defn on-websocket-disconnected!

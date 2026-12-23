@@ -22,6 +22,7 @@
 (deftest default-startup-runtime-state-shape-test
   (is (= {:deferred-scheduled? false
           :bootstrapped-address nil
+          :early-account nil
           :summary-logged? false}
          (startup-runtime/default-startup-runtime-state))))
 

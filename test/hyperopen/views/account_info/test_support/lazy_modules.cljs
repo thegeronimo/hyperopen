@@ -35,9 +35,9 @@
                                                                   :mobile-expanded-card mobile-expanded-card)})))
 
 (defn- outcomes-tab-renderer
-  [{:keys [outcomes position-reduce-popover read-only?]}]
+  [{:keys [outcomes outcome-user-fees read-only?]}]
   (outcomes-tab/outcomes-tab-content {:outcomes outcomes
-                                      :reduce-popover position-reduce-popover
+                                      :user-fees outcome-user-fees
                                       :read-only? read-only?}))
 
 (defn- open-orders-tab-renderer

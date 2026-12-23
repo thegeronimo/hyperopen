@@ -1,6 +1,6 @@
 (ns hyperopen.portfolio.optimizer.infrastructure.deferred-watchers
   "Eager stand-ins for the optimizer store watchers that ship in the lazy
-  portfolio route module (draft autosave and restore, working-order refresh).
+  optimizer route module (draft autosave and restore, working-order refresh).
 
   The bootstrap hands `installer` functions to the runtime watcher install as
   before. Each records its deps together with the store value at that moment
@@ -82,7 +82,7 @@
       store)))
 
 (defn register-module-installers!
-  "Called by the portfolio route module when it evaluates, with a map of
+  "Called by the optimizer route module when it evaluates, with a map of
   installer key to install function."
   [installers]
   (reset! module-installers* installers)

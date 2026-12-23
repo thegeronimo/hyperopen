@@ -19,3 +19,15 @@
        (setup-view/setup-view state route))
      (scenario-save-modal/scenario-save-modal state)
      (vault-funding-sheet/vault-funding-sheet state)]))
+
+(defn ^:export route-view
+  [state]
+  [:div {:class ["portfolio-optimizer" "w-full" "shrink-0"]
+         :style {:background-color "var(--optimizer-bg)"
+                 :min-height "calc(100vh - 3.5rem)"
+                 :padding-bottom "3.5rem"}
+         :data-role "portfolio-optimizer-route-frame"
+         :data-parity-id "portfolio-root"}
+   (optimizer-view state)])
+
+(goog/exportSymbol "hyperopen.views.portfolio.optimize.view.route_view" route-view)

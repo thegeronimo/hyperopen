@@ -45,3 +45,16 @@
     (is (= {:mode :classic} (:account owner-request)))
     (is (= {:mode :classic} (:account spectate-request)))
     (is (= snapshot (:account trader-request)))))
+
+(deftest a-failed-read-is-kept-for-the-shown-account-until-the-next-answer-test
+  (let [owner "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        other "0xdddddddddddddddddddddddddddddddddddddddd"
+        state {:wallet {:address owner}
+               :account {:mode :classic :abstraction-raw nil}}
+        fail #(user-abstraction/apply-user-abstraction-error % %2 (js/Error. "offline"))
+        snapshot {:mode :unified :abstraction-raw "unifiedAccount"}]
+    (is (= {:mode :classic :abstraction-raw nil :error "Error: offline"}
+           (:account (fail state owner))))
+    (is (= state (fail state other)))
+    (is (= snapshot (:account (user-abstraction/apply-user-abstraction-snapshot
+                               (fail state owner) owner snapshot))))))

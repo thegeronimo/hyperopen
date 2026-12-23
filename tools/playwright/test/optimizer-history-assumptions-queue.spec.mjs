@@ -168,11 +168,11 @@ async function seedQueue(page) {
     .toBeVisible({ timeout: 60_000 });
 
   await seedOptimizerMarkets(page, [
-    { key: "perp:BTC", "market-type": "perp", coin: "BTC", symbol: "BTC-USDC", name: "Bitcoin" },
-    { key: "perp:ETH", "market-type": "perp", coin: "ETH", symbol: "ETH-USDC", name: "Ethereum" },
-    { key: "perp:MEGA", "market-type": "perp", coin: "MEGA", symbol: "MEGA-USDC", name: "Mega" },
-    { key: "perp:PUMP", "market-type": "perp", coin: "PUMP", symbol: "PUMP-USDC", name: "Pump" },
-    { key: "perp:CHIP", "market-type": "perp", coin: "CHIP", symbol: "CHIP-USDC", name: "Chip" }
+    { key: "perp:BTC", "market-type": keyword("perp"), coin: "BTC", symbol: "BTC-USDC", name: "Bitcoin" },
+    { key: "perp:ETH", "market-type": keyword("perp"), coin: "ETH", symbol: "ETH-USDC", name: "Ethereum" },
+    { key: "perp:MEGA", "market-type": keyword("perp"), coin: "MEGA", symbol: "MEGA-USDC", name: "Mega" },
+    { key: "perp:PUMP", "market-type": keyword("perp"), coin: "PUMP", symbol: "PUMP-USDC", name: "Pump" },
+    { key: "perp:CHIP", "market-type": keyword("perp"), coin: "CHIP", symbol: "CHIP-USDC", name: "Chip" }
   ]);
 
   for (const key of ["perp:BTC", "perp:ETH", "perp:MEGA", "perp:PUMP", "perp:CHIP"]) {

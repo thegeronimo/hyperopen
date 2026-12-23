@@ -939,6 +939,7 @@ test("(l) the Portfolio strip totals HyperEVM with Total Equity and its connecto
   const strip = role(page, "portfolio-funds-strip");
   await expect(strip).toBeVisible();
   await expect(role(page, "portfolio-funds-card-evm-value")).toHaveText(/^\$[0-9,]+\.[0-9]{2}$/);
+  await expect(role(page, "portfolio-funds-total-status")).toHaveText(/^Total Equity \$/);
 
   const figures = await page.evaluate(() => {
     const text = (name) => document.querySelector(`[data-role='${name}']`)?.textContent || "";

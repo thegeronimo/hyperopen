@@ -400,12 +400,13 @@
         staking-unstaking-hype (vm-equity/verified-staking-unstaking-hype state)
         staking-usd (vm-equity/staking-value-usd state staking-hype)
         earn-equity (vm-equity/earn-balance state)
-        total-equity (vm-equity/compute-total-equity {:top-up-enabled? top-up-enabled?
-                                                      :vault-equity vault-equity-value
-                                                      :spot-equity spot-equity
-                                                      :staking-value-usd staking-usd
-                                                      :perp-equity perps-equity
-                                                      :earn-equity earn-equity})
+        total-equity (when (vm-equity/total-equity-ready? state)
+                       (vm-equity/compute-total-equity {:top-up-enabled? top-up-enabled?
+                                                        :vault-equity vault-equity-value
+                                                        :spot-equity spot-equity
+                                                        :staking-value-usd staking-usd
+                                                        :perp-equity perps-equity
+                                                        :earn-equity earn-equity}))
         fees-default {:taker (number-or-zero (:taker trading/default-fees))
                       :maker (number-or-zero (:maker trading/default-fees))}
         fees (or (vm-volume/fees-from-user-fees (get-in state [:portfolio :user-fees]))

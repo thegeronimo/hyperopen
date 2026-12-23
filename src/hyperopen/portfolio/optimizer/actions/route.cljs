@@ -1,8 +1,8 @@
 (ns hyperopen.portfolio.optimizer.actions.route
   "Route-entry effects for the /portfolio/optimize family. Navigation and the
-  startup route refresh call this eagerly, before the optimizer code in the
-  portfolio route module has loaded, so it stays a small namespace whose
-  requires do not pull the optimizer workflow into the main bundle."
+  startup route refresh call this eagerly, before the optimizer route module has
+  loaded, so it stays a small namespace whose requires do not pull the optimizer
+  workflow into the main bundle."
   (:require [hyperopen.portfolio.optimizer.actions.common :as action-common]
             [hyperopen.portfolio.optimizer.application.tear-sheet.model :as tear-sheet-model]
             [hyperopen.portfolio.optimizer.application.tear-sheet.sources :as tear-sheet-sources]

@@ -2,6 +2,7 @@
   (:require [clojure.string :as str]
             [hyperopen.account.context :as account-context]
             [hyperopen.portfolio.actions :as portfolio-actions]
+            [hyperopen.views.portfolio.vm.benchmarks.market-signature :as market-signature]
             [hyperopen.views.portfolio.vm.utils :as vm-utils]))
 
 (def ^:private vault-benchmark-prefix
@@ -10,17 +11,10 @@
 (def ^:private max-vault-benchmark-options
   100)
 
-(def ^:private empty-benchmark-markets-signature
-  {:count 0
-   :rolling-hash 1
-   :xor-hash 0})
-
 (def ^:private empty-vault-benchmark-rows-signature
   {:count 0
    :rolling-hash 1
    :xor-hash 0})
-
-(declare mix-benchmark-markets-hash)
 
 (defn- parse-cache-order
   [value]
@@ -143,7 +137,7 @@
             (if (map? row)
               (let [row-hash (benchmark-vault-row-signature row)]
                 {:count (inc count)
-                 :rolling-hash (mix-benchmark-markets-hash rolling-hash row-hash)
+                 :rolling-hash (market-signature/mix-benchmark-markets-hash rolling-hash row-hash)
                  :xor-hash (bit-xor (bit-or xor-hash 0) (bit-or row-hash 0))})
               signature))
           empty-vault-benchmark-rows-signature
@@ -185,48 +179,6 @@
                   :options []})
          :options
          vec)))
-
-(defn mix-benchmark-markets-hash
-  [rolling market-hash]
-  (let [rolling* (bit-or rolling 0)
-        raw-market-hash (if (map? market-hash)
-                          (hash [(some-> (:coin market-hash) str)
-                                 (some-> (:symbol market-hash) str)
-                                 (some-> (:dex market-hash) str)
-                                 (:market-type market-hash)
-                                 (:openInterest market-hash)
-                                 (:cache-order market-hash)
-                                 (some-> (:key market-hash) str)])
-                          market-hash)
-        market-hash* (bit-or raw-market-hash 0)]
-    (bit-or
-     (+ (bit-xor rolling* market-hash*)
-        0x9e3779b9
-        (bit-shift-left rolling* 6)
-        (unsigned-bit-shift-right rolling* 2))
-     0)))
-
-(defn benchmark-market-signature
-  [market]
-  (hash [(some-> (:coin market) str)
-         (some-> (:symbol market) str)
-         (some-> (:dex market) str)
-         (:market-type market)
-         (:openInterest market)
-         (:cache-order market)
-         (some-> (:key market) str)]))
-
-(defn benchmark-markets-signature
-  [markets]
-  (reduce (fn [{:keys [count rolling-hash xor-hash] :as signature} market]
-            (if (map? market)
-              (let [market-hash (benchmark-market-signature market)]
-                {:count (inc count)
-                 :rolling-hash (mix-benchmark-markets-hash rolling-hash market-hash)
-                 :xor-hash (bit-xor (bit-or xor-hash 0) (bit-or market-hash 0))})
-              signature))
-          empty-benchmark-markets-signature
-          (or markets [])))
 
 (defn build-benchmark-selector-options
   [markets]
@@ -305,7 +257,7 @@
       cache
 
       :else
-      (let [signature (benchmark-markets-signature markets)]
+      (let [signature (market-signature/benchmark-markets-signature markets)]
         (if (and (map? cache)
                  (= signature (:markets-signature cache)))
           (do
@@ -358,10 +310,26 @@
   (reset! returns-benchmark-selector-derived-cache nil)
   (reset! returns-benchmark-selector-model-cache nil))
 
+(defn- suggestions-shown?
+  [state]
+  (or (boolean (get-in state [:portfolio-ui :returns-benchmark-suggestions-open?]))
+      (not (str/blank? (str (get-in state [:portfolio-ui :returns-benchmark-search]))))))
+
+(defn- market-options-result
+  "Options ranked by open interest. While the suggestions are not shown only the
+  names in them are, so the last result stands until a name changes."
+  [state]
+  (let [markets (get-in state [:asset-selector :markets])
+        cache @benchmark-selector-options-cache]
+    (if (and (map? cache)
+             (not (suggestions-shown? state))
+             (market-signature/same-market-names? markets (:markets cache)))
+      cache
+      (memoized-benchmark-selector-options-result markets))))
+
 (defn- benchmark-selector-options-result
   [state]
-  (let [market-result (memoized-benchmark-selector-options-result
-                       (get-in state [:asset-selector :markets]))
+  (let [market-result (market-options-result state)
         vault-result (memoized-vault-benchmark-selector-options-result
                       (get-in state [:vaults :merged-index-rows]))]
     {:options (into (vec (:options market-result))

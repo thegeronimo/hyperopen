@@ -1,7 +1,7 @@
 (ns hyperopen.runtime.action-adapters.portfolio-optimizer
   "Portfolio optimizer action adapters. Kept out of `hyperopen.runtime.action-adapters`
   so the eager runtime does not require the optimizer action tree, which ships in the
-  lazily loaded portfolio route module."
+  lazily loaded optimizer route module."
   (:require [hyperopen.portfolio.optimizer.actions :as portfolio-optimizer-actions]
             [hyperopen.portfolio.optimizer.frontier-actions :as portfolio-optimizer-frontier-actions]))
 

@@ -8,6 +8,10 @@ const lazyRouteExports = [
     exportSymbol: "hyperopen.views.portfolio_view.route_view",
   },
   {
+    sourcePath: "src/hyperopen/views/portfolio/optimize/view.cljs",
+    exportSymbol: "hyperopen.views.portfolio.optimize.view.route_view",
+  },
+  {
     sourcePath: "src/hyperopen/views/leaderboard_view.cljs",
     exportSymbol: "hyperopen.views.leaderboard_view.route_view",
   },

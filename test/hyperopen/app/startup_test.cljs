@@ -252,6 +252,23 @@
       (is (= [["0xabc" ["dex-a"]]]
              @stage-b-calls)))))
 
+(deftest installed-and-reloaded-address-handlers-start-the-visible-account-surfaces-test
+  (let [store (atom {})
+        runtime (atom {})
+        address "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        handler-deps (atom [])
+        started (atom [])]
+    (with-redefs [startup-collaborators/startup-base-deps identity
+                  startup-runtime/install-address-handlers! #(swap! handler-deps conj %)
+                  startup-runtime/reload-address-handlers! #(swap! handler-deps conj %)
+                  startup-runtime/start-visible-account-surfaces! #(swap! started conj %)]
+      (app-startup/install-address-handlers! {:runtime runtime :store store})
+      (app-startup/reload-address-handlers! {:runtime runtime :store store})
+      (doseq [{:keys [start-visible-account-surfaces!]} @handler-deps]
+        (start-visible-account-surfaces! address)))
+    (is (= [[store address] [store address]]
+           (mapv (juxt :store :address) @started)))))
+
 (deftest init-wraps-router-with-route-module-loading-dispatch-test
   (let [store (atom {:router {:path "/trade"}})
         runtime (atom {})

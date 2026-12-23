@@ -1,6 +1,7 @@
 import { expect, test } from "../support/guarded_test.mjs";
 import { visitRoute, waitForIdle } from "../support/hyperopen.mjs";
 import {
+  keyword,
   optimizerPath,
   seedOptimizerMarkets,
   readOptimizerState,
@@ -104,8 +105,8 @@ async function seedRecommendedWorkflow(page) {
     .toBeVisible({ timeout: 60_000 });
 
   await seedOptimizerMarkets(page, [
-    { key: "perp:BTC", "market-type": "perp", coin: "BTC", symbol: "BTC-USDC", name: "Bitcoin" },
-    { key: "perp:WLFI", "market-type": "perp", coin: "WLFI", symbol: "WLFI-USDC", name: "World Liberty" }
+    { key: "perp:BTC", "market-type": keyword("perp"), coin: "BTC", symbol: "BTC-USDC", name: "Bitcoin" },
+    { key: "perp:WLFI", "market-type": keyword("perp"), coin: "WLFI", symbol: "WLFI-USDC", name: "World Liberty" }
   ]);
 
   await page.locator("[data-role='portfolio-optimizer-universe-search-input']").fill("wlfi");

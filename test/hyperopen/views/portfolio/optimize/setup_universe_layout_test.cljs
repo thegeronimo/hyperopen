@@ -3,7 +3,7 @@
             [clojure.string :as str]
             [hyperopen.portfolio.optimizer.application.universe-candidates :as universe-candidates]
             [hyperopen.views.portfolio.optimize.setup-universe :as setup-universe]
-            [hyperopen.views.portfolio-view :as portfolio-view]
+            [hyperopen.views.portfolio.optimize.view :as optimize-view]
             [hyperopen.views.portfolio.optimize.setup-layout-fixtures :refer [node-children find-first-node collect-strings node-by-role child-roles node-text click-actions input-actions keydown-actions day-start-ms summary-from-points class-token-set count-nodes btc-instrument eth-instrument black-litterman-ready-readiness black-litterman-ready-draft black-litterman-empty-readiness black-litterman-empty-draft candle-rows]]))
 
 (deftest setup-universe-skips-candidate-search-while-query-empty-test
@@ -58,7 +58,7 @@
     (is (some #{"No assets selected yet."} strings))))
 
 (deftest setup-universe-search-renders-as-single-integrated-control-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio-ui {:optimizer {:universe-search-query "TIA"}}
                     :portfolio {:optimizer {:draft {:universe []
@@ -91,7 +91,7 @@
 
 (deftest setup-universe-search-renders-vault-candidates-test
   (let [vault-address "0x1111111111111111111111111111111111111111"
-        view-node (portfolio-view/portfolio-view
+        view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio-ui {:optimizer {:universe-search-query "vault"}}
                     :portfolio {:optimizer {:draft {:universe []
@@ -125,7 +125,7 @@
            (click-actions add-button)))))
 
 (deftest setup-universe-search-candidates-do-not-render-history-status-chip-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio-ui {:optimizer {:universe-search-query "btc"}}
                     :portfolio {:optimizer {:draft {:universe []
@@ -157,7 +157,7 @@
                                          :risk-model {:kind :diagonal-shrink}
                                          :constraints {:long-only? true}}}}}
         selected-row (fn [state]
-                       (-> (portfolio-view/portfolio-view state)
+                       (-> (optimize-view/route-view state)
                            (node-by-role "portfolio-optimizer-universe-selected-row-perp:BTC")))
         row-status (fn [state] (get-in (selected-row state) [1 :data-history-status]))
         row-strings (fn [state] (set (collect-strings (selected-row state))))
@@ -213,7 +213,7 @@
                          :symbol "PURR/USDC"
                          :shortable? false
                          :position-side :long}
-        view-node (portfolio-view/portfolio-view
+        view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer
                                 {:draft {:universe [(assoc btc-instrument
@@ -258,7 +258,7 @@
                          :symbol "PURR/USDC"
                          :shortable? false
                          :position-side :long}
-        view-node (portfolio-view/portfolio-view
+        view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer
                                 {:draft {:universe [spot-instrument]
@@ -283,7 +283,7 @@
         a1 (day-start-ms "2026-04-02")
         b0 (day-start-ms "2026-04-10")
         b1 (day-start-ms "2026-04-11")
-        view-node (portfolio-view/portfolio-view
+        view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer
                                 {:draft {:universe [{:instrument-id vault-a-id

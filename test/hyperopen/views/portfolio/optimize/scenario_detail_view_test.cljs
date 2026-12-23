@@ -5,7 +5,7 @@
             [hyperopen.portfolio.optimizer.application.return-inputs :as return-inputs]
             [hyperopen.portfolio.optimizer.application.setup-readiness :as setup-readiness]
             [hyperopen.portfolio.optimizer.fixtures :as fixtures]
-            [hyperopen.views.portfolio-view :as portfolio-view]
+            [hyperopen.views.portfolio.optimize.view :as optimize-view]
             [hyperopen.views.portfolio.optimize.test-support
              :refer [click-actions collect-nodes collect-strings input-actions node-attr node-by-role]]))
 
@@ -111,7 +111,7 @@
   (let [scenario-id "draft"
         state (ready-scenario-state scenario-id {:kind :historical-mean})
         solved-run (solved-run-with-baseline state opts)]
-    (portfolio-view/portfolio-view
+    (optimize-view/route-view
      (-> state
          (assoc-in [:portfolio :optimizer :run-state :request-signature]
                    (:request-signature solved-run))
@@ -208,7 +208,7 @@
   ([current-return target-return current-vol target-vol]
    (scenario-kpi-delta-classes current-return target-return current-vol target-vol 0.7 1.2))
   ([current-return target-return current-vol target-vol current-sharpe target-sharpe]
-   (let [view-node (portfolio-view/portfolio-view
+   (let [view-node (optimize-view/route-view
                     {:router {:path "/portfolio/optimize/scn_tone"}
                      :portfolio {:optimizer
                                  {:active-scenario {:loaded-id "scn_tone"
@@ -262,8 +262,8 @@
                                           "portfolio-optimizer-scenario-kpi-sharpe")
                            [4 1 :class]))})))
 
-(deftest portfolio-view-delegates-optimizer-scenario-route-to-detail-surface-test
-  (let [view-node (portfolio-view/portfolio-view
+(deftest optimizer-scenario-route-renders-detail-surface-test
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/scn_01"}})
         detail-surface (node-by-role view-node "portfolio-optimizer-scenario-detail-surface")
         strings (set (collect-strings view-node))]
@@ -308,7 +308,7 @@
   (let [scenario-id "draft"
         state (ready-scenario-state scenario-id {:kind :historical-mean})
         solved-run (solved-run-for-state state)
-        view-node (portfolio-view/portfolio-view
+        view-node (optimize-view/route-view
                    (-> state
                        (assoc-in [:portfolio :optimizer :run-state :request-signature]
                                  (:request-signature solved-run))
@@ -333,7 +333,7 @@
     (is (nil? (node-by-role view-node "portfolio-optimizer-recommendation-stale-blocked")))))
 
 (deftest portfolio-optimizer-scenario-detail-hides-rebalance-paths-without-solved-result-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/scn_no_result"}})]
     (is (some? (node-by-role view-node "portfolio-optimizer-recommendation-tab"))
         "Sanity: the recommendation tab still renders so the gate is genuinely exercised.")
@@ -343,7 +343,7 @@
         "No solved result ⇒ no recommendation rebalance CTA.")))
 
 (deftest portfolio-optimizer-scenario-detail-renders-header-kpis-and-provenance-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/scn_01"}
                     :portfolio {:optimizer
                                 {:active-scenario {:loaded-id "scn_01"
@@ -428,7 +428,7 @@
     (is (contains? strings "These allocation weights come from the last successful run. The app is refreshing them automatically; save and execute unlock when the refreshed run completes."))))
 
 (deftest portfolio-optimizer-allocation-table-renders-position-side-controls-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/scn_sides"}
                     :portfolio {:optimizer
                                 {:active-scenario {:loaded-id "scn_sides"
@@ -506,7 +506,7 @@
                           "portfolio-optimizer-target-exposure-side-long-perp-ARB"))))))
 
 (deftest portfolio-optimizer-scenario-sharpe-kpi-renders-current-to-target-raw-sharpe-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/scn_sharpe"}
                     :portfolio {:optimizer
                                 {:active-scenario {:loaded-id "scn_sharpe"
@@ -585,7 +585,7 @@
         (assoc-in black-litterman-state
                   [:portfolio :optimizer :draft :return-model]
                   {:kind :historical-mean})
-        view-node (portfolio-view/portfolio-view
+        view-node (optimize-view/route-view
                    (assoc-in black-litterman-state
                              [:portfolio :optimizer :last-successful-run]
                              (solved-run-for-state historical-state)))
@@ -615,7 +615,7 @@
   (let [scenario-id "draft"
         state (ready-scenario-state scenario-id {:kind :historical-mean})
         solved-run (solved-run-for-state state)
-        view-node (portfolio-view/portfolio-view
+        view-node (optimize-view/route-view
                    (-> state
                        (assoc-in [:portfolio :optimizer :run-state :request-signature]
                                  (:request-signature solved-run))
@@ -636,7 +636,7 @@
   (let [scenario-id "draft"
         state (ready-scenario-state scenario-id {:kind :historical-mean})
         solved-run (solved-run-for-state state)
-        view-node (portfolio-view/portfolio-view
+        view-node (optimize-view/route-view
                    (-> state
                        (assoc-in [:portfolio :optimizer :run-state :request-signature]
                                  (:request-signature solved-run))
@@ -685,7 +685,7 @@
                                       :label "Fetch returns"
                                       :status :running
                                       :percent 35}]}))
-        view-node (portfolio-view/portfolio-view state)
+        view-node (optimize-view/route-view state)
         strings (set (collect-strings view-node))]
     (is (some? (node-by-role view-node "portfolio-optimizer-results-surface")))
     (is (some? (node-by-role view-node "portfolio-optimizer-recompute-banner")))
@@ -709,11 +709,11 @@
                             selection
                             (assoc-in [:portfolio-ui :optimizer :objective-menu-selection]
                                       selection)))
-        closed-view (portfolio-view/portfolio-view solved-state)
-        open-view (portfolio-view/portfolio-view (open-menu-state :max-sharpe))
-        changed-view (portfolio-view/portfolio-view
+        closed-view (optimize-view/route-view solved-state)
+        open-view (optimize-view/route-view (open-menu-state :max-sharpe))
+        changed-view (optimize-view/route-view
                       (open-menu-state :minimum-volatility))
-        views-view (portfolio-view/portfolio-view
+        views-view (optimize-view/route-view
                     (-> (open-menu-state :max-sharpe)
                         (assoc-in [:portfolio :optimizer :draft :universe]
                                   [{:instrument-id "perp:BTC"
@@ -736,7 +736,7 @@
         implied-state (-> (open-menu-state nil)
                           (assoc-in [:portfolio :optimizer :draft :return-model]
                                     {:kind :black-litterman :views []}))
-        implied-view (portfolio-view/portfolio-view implied-state)
+        implied-view (optimize-view/route-view implied-state)
         implied-btc-text (-> (setup-readiness/build-readiness implied-state)
                              return-inputs/readiness-inputs-by-instrument
                              (get "perp:BTC")
@@ -889,7 +889,7 @@
   (let [scenario-id "draft"
         base-state (ready-scenario-state scenario-id {:kind :historical-mean})
         solved-run (solved-run-for-state base-state)
-        view-node (portfolio-view/portfolio-view
+        view-node (optimize-view/route-view
                    (-> base-state
                        (assoc-in [:portfolio :optimizer :last-successful-run]
                                  solved-run)
@@ -913,7 +913,7 @@
     (is (= "true" (get-in btc-confidence-high [1 :data-selected])))))
 
 (deftest portfolio-optimizer-inputs-tab-renders-read-only-audit-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/scn_inputs"}
                     :portfolio-ui {:optimizer {:results-tab :inputs}}
                     :portfolio {:optimizer
@@ -953,7 +953,7 @@
     (is (contains? strings "Manual capital: $25,000"))))
 
 (deftest portfolio-optimizer-scenario-detail-does-not-render-stale-loaded-scenario-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/scn_new"}
                     :portfolio {:optimizer
                                 {:active-scenario {:loaded-id "scn_old"
@@ -981,7 +981,7 @@
     (is (not (contains? strings "perp:OLD")))))
 
 (deftest portfolio-optimizer-scenario-detail-hides-unsaved-run-while-route-load-pending-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/scn_loading"}
                     :portfolio {:optimizer
                                 {:active-scenario {:loaded-id nil

@@ -1,6 +1,6 @@
 (ns hyperopen.views.portfolio.optimize.target-sigma-test
   (:require [cljs.test :refer-macros [deftest is]]
-            [hyperopen.views.portfolio-view :as portfolio-view]
+            [hyperopen.views.portfolio.optimize.view :as optimize-view]
             [hyperopen.views.portfolio.optimize.scenario-objective-menu :as objective-menu]
             [hyperopen.views.portfolio.optimize.target-sigma :as target-sigma]
             [hyperopen.views.portfolio.optimize.test-support
@@ -100,7 +100,7 @@
 
 (deftest target-sigma-strip-renders-through-scenario-detail-route-test
   (let [view-for (fn [objective]
-                   (portfolio-view/portfolio-view
+                   (optimize-view/route-view
                     {:router {:path "/portfolio/optimize/draft"}
                      :portfolio {:optimizer {:draft {:objective objective}}}}))]
     (is (some? (node-by-role (view-for {:kind :target-volatility

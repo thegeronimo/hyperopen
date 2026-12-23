@@ -4,7 +4,7 @@
             [hyperopen.portfolio.optimizer.actions.common :as action-common]
             [hyperopen.portfolio.optimizer.application.setup-readiness :as setup-readiness]
             [hyperopen.portfolio.optimizer.fixtures :as fixtures]
-            [hyperopen.views.portfolio-view :as portfolio-view]
+            [hyperopen.views.portfolio.optimize.view :as optimize-view]
             [hyperopen.views.portfolio.optimize.test-support
              :refer [change-actions click-actions collect-strings input-actions node-by-role]]))
 
@@ -60,7 +60,7 @@
              :instrument-ids ["perp:BTC"]}}))
 
 (deftest portfolio-optimizer-workspace-enables-run-for-draft-universe-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer
                                 {:draft {:universe [{:instrument-id "perp:BTC"
@@ -118,7 +118,7 @@
                           "portfolio-optimizer-instrument-perp-max-weight-input"))))))
 
 (deftest portfolio-optimizer-setup-route-shows-run-state-without-retained-result-surface-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer
                                 {:draft {:universe [{:instrument-id "perp:BTC"
@@ -160,7 +160,7 @@
 
 (deftest portfolio-optimizer-workspace-links-current-clean-result-test
   (let [state (ready-workspace-state {:kind :historical-mean})
-        view-node (portfolio-view/portfolio-view
+        view-node (optimize-view/route-view
                    (assoc-in state
                              [:portfolio :optimizer :last-successful-run]
                              (solved-run-for-state state)))
@@ -173,7 +173,7 @@
 
 (deftest portfolio-optimizer-workspace-exposes-rebalance-path-after-clean-run-test
   (let [state (ready-workspace-state {:kind :historical-mean})
-        view-node (portfolio-view/portfolio-view
+        view-node (optimize-view/route-view
                    (assoc-in state
                              [:portfolio :optimizer :last-successful-run]
                              (solved-run-for-state state)))
@@ -198,7 +198,7 @@
         state* (assoc-in state
                          [:portfolio :optimizer :active-scenario :loaded-id]
                          "draft-current")
-        view-node (portfolio-view/portfolio-view
+        view-node (optimize-view/route-view
                    (assoc-in state*
                              [:portfolio :optimizer :last-successful-run]
                              (solved-run-for-state state*)))
@@ -220,7 +220,7 @@
                              solved-run)
                    (assoc-in [:webdata2 :clearinghouseState :marginSummary :accountValue]
                              "2000"))
-        view-node (portfolio-view/portfolio-view state*)
+        view-node (optimize-view/route-view state*)
         results-link (node-by-role view-node "portfolio-optimizer-results-link")]
     (is (nil? (node-by-role view-node "portfolio-optimizer-view-weights")))
     (is (= [[:actions/navigate "/portfolio/optimize/draft"]]
@@ -239,7 +239,7 @@
         (assoc-in black-litterman-state
                   [:portfolio :optimizer :draft :return-model]
                   {:kind :historical-mean})
-        view-node (portfolio-view/portfolio-view
+        view-node (optimize-view/route-view
                    (assoc-in black-litterman-state
                              [:portfolio :optimizer :last-successful-run]
                              (solved-run-for-state historical-state)))]
@@ -250,7 +250,7 @@
     (is (nil? (node-by-role view-node "portfolio-optimizer-results-surface")))))
 
 (deftest portfolio-optimizer-workspace-shows-history-load-state-test
-  (let [loading-node (portfolio-view/portfolio-view
+  (let [loading-node (optimize-view/route-view
                       {:router {:path "/portfolio/optimize/new"}
                        :portfolio {:optimizer
                                    {:draft {:universe [{:instrument-id "perp:BTC"
@@ -258,7 +258,7 @@
                                                         :coin "BTC"}]}
                                     :history-load-state {:status :loading
                                                          :started-at-ms 123}}}})
-        failed-node (portfolio-view/portfolio-view
+        failed-node (optimize-view/route-view
                      {:router {:path "/portfolio/optimize/new"}
                       :portfolio {:optimizer
                                   {:draft {:universe [{:instrument-id "perp:BTC"
@@ -274,7 +274,7 @@
                    "history unavailable"))))
 
 (deftest portfolio-optimizer-workspace-shows-failed-run-status-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer
                                 {:run-state {:status :failed
@@ -288,7 +288,7 @@
     (is (contains? strings "solver blew up"))))
 
 (deftest portfolio-optimizer-workspace-shows-optimization-progress-panel-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer
                                 {:draft {:universe [{:instrument-id "perp:BTC"
@@ -334,7 +334,7 @@
     (is (= "0%" (:width pending-fill)))))
 
 (deftest portfolio-optimizer-workspace-renders-infeasible-result-and-highlights-controls-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer
                                 {:draft {:universe [{:instrument-id "perp:BTC"
@@ -370,7 +370,7 @@
                    [1 :aria-invalid])))))
 
 (deftest portfolio-optimizer-workspace-explains-net-min-capacity-presolve-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer
                                 {:draft {:universe [{:instrument-id "perp:BTC"
@@ -417,7 +417,7 @@
     (is (nil? (get-in net-max-input [1 :aria-invalid])))))
 
 (deftest portfolio-optimizer-workspace-renders-solver-rejection-diagnostics-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer
                                 {:draft {:universe [{:instrument-id "perp:BTC"
@@ -458,7 +458,7 @@
     (is (= 1 (string-count "solver-result-turnover-violation")))))
 
 (deftest portfolio-optimizer-workspace-allows-one-click-run-when-history-is-missing-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer
                                 {:draft {:universe [{:instrument-id "perp:BTC"

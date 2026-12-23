@@ -103,7 +103,7 @@
                                      (= data-role (.getAttribute % "data-role")))))
 
 (def sample-state
-  {:account {:mode :classic}
+  {:account {:mode :classic :abstraction-raw "default"}
    :portfolio-ui {:summary-scope :all
                   :summary-time-range :month
                   :chart-tab :account-value
