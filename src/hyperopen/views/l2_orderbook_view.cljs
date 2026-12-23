@@ -36,6 +36,7 @@
                              (get-in state [:websocket :health]))
         active-tab-override (:active-tab-override state)
         show-tabs? (not= false (:show-tabs? state))
+        trades-beside-book? (true? (:trades-beside-book? state))
         orderbook-ui (merge {:size-unit :base
                              :size-unit-dropdown-visible? false
                              :price-aggregation-dropdown-visible? false
@@ -48,29 +49,31 @@
         loading? (:loading state)
         active-tab (model/normalize-orderbook-tab (or active-tab-override
                                                    (:active-tab orderbook-ui)))
-        base-symbol (model/resolve-base-symbol coin market)]
+        base-symbol (model/resolve-base-symbol coin market)
+        trades-content #(trades/trades-panel coin base-symbol
+                                             {:cents? (price-unit/outcome-market? coin market)})
+        book-content #(cond
+                        loading? (panel/loading-orderbook)
+                        (and coin orderbook-data) (panel/l2-orderbook-panel coin
+                                                                            market
+                                                                            orderbook-data
+                                                                            orderbook-ui
+                                                                            websocket-health
+                                                                            show-surface-freshness-cues?
+                                                                            layout
+                                                                            animate-orderbook?
+                                                                            {:open-orders (:own-orders state)
+                                                                             :impact (:impact state)})
+                        :else (panel/empty-orderbook))]
     [:div {:class ["w-full" "h-full" "min-h-0" "overflow-hidden" "flex" "flex-col"]
            :data-parity-id "orderbook-panel"}
      (when show-tabs?
        (tabs/orderbook-tabs-row active-tab
                                 {:orderbook-label (voice/label state :orderbook/book)
-                                 :trades-label (voice/label state :orderbook/trades)}))
+                                 :trades-label (voice/label state :orderbook/trades)
+                                 :both-on? trades-beside-book?}))
      [:div {:class ["flex-1" "h-full" "min-h-0" "overflow-hidden" "bg-base-100"]}
-      (if (= active-tab :trades)
-        (tabs/tab-content-viewport
-         (trades/trades-panel coin base-symbol
-                              {:cents? (price-unit/outcome-market? coin market)}))
-        (tabs/tab-content-viewport
-         (cond
-           loading? (panel/loading-orderbook)
-           (and coin orderbook-data) (panel/l2-orderbook-panel coin
-                                                               market
-                                                               orderbook-data
-                                                               orderbook-ui
-                                                               websocket-health
-                                                               show-surface-freshness-cues?
-                                                               layout
-                                                               animate-orderbook?
-                                                               {:open-orders (:own-orders state)
-                                                                :impact (:impact state)})
-           :else (panel/empty-orderbook))))]]))
+      (cond
+        trades-beside-book? (tabs/side-by-side (book-content) (trades-content))
+        (= active-tab :trades) (tabs/tab-content-viewport (trades-content))
+        :else (tabs/tab-content-viewport (book-content)))]]))

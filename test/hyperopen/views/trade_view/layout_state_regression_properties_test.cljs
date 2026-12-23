@@ -4,6 +4,7 @@
             [clojure.test.check :as tc]
             [clojure.test.check.generators :as gen]
             [clojure.test.check.properties :as prop]
+            [hyperopen.asset-selector.list-metrics :as list-metrics]
             [hyperopen.test-support.hiccup :as hiccup]
             [hyperopen.views.active-asset.row :as row]
             [hyperopen.views.asset-selector.runtime :as asset-selector-runtime]
@@ -32,6 +33,9 @@
 (def ^:private gen-dropdown
   (gen/elements [nil :asset-selector :other]))
 
+(def ^:private gen-chart-menu
+  (gen/elements [nil :timeframes-dropdown-visible :chart-type-dropdown-visible :indicators-dropdown-visible]))
+
 (def ^:private gen-market-type
   (gen/elements [:perp :outcome]))
 
@@ -40,34 +44,40 @@
                 :surface gen-mobile-surface
                 :funding-open? gen/boolean
                 :dropdown gen-dropdown
+                :chart-menu gen-chart-menu
                 :market-type gen-market-type))
 
 (defn- layout-for
-  [{:keys [width surface funding-open? dropdown market-type]}]
+  [{:keys [width surface funding-open? dropdown chart-menu market-type]}]
   (layout-state/trade-layout-state
    {:trade-ui {:mobile-surface surface}
     :asset-selector {:visible-dropdown dropdown}
+    :chart-options (cond-> {:timeframes-dropdown-visible false} chart-menu (assoc chart-menu true))
     :active-market {:market-type market-type}}
    width
    funding-open?))
 
-(deftest chart-panel-lifts-above-neighbours-only-for-desktop-selector-or-funding-tooltip-property-test
+(deftest chart-panel-lifts-above-neighbours-only-for-what-opens-over-it-property-test
   (let [result (tc/quick-check
                 200
                 (prop/for-all [input gen-layout-input]
-                  (let [classes (set (:chart-panel-classes (layout-for input)))
+                  (let [layout (layout-for input)
+                        classes (set (:chart-panel-classes layout))
                         desktop? (>= (:width input) 1024)
-                        lifted? (or (:funding-open? input)
+                        menu-open? (and desktop? (some? (:chart-menu input)))
+                        lifted? (or menu-open?
+                                    (:funding-open? input)
                                     (and desktop? (= :asset-selector (:dropdown input))))]
-                    (if lifted?
-                      (and (contains? classes "z-[160]")
-                           (contains? classes "overflow-visible")
-                           (not (contains? classes "overflow-hidden"))
-                           (not (contains? classes "lg:overflow-clip")))
-                      (and (not (contains? classes "z-[160]"))
-                           (not (contains? classes "overflow-visible"))
-                           (contains? classes "overflow-hidden")
-                           (contains? classes "lg:overflow-clip"))))))]
+                    (and (= menu-open? (:chart-menu-open? layout))
+                         (if lifted?
+                           (and (contains? classes "z-[160]")
+                                (contains? classes "overflow-visible")
+                                (not (contains? classes "overflow-hidden"))
+                                (not (contains? classes "lg:overflow-clip")))
+                           (and (not (contains? classes "z-[160]"))
+                                (not (contains? classes "overflow-visible"))
+                                (contains? classes "overflow-hidden")
+                                (contains? classes "lg:overflow-clip")))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (deftest open-asset-selector-on-laptop-viewport-never-leaves-chart-panel-clipped-property-test
@@ -207,7 +217,10 @@
                   (let [container-classes (classes (asset-selector-runtime/asset-list
                                                     [] nil nil #{} #{} #{} render-limit scroll-top
                                                     suppress-empty? reset-key))]
-                    (and (contains? container-classes "max-h-[clamp(6rem,calc(100vh-25rem),16rem)]")
+                    (and (contains? container-classes
+                                    (str "max-h-[clamp(6rem,calc(100vh-25rem),"
+                                         (/ list-metrics/viewport-height-px 16)
+                                         "rem)]"))
                          (contains? container-classes "overflow-y-auto")
                          (not (contains? container-classes "max-h-64"))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
@@ -347,11 +360,13 @@
                                       :chart-type-dropdown-visible chart-type-open?}))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
-(defn- shrinks-to-desktop-minimum?
+(defn- takes-what-the-row-leaves?
   [node]
-  (contains? (classes node) "lg:min-h-[12rem]"))
+  (let [host-classes (classes node)]
+    (and (contains? host-classes "flex-1")
+         (contains? host-classes "lg:min-h-0"))))
 
-(deftest chart-canvas-hosts-shrink-to-the-desktop-minimum-property-test
+(deftest chart-canvas-hosts-never-outgrow-the-desktop-row-property-test
   (let [result (tc/quick-check
                 100
                 (prop/for-all [timeframe gen-timeframe
@@ -374,9 +389,9 @@
                                     (loading-shell/trade-chart-loading-shell
                                      {:router {:path route} :chart-options {:selected-timeframe timeframe}})
                                     #(contains? (classes %) "trading-chart-host"))]
-                    (and (shrinks-to-desktop-minimum? canvas)
-                         (shrinks-to-desktop-minimum? answers)
-                         (shrinks-to-desktop-minimum? shell-host)))))]
+                    (and (takes-what-the-row-leaves? canvas)
+                         (takes-what-the-row-leaves? answers)
+                         (takes-what-the-row-leaves? shell-host)))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (deftest trade-scroll-shell-shows-its-scrollbar-at-desktop-property-test

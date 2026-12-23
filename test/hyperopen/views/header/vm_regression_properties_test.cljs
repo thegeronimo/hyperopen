@@ -104,7 +104,7 @@
                 200
                 (prop/for-all [state settings-state-gen]
                   (let [view-model (vm/header-vm state)
-                        toggles (remove #(= :choice (:kind %)) (all-rows view-model))]
+                        toggles (remove :kind (all-rows view-model))]
                     (and (seq toggles)
                          (every?
                           (fn [{:keys [checked? on-change]}]

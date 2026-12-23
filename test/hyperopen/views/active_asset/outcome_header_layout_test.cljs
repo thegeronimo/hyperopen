@@ -52,6 +52,12 @@
         (is (some? (by-role line-2 "outcome-header-price")))
         (is (some? (by-role line-2 "outcome-header-volume")))
         (is (some? (by-role line-2 "outcome-header-locked")))))
+    (testing "in a narrow header the numbers scroll; the picker, whose menu would be cut off, does not"
+      (let [scroller (by-role view "active-asset-statistics-scroll")]
+        (is (some? (by-role scroller "outcome-header-chance")))
+        (is (some? (by-role scroller "outcome-header-locked")))
+        (is (some? (by-role view "market-strip-outcome-option-selector")))
+        (is (nil? (by-role scroller "market-strip-outcome-option-selector")))))
     (testing "labels"
       (is (contains? strings "Chance"))
       (is (contains? strings "Locked"))
@@ -74,9 +80,10 @@
         view (outcome-row/desktop-row (row-vm market) {:outcome-handlers {}})]
     (is (= "one-line" (get-in view [1 :data-layout])))
     (is (some #(re-find #"DET .+ · .+ WAS" %) (strings-of view)))
-    (testing "the name column takes what the stats leave, with tight gaps"
-      (is (= "minmax(10rem, 1fr) repeat(6, minmax(0, max-content))"
+    (testing "the name column takes what the stats leave, but never less than its own content needs"
+      (is (= "minmax(min-content, 1fr) minmax(0, max-content)"
              (get-in view [1 :style :grid-template-columns])))
+      (is (some? (by-role (by-role view "active-asset-statistics-scroll") "outcome-header-clock")))
       (is (some #{"gap-x-2"} (get-in view [1 :class])))
       (is (not-any? #{"md:gap-3" "gap-2"} (get-in view [1 :class]))))))
 

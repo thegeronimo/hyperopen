@@ -43,6 +43,16 @@
     (is (contains? (support/node-class-set grid-shell) "xl:grid-cols-[minmax(0,1fr)_280px_320px]"))
     (is (not (contains? (support/node-class-set grid-shell) "xl:row-span-2")))))
 
+(deftest open-chart-menu-is-let-out-of-the-chart-panel-test
+  (let [menu-attribute (fn [chart-options]
+                         (-> (assoc (support/base-state) :chart-options chart-options)
+                             trade-view/trade-view
+                             (support/find-by-parity-id "trade-chart-panel")
+                             (get-in [1 :data-menu-open])))]
+    (is (nil? (menu-attribute {:selected-timeframe :1d})))
+    (is (= "true" (menu-attribute {:selected-timeframe :1d :timeframes-dropdown-visible true})))
+    (is (= "true" (menu-attribute {:selected-timeframe :1d :indicators-dropdown-visible true})))))
+
 (deftest trade-view-xl-panel-span-contract-test
   (let [view-node (trade-view/trade-view (support/base-state))
         chart-panel (support/find-by-parity-id view-node "trade-chart-panel")

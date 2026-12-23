@@ -103,6 +103,22 @@
     (is (contains? (set (collect-strings animate-orderbook-row)) "Animate row changes in the book."))
     (is (contains? (set (collect-strings chart-trades-row)) "Show your buys, sells and position history on the price chart."))))
 
+(deftest header-renders-pane-sizes-with-a-reset-button-test
+  (let [row (fn [trade-ui]
+              (find-node-by-role (header-view/header-view {:router {:path "/trade"}
+                                                           :header-ui {:settings-open? true}
+                                                           :trade-ui trade-ui})
+                                 "trading-settings-pane-sizes-row"))
+        geometry {:width 1440 :height 787 :viewport-width 1440 :viewport-height 900}
+        saved-row (row {:pane-geometry geometry :panes {:book-width 412 :account-share 0.47}})
+        button (second (find-node-by-role saved-row "trading-settings-pane-sizes-row-button"))]
+    (is (= ["Pane sizes" "Order book 412 px, account 12 rows" "Reset"] (collect-strings saved-row)))
+    (is (= "Reset pane sizes" (:aria-label button)))
+    (is (= [[:actions/reset-trade-panes]] (get-in button [:on :click])))
+    (is (some #{"Order book 280 px, account 7 rows"} (collect-strings (row {:pane-geometry geometry}))))
+    (is (some #{"At their defaults"} (collect-strings (row nil))) "before the trade page was opened")
+    (is (some #{"Changed on this device"} (collect-strings (row {:panes {:book-width 412}}))))))
+
 (deftest header-renders-group-kickers-and-right-aligned-hints-test
   (let [view (header-view/header-view {:wallet {:connected? false
                                                 :agent {:storage-mode :local}}

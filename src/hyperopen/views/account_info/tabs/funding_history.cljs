@@ -193,7 +193,7 @@
         top-coin (first coin-candidates)
         empty-message (funding-filter-empty-message coin-options coin-candidates coin-search)]
     (when (or status-open? filter-open?)
-      [:div {:class ["border-b" "border-base-300" "bg-base-200"]}
+      [:div {:class ["max-h-full" "shrink-0" "overflow-y-auto" "border-b" "border-base-300" "bg-base-200"]}
        (when status-open?
          [:div {:class ["flex" "items-center" "gap-2" "px-4" "py-2" "text-sm"]}
           (when loading?

@@ -1,5 +1,6 @@
 (ns hyperopen.views.trading-chart.runtime
   (:require [hyperopen.views.trading-chart.mount-gate :as mount-gate]
+            [hyperopen.views.trading-chart.pane-sizes :as pane-sizes]
             [hyperopen.views.trading-chart.runtime-state :as chart-runtime]
             [hyperopen.views.trading-chart.utils.chart-interop :as ci]))
 
@@ -372,6 +373,7 @@
         chart (.-chart chart-obj)
         legend-control (ci/create-legend! node chart legend-meta legend-deps)]
     (initialize-chart-runtime-state! node chart-obj legend-control chart-type)
+    (pane-sizes/start! node chart-obj context)
     (sync-history-backfill-context! node context)
     (ci/sync-baseline-base-value-subscription! chart-obj chart-type)
     (schedule-chart-decoration-pass! node context)
@@ -428,6 +430,7 @@
     (when volume-series
       (ci/set-volume-data! volume-series candle-data))
     (when chart
+      (pane-sizes/sync-share! node chart-obj context)
       (sync-history-backfill-context! node context)
       (ensure-visible-range-lifecycle! node chart candle-data selected-timeframe persistence-deps)
       (maybe-request-history-backfill! node chart))
@@ -444,6 +447,7 @@
   (let [{:keys [chart-obj legend-control theme-observer visible-range-cleanup]} (chart-runtime/get-state node)
         chart (when chart-obj (.-chart ^js chart-obj))]
     (clear-pending-chart-decoration-pass! node context)
+    (pane-sizes/stop! node)
     (when theme-observer
       (.disconnect ^js theme-observer))
     (when legend-control

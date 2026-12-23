@@ -1,4 +1,53 @@
 @layer components {
+  .chart-legend {
+    container-type: inline-size;
+    display: flex;
+    align-items: center;
+    gap: 2px 10px;
+  }
+
+  .chart-legend-name,
+  .chart-legend-values {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .chart-legend-name {
+    flex: 1 1 0;
+    max-width: max-content;
+  }
+
+  .chart-legend-values {
+    flex: none;
+  }
+
+  @media (min-width: 1024px) {
+    .chart-legend {
+      flex-wrap: wrap;
+    }
+
+    @container (max-width: 648px) {
+      .chart-legend::after {
+        content: "";
+        order: 1;
+        flex-basis: 100%;
+      }
+
+      .chart-legend-values {
+        display: contents;
+      }
+
+      .chart-legend-values > :not(:last-child) {
+        order: 2;
+      }
+
+      .chart-legend-values > :last-child {
+        margin-right: 88px;
+      }
+    }
+  }
+
   .trading-chart-host .tv-lightweight-charts {
     cursor: crosshair;
   }

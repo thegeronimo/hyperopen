@@ -1,5 +1,6 @@
 (ns hyperopen.views.trade-view.layout-state
-  (:require [hyperopen.trade.layout-actions :as trade-layout-actions]))
+  (:require [hyperopen.trade.layout-actions :as trade-layout-actions]
+            [hyperopen.trade.pane-layout :as pane-layout]))
 
 (def ^:private desktop-breakpoint-px
   1024)
@@ -70,6 +71,7 @@
 (defn- chart-panel-classes
   [mobile-surface overlay-open?]
   (into [(if (= mobile-surface :chart) "flex" "hidden")
+         "group/chart-panel"
          "bg-base-100"
          "flex-col"
          "min-h-0"
@@ -104,6 +106,7 @@
          "lg:border-base-300"
          "xl:col-start-2"
          "xl:row-start-1"
+         "xl:border-l-0"
          "xl:border-t-0"]))
 
 (defn- order-entry-panel-classes
@@ -122,6 +125,7 @@
          "lg:border-l"
          "lg:border-base-300"
          "xl:col-start-3"
+         "xl:row-start-1"
          "xl:row-span-2"]))
 
 (def ^:private outcome-sheet-classes
@@ -163,7 +167,7 @@
 (defn trade-layout
   ([desktop-layout? mobile-surface funding-tooltip-open?]
    (trade-layout desktop-layout? mobile-surface funding-tooltip-open? nil))
-  ([desktop-layout? mobile-surface funding-tooltip-open? {:keys [outcome-market? asset-selector-open?]}]
+  ([desktop-layout? mobile-surface funding-tooltip-open? {:keys [outcome-market? asset-selector-open? chart-menu-open? movable-panes]}]
    (let [
          outcome-sheet? (and (not desktop-layout?) (true? outcome-market?) (= :ticket mobile-surface))
          base-surface (if outcome-sheet? :chart mobile-surface)
@@ -189,20 +193,43 @@
                                       (not mobile-account-surface?))
       :show-equity-surface? (or desktop-layout?
                                 mobile-account-surface?)
-      :grid-style (desktop-trade-grid-style desktop-layout?)
+      :movable-panes (when desktop-layout? movable-panes)
+      :grid-style (merge (desktop-trade-grid-style desktop-layout?)
+                         (when desktop-layout?
+                           (pane-layout/grid-style (:geometry movable-panes) (:panes movable-panes))))
       :mobile-active-asset-strip-classes (mobile-active-asset-strip-classes funding-tooltip-open?
                                                                             mobile-account-surface?)
       :mobile-surface-tabs-classes (mobile-surface-tabs-classes mobile-account-surface?)
       :desktop-active-asset-shell-classes (desktop-active-asset-shell-classes funding-tooltip-open?)
+      :chart-menu-open? (and desktop-layout? (true? chart-menu-open?))
       :chart-panel-classes (chart-panel-classes base-surface
                                                 (or funding-tooltip-open?
-                                                    (and desktop-layout? (true? asset-selector-open?))))
+                                                    (and desktop-layout?
+                                                         (or (true? asset-selector-open?)
+                                                             (true? chart-menu-open?)))))
       :orderbook-panel-classes (orderbook-panel-classes mobile-orderbook-surface?)
       :order-entry-panel-classes (if outcome-sheet?
                                    outcome-sheet-classes
                                    (order-entry-panel-classes mobile-surface))
       :account-panel-classes (account-panel-classes base-surface mobile-market-surface?)
       :mobile-account-summary-classes (mobile-account-summary-classes)})))
+
+(defn- chart-menu-open?
+  [{:keys [chart-options]}]
+  (boolean (some #(true? (get chart-options %))
+                 [:timeframes-dropdown-visible
+                  :chart-type-dropdown-visible
+                  :indicators-dropdown-visible])))
+
+(defn- movable-panes
+  [state viewport-width]
+  (let [{:keys [panes pane-menu pane-preview]} (:trade-ui state)
+        geometry (pane-layout/window-geometry state viewport-width)]
+    {:geometry geometry
+     :wide? (pane-layout/wide? geometry)
+     :panes panes
+     :menu pane-menu
+     :modes (merge (pane-layout/modes geometry panes) pane-preview)}))
 
 (defn trade-layout-state
   [state viewport-width funding-tooltip-open?]
@@ -211,5 +238,7 @@
     (assoc (trade-layout desktop-layout* mobile-surface funding-tooltip-open?
                          {:outcome-market? (= :outcome (get-in state [:active-market :market-type]))
                           :asset-selector-open? (= :asset-selector
-                                                   (get-in state [:asset-selector :visible-dropdown]))})
+                                                   (get-in state [:asset-selector :visible-dropdown]))
+                          :chart-menu-open? (chart-menu-open? state)
+                          :movable-panes (movable-panes state viewport-width)})
            :mobile-surface mobile-surface)))

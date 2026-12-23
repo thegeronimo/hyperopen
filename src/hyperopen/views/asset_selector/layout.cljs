@@ -96,7 +96,7 @@
      (cond-> {:class (if outcome?
                        ["fixed" "hidden" "flex-col" "bg-base-100" "border-r" "border-b" "border-base-300"
                         "rounded-none" "spectate-none" "z-[220]" "isolate" "lg:flex"]
-                       ["absolute" "top-full" "left-0" "right-0" "mt-1" "hidden" "bg-base-100"
+                       ["absolute" "top-full" "left-0" "right-0" "mt-1" "min-w-[calc(100vw-600px)]" "hidden" "bg-base-100"
                         "border" "border-base-300" "rounded-none" "spectate-none" "z-[220]" "isolate" "lg:block"])
               :data-role "asset-selector-desktop-dropdown"
               :data-layout (if outcome? "outcome-panel" "dropdown")
@@ -154,7 +154,7 @@
         (let [events-block (when all-events
                              (outcome-list/all-tab-events-block all-events selected-market-key highlighted-market-key*
                                                                 favorites false {:placement events-placement}))]
-          [:div
+          [:div {:class ["flex" "max-h-[max(20rem,min(calc(100vh-25rem),40rem))]" "flex-col"]}
            (when (= :top events-placement) events-block)
            (when-not (and events-block (empty? plain-assets))
              (runtime/asset-list plain-assets selected-market-key highlighted-market-key* favorites missing-icons loaded-icons render-limit scroll-top suppress-empty-state? scroll-reset-key))

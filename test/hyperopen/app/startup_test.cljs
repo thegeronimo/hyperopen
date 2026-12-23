@@ -69,7 +69,8 @@
                     (reset! captured-init-deps deps))]
       (app-startup/init! {:runtime runtime
                           :store store})
-      (is (fn? (:restore-trading-settings! @captured-init-deps))))))
+      (is (fn? (:restore-trading-settings! @captured-init-deps)))
+      (is (fn? (:restore-trade-panes! @captured-init-deps))))))
 
 (deftest initialize-remote-data-streams-routes-through-runtime-owned-callbacks-test
   (let [store (atom {})

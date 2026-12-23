@@ -73,6 +73,8 @@
         chart-trades-row (row-by-id sections :display :chart-trades)]
     (is (= [:session :open-orders :confirmations :alerts :display :appearance]
            (mapv :id sections)))
+    (is (= [:animate-orderbook :pane-sizes :chart-trades]
+           (mapv :id (:rows (some #(when (= :display (:id %)) %) sections)))))
     (is (= "trading-settings-storage-mode-row" (:data-role session-row)))
     (is (= "Open order safety" (:title safety-row)))
     (is (= "Account/vault-wide offline cancel behavior." (:hint safety-row)))

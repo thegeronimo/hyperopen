@@ -158,6 +158,10 @@
     background-color: rgb(var(--ho-surface));
   }
 
+  :root[data-theme="institutional"] .market-stats {
+    --market-stats-background: rgb(var(--ho-surface));
+  }
+
   :root[data-theme="institutional"] .asset-stat-cell {
     border-left: 1px solid rgb(var(--ho-border));
   }

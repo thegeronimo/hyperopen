@@ -1166,6 +1166,28 @@
     white-space: nowrap;
   }
 
+  .ts-row-button {
+    height: 28px;
+    padding: 0 12px;
+    color: rgb(var(--ho-accent-bright));
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    background: transparent;
+    border: 1px solid rgb(var(--ho-accent));
+    border-radius: 7px;
+    transition: background-color 120ms ease;
+  }
+
+  .ts-row-button:hover {
+    background: rgb(var(--ho-accent-soft));
+  }
+
+  .ts-row-button:focus-visible {
+    outline: 2px solid rgb(var(--ho-accent) / 0.6);
+    outline-offset: 2px;
+  }
+
   .ts-row-choice {
     grid-template-columns: 28px minmax(0, 1fr);
   }

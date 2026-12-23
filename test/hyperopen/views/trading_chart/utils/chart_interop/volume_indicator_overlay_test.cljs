@@ -142,6 +142,25 @@
     (is (some #(= [:unsub :size] (subvec % 0 2)) @events-b*))
     (is (nil? (volume-indicator-overlay/clear-volume-indicator-overlay! nil)))))
 
+(deftest volume-indicator-overlay-repositions-after-a-pane-height-change-test
+  (let [document (fake-dom/make-fake-document)
+        container (fake-dom/make-fake-element "div")
+        price-height* (atom 240)
+        chart #js {:panesCount (fn [] 2)
+                   :paneSize (fn [_idx] #js {"height" @price-height*})}
+        chart-obj #js {:chart chart
+                       :volumeSeries #js {:id "volume"}
+                       :volumePaneIndex 1}
+        top #(.-top (.-style ^js (aget (.-children container) 0)))]
+    (is (nil? (volume-indicator-overlay/reposition-volume-indicator-overlay! chart-obj))
+        "nothing is drawn yet")
+    (volume-indicator-overlay/sync-volume-indicator-overlay!
+     chart-obj container [{:time 1 :open 1 :close 2 :volume 100}] {:document document})
+    (is (= "248px" (top)))
+    (reset! price-height* 400)
+    (volume-indicator-overlay/reposition-volume-indicator-overlay! chart-obj)
+    (is (= "408px" (top)))))
+
 (deftest volume-indicator-overlay-private-formatting-and-time-normalization-branches-test
   (let [normalize-time-key @#'hyperopen.views.trading-chart.utils.chart-interop.volume-indicator-overlay/normalize-time-key
         format-volume-compact @#'hyperopen.views.trading-chart.utils.chart-interop.volume-indicator-overlay/format-volume-compact

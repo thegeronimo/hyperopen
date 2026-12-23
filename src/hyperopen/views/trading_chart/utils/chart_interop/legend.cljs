@@ -254,16 +254,17 @@
         close-value (create-value-node! document values-row "C")
         delta-node (let [doc document]
                      (.createElement doc "span"))]
+    (set! (.-className legend) "chart-legend")
+    (set! (.-className header-row) "chart-legend-name")
+    (set! (.-className values-row) "chart-legend-values")
     (set! (.-cssText (.-style legend))
-          (str "position:absolute;left:12px;top:8px;z-index:100;"
+          (str "position:absolute;left:12px;right:12px;top:8px;z-index:100;"
                "font-size:12px;font-family:" legend-font-family ";"
                "font-variant-numeric:tabular-nums lining-nums;"
                "font-feature-settings:'tnum' 1,'lnum' 1;"
                "line-height:1.2;font-weight:500;color:#ffffff;"
-               "padding:4px 0;display:flex;align-items:center;gap:10px;"
-               "max-width:calc(100% - 24px);white-space:nowrap;pointer-events:none;overflow:hidden;"))
-    (set! (.-cssText (.-style header-row))
-          "display:flex;align-items:center;gap:8px;font-weight:600;min-width:0;flex:0 1 auto;")
+               "padding:4px 0;white-space:nowrap;pointer-events:none;overflow:hidden;"))
+    (set! (.-cssText (.-style header-row)) "font-weight:600;min-width:0;")
     (set! (.-cssText (.-style header-text-node))
           "color:#d1d5db;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;")
     (set! (.-cssText (.-style market-status-node))
@@ -277,8 +278,6 @@
     (.setAttribute market-status-node "title" "Market open")
     (.appendChild header-row header-text-node)
     (.appendChild header-row market-status-node)
-    (set! (.-cssText (.-style values-row))
-          "display:flex;align-items:center;gap:8px;flex:0 0 auto;")
     (set! (.-cssText (.-style delta-node)) "color:#9ca3af;font-weight:600;flex:0 0 auto;")
     (.appendChild values-row delta-node)
     (.appendChild legend header-row)

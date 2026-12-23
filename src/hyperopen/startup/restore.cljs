@@ -8,6 +8,7 @@
             [hyperopen.router :as router]
             [hyperopen.platform :as platform]
             [hyperopen.platform.webauthn :as webauthn]
+            [hyperopen.trade.pane-layout :as pane-layout]
             [hyperopen.trading-settings :as trading-settings]
             [hyperopen.wallet.agent-session :as agent-session]))
 
@@ -39,6 +40,12 @@
 (defn restore-trading-settings!
   [store]
   (swap! store assoc :trading-settings (trading-settings/restore-state)))
+
+(defn restore-trade-panes!
+  [store]
+  (let [panes (pane-layout/restore (platform/local-storage-get pane-layout/storage-key))]
+    (when (seq panes)
+      (swap! store assoc-in [:trade-ui :panes] panes))))
 
 (defn- parse-watchlist-storage
   [raw]

@@ -7,12 +7,14 @@ import {
   IPO_NEVER,
   IPO_RANGE,
   IPO_WIDE,
+  LADDER_OUT,
   coin,
   feedWorldBooks,
   freezeAccountSync,
   installOutcomeWorld,
   openOutcomeTab,
   outcomeBalance,
+  outcomeMeta,
   restingOrder,
   seedBalances,
   seedOpenOrders,
@@ -33,8 +35,8 @@ async function requestOutcomeCatalog(page) {
   await waitForCatalog(page);
 }
 
-async function boot(page, { overrides = {}, failCatalog = false, balances = null, feed = true, candles = false } = {}) {
-  const world = await installOutcomeWorld(page, { candles });
+async function boot(page, { overrides = {}, failCatalog = false, balances = null, feed = true, candles = false, catalog = null } = {}) {
+  const world = await installOutcomeWorld(page, { candles, catalog });
   Object.assign(world.overrides, overrides);
   world.catalogFails(failCatalog);
   await visitRoute(page, "/trade");
@@ -474,6 +476,136 @@ test("layout: nine full list rows and an untruncated multi-answer name at 1440x9
       expect(link.scroll, JSON.stringify(chain)).toBeLessThanOrEqual(link.client + 1);
     }
   }
+});
+
+test("beside a wide order book the header keeps the event's name and every number @regression", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() =>
+    localStorage.setItem("hyperopen:trade-panes:v1", JSON.stringify({ "book-width": 540 }))
+  );
+  await boot(page);
+  await openOutcomeTab(page);
+  await answer(listRow(page, FED_TITLE), "Hold").first().click();
+
+  const header = page.locator('[data-role="outcome-header"]');
+  const numbers = header.locator('[data-role="active-asset-statistics-scroll"]');
+  const read = () =>
+    header.evaluate((node) => {
+      const box = node.querySelector('[data-role="active-asset-statistics-scroll"]');
+      const last = [...box.querySelectorAll(".asset-stat-cell")].at(-1).getBoundingClientRect();
+      const name = [...node.querySelectorAll('[data-role="outcome-market-name-hover-region"] button *')].find((part) =>
+        [...part.childNodes].some((child) => child.nodeType === 3 && child.textContent.trim())
+      );
+      const text = document.createRange();
+      text.selectNodeContents(name);
+      return {
+        layout: node.dataset.layout,
+        name: name.textContent.trim(),
+        nameIsWhole: text.getBoundingClientRect().width <= name.getBoundingClientRect().width + 0.05,
+        lastNumberShows: last.right <= box.getBoundingClientRect().right + 1
+      };
+    });
+  await expect
+    .poll(read)
+    .toEqual({ layout: "two-line", name: FED_TITLE, nameIsWhole: true, lastNumberShows: true });
+
+  await page.locator("[data-role='trade-pane-line-book']").press("End");
+  await expect.poll(read, { message: "beside the widest book" }).toMatchObject({ lastNumberShows: false });
+  await numbers.evaluate((box) => box.scrollTo({ left: box.scrollWidth }));
+  await expect.poll(read, { message: "scrolled to the end" }).toMatchObject({ lastNumberShows: true });
+});
+
+test("the header shows the event's category whole, with larger browser text too @regression", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await boot(page);
+  await dispatch(page, [":actions/select-asset", coin(LADDER_OUT[1], 0)]);
+
+  const category = page.locator('[data-role="outcome-header"] [data-role="outcome-header-kicker"]');
+  const shown = () =>
+    category.evaluate((node) => {
+      const text = document.createRange();
+      text.selectNodeContents(node);
+      const whole = text.getBoundingClientRect().width <= node.getBoundingClientRect().width + 0.05;
+      return `${node.textContent}, ${whole ? "whole" : "cut"}`;
+    });
+  await expect.poll(shown).toBe("Crypto, whole");
+  await page.addStyleTag({ content: "html { font-size: 20px; }" });
+  await expect.poll(shown, { message: "with larger browser text" }).toBe("Crypto, whole");
+});
+
+test("the answer menu and the event's explanation open over a wide order book @regression", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await boot(page);
+  await openOutcomeTab(page);
+  await answer(listRow(page, FED_TITLE), "Hold").first().click();
+  await page.locator("[data-role='trade-pane-line-book']").press("End");
+
+  const nothingCovers = (role) =>
+    page.locator(`[data-role="${role}"]`).evaluate((popup) => {
+      const { left, right, top, bottom } = popup.getBoundingClientRect();
+      return [[left, top], [right, top], [left, bottom], [right, bottom]].every(([x, y]) =>
+        popup.contains(document.elementFromPoint(x + (x === left ? 6 : -6), y + (y === top ? 6 : -6)))
+      );
+    });
+  await page.locator('[data-role="outcome-option-select-trigger"]').click();
+  await expect.poll(() => nothingCovers("outcome-option-select-menu"), { message: "the answers" }).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(page.locator('[data-role="outcome-option-select-menu"]')).toHaveCount(0);
+
+  await page.locator('[data-role="outcome-market-name-hover-region"] button').hover();
+  await expect.poll(() => nothingCovers("outcome-market-tooltip"), { message: "the explanation" }).toBe(true);
+});
+
+test("two long answers leave the event's name and its numbers clear @regression", async ({ page }) => {
+  const [home, away] = [991070, 991071];
+  const now = Date.now();
+  const base = outcomeMeta(now);
+  const team = (outcome, participant) => ({
+    ...base.outcomes.find(({ outcome: id }) => id === FED.hold),
+    outcome,
+    name: "template:sportsContestParticipant2",
+    description: `participant:${participant}`
+  });
+  const final = {
+    question: 99107,
+    name: "template:sportsContestResult",
+    description: [
+      "competition:MLS Cup|contestType:Final|countedPlay:the match|officialSource:MLS|sport:Soccer",
+      "participantA:Seattle Sounders|participantB:Philadelphia Union",
+      `resolutionDeadline:${utcStamp(now + 7 * 86_400_000)}|scheduledStart:${utcStamp(now + 5 * 3_600_000)}`
+    ].join("|"),
+    fallbackOutcome: null,
+    namedOutcomes: [home, away],
+    settledNamedOutcomes: []
+  };
+  const book = (bid) => ({ mark: bid, prev: bid, volume: 200_000, book: { bid, ask: bid + 0.02 } });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await boot(page, {
+    catalog: {
+      outcomes: [...base.outcomes, team(home, "Seattle Sounders"), team(away, "Philadelphia Union")],
+      questions: [...base.questions, final]
+    },
+    overrides: { [home]: book(0.6), [away]: book(0.38) }
+  });
+  await openOutcomeTab(page);
+  await answer(listRow(page, "Seattle Sounders vs Philadelphia Union"), "Seattle Sounders").first().click();
+
+  const order = () =>
+    page.locator('[data-role="outcome-header"]').evaluate((header) => {
+      const box = (role) => header.querySelector(`[data-role="${role}"]`).getBoundingClientRect();
+      const name = box("outcome-market-name-hover-region");
+      const answers = box("market-strip-outcome-option-selector");
+      return {
+        layout: header.dataset.layout,
+        nameShows: name.width >= 112,
+        nameThenAnswers: name.right <= answers.left,
+        answersThenNumbers: answers.right <= box("active-asset-statistics-scroll").left
+      };
+    });
+  const clear = { layout: "one-line", nameShows: true, nameThenAnswers: true, answersThenNumbers: true };
+  await expect.poll(order).toEqual(clear);
+  await page.locator("[data-role='trade-pane-line-book']").press("End");
+  await expect.poll(order, { message: "beside the widest book" }).toEqual(clear);
 });
 
 test.describe("phone layout @mobile", () => {

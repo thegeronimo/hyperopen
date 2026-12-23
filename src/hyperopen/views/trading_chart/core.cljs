@@ -111,6 +111,8 @@
                      :persistence-deps persistence-deps
                      :on-history-backfill-request on-history-backfill-request
                      :volume-visible? volume-visible?
+                     :volume-share (:volume-share chart-runtime-options)
+                     :on-volume-share-change (:on-volume-share-change chart-runtime-options)
                      :main-series-markers main-series-markers
                      :chart-trades (:chart-trades chart-runtime-options)
                      :chart-trades-deps (:chart-trades-deps chart-runtime-options)
@@ -124,7 +126,7 @@
                      :schedule-decoration-frame! *schedule-chart-decoration-frame!*
                      :cancel-decoration-frame! *cancel-chart-decoration-frame!*
                      :defer-mount? (true? (:candles-pending? chart-runtime-options))})]
-     [:div {:class (cond-> ["w-full" "min-w-0" "relative" "flex-1" "min-h-[360px]" "lg:min-h-[12rem]"
+     [:div {:class (cond-> ["w-full" "min-w-0" "relative" "flex-1" "min-h-[360px]" "lg:min-h-0"
                             "overflow-hidden" "bg-base-100" "trading-chart-host"]
                      history-backfill-loading?
                      (conj "trading-chart-host--history-loading"))
@@ -164,9 +166,11 @@
 (defn trading-chart-view
   [state]
   (let [dispatch-fn (actions/current-dispatch-fn)]
-    [:div {:class ["w-full" "h-full" "min-h-0" "min-w-0" "overflow-hidden"]
+    [:div {:class ["w-full" "h-full" "min-h-0" "min-w-0" "overflow-hidden"
+                   "group-data-[menu-open=true]/chart-panel:overflow-visible"]
            :data-parity-id "chart-panel"}
-     [:div {:class ["w-full" "h-full" "flex" "flex-col" "min-h-0" "min-w-0" "overflow-hidden"]}
+     [:div {:class ["w-full" "h-full" "flex" "flex-col" "min-h-0" "min-w-0" "overflow-hidden"
+                    "group-data-[menu-open=true]/chart-panel:overflow-visible"]}
       (chart-top-menu state)
       (if (answers-vm/all-answers? state)
         (answers-chart/answers-chart (answers-vm/answers-view-model state dispatch-fn))

@@ -143,6 +143,7 @@
                   default-selected-tab
                   default-panel-classes
                   default-panel-style
+                  panel-toggle
                   tab-click-actions-by-tab
                   tab-label-overrides
                   tab-order]
@@ -223,26 +224,28 @@
                                   balances-coin-search
                                   {:extra-tabs extra-tabs
                                    :balances-location-filter balances-location-filter
+                                   :panel-toggle panel-toggle
                                    :tab-click-actions-by-tab tab-click-actions-by-tab
                                    :tab-label-overrides tab-label-overrides*
                                    :tab-order tab-order})
-      [:div {:class ["flex-1" "min-h-0" "min-w-0" "overflow-hidden"]}
-       (cond
-         lazy-tab-error
-         (lazy-tab-error-state
-          {:tab-label selected-tab-plain-label
-           :message lazy-tab-error
-           :retry-actions [[:actions/select-account-info-tab selected-tab*]]})
+      (when-not (:hidden? panel-toggle)
+        [:div {:class ["flex-1" "min-h-0" "min-w-0" "overflow-hidden"]}
+         (cond
+           lazy-tab-error
+           (lazy-tab-error-state
+            {:tab-label selected-tab-plain-label
+             :message lazy-tab-error
+             :retry-actions [[:actions/select-account-info-tab selected-tab*]]})
 
-         (and (nil? selected-extra-renderer) error)
-         (error-state error)
+           (and (nil? selected-extra-renderer) error)
+           (error-state error)
 
-         lazy-tab-pending?
-         (lazy-tab-loading-state {:tab-label selected-tab-plain-label})
+           lazy-tab-pending?
+           (lazy-tab-loading-state {:tab-label selected-tab-plain-label})
 
-         :else
-         (tab-content (assoc view-model :selected-tab selected-tab*)
-                      extra-renderers))]])))
+           :else
+           (tab-content (assoc view-model :selected-tab selected-tab*)
+                        extra-renderers))])])))
 
 (defn account-info-view
   ([state]

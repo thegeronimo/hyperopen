@@ -4,6 +4,7 @@
    volume and open interest."
   (:require [hyperopen.views.active-asset.icon-button :as icon-button]
             [hyperopen.views.active-asset.outcome-tooltip :as outcome-tooltip]
+            [hyperopen.views.active-asset.statistics :as statistics]
             [hyperopen.views.trade.order-form-controls :as order-form-controls]))
 
 (defn picker-handlers
@@ -21,7 +22,7 @@
   [{:keys [outcome-options outcome-option-id outcome-option-ui]} outcome-handlers*]
   (when-let [outcome-handlers (when (> (count outcome-options) 1)
                                 (picker-handlers outcome-handlers*))]
-    [:div {:class ["relative" "min-w-[11rem]" "max-w-[18rem]" "flex-none"]
+    [:div {:class ["relative" "min-w-[11rem]" "max-w-[18rem]" "flex-none" "lg:w-max"]
            :style (when (:open? outcome-option-ui)
                     {:z-index 260})
            :data-role "market-strip-outcome-option-selector"}
@@ -114,9 +115,26 @@
   [{:keys [outcome-options]}]
   (> (count outcome-options) 2))
 
+(defn- numbers
+  "Scrolls sideways when the header is too narrow for them, like the numbers of
+   other markets."
+  [classes cells]
+  (statistics/desktop-statistics-scroll-region
+   (into [:div {:class (into ["flex" "min-w-max" "items-center"] classes)}] cells)))
+
+(defn- leftover-kicker
+  "The event's category in the room the rest of the line leaves; nothing at all
+   when that is under 32px."
+  [kicker]
+  [:span {:class ["min-w-0" "max-w-max" "flex-1"]}
+   [:span {:class ["block" "max-w-[calc((100%-32px)*999)]" "truncate" "text-xs" "text-trading-text-secondary"]
+           :data-role "outcome-header-kicker"}
+    kicker]])
+
 (defn- two-line-row
-  "Line 1: the whole event name, its venue and deadline. Line 2: the answer
-   picker and the selected answer's numbers."
+  "Line 1: the whole event name, its venue and deadline; its category takes only
+   the room they leave. Line 2: the answer picker and the selected answer's
+   numbers."
   [{:keys [outcome-header] :as row-vm} {:keys [outcome-handlers]}]
   (let [{:keys [kicker venue clock-label clock-absolute clock-phase]} outcome-header]
     [:div {:class ["asset-strip-row" "relative" "hidden" "flex-col" "gap-1" "py-1.5" "lg:flex"]
@@ -126,37 +144,41 @@
             :data-role "outcome-header-line-event"}
       (name-button row-vm)
       (when (seq kicker)
-        [:span {:class ["shrink-0" "truncate" "text-xs" "text-trading-text-secondary"]
-                :data-role "outcome-header-kicker"} kicker])
+        (leftover-kicker kicker))
       [:span {:class ["shrink-0" "rounded" "border" "border-base-300" "px-1" "text-xs" "text-ho-text-muted"]
               :data-role "outcome-header-venue"} venue]
-      [:span {:class ["flex-1"]}]
-      [:span {:class (into ["shrink-0" "text-xs"] (clock-classes clock-phase))
+      [:span {:class (into ["ml-auto" "shrink-0" "text-xs"] (clock-classes clock-phase))
               :title clock-absolute
               :data-role "outcome-header-clock"}
        clock-label]]
-     (into [:div {:class ["flex" "min-w-0" "items-center" "gap-6" "app-shell-gutter-left" "pr-4"]
-                  :data-role "outcome-header-line-answer"}
-            (option-strip-selector row-vm outcome-handlers)]
-           (map (fn [cell] [:div {:class ["w-24" "shrink-0"]} cell]))
-           (stats outcome-header))]))
+     [:div {:class ["flex" "min-w-0" "items-center" "gap-6" "app-shell-gutter-left"]
+            :data-role "outcome-header-line-answer"}
+      (option-strip-selector row-vm outcome-handlers)
+      [:div {:class ["min-w-0" "flex-1"]}
+       (numbers ["w-full" "max-w-[36rem]" "justify-between" "gap-4"]
+                (map (fn [cell]
+                       [:div {:class ["min-w-max" "basis-24"]}
+                        [:div {:class ["max-w-[6rem]"]} cell]])
+                     (stats outcome-header)))]]]))
 
 (defn- one-line-row
+  "The name and the answers keep their room; the numbers scroll in what is left."
   [{:keys [outcome-header] :as row-vm} {:keys [outcome-handlers]}]
   [:div {:class ["asset-strip-row" "relative" "hidden" "items-center" "gap-x-2" "px-0" "py-1.5" "lg:grid"]
-         :style {:grid-template-columns "minmax(10rem, 1fr) repeat(6, minmax(0, max-content))"}
+         :style {:grid-template-columns "minmax(min-content, 1fr) minmax(0, max-content)"}
          :data-role "outcome-header"
          :data-layout "one-line"}
-   [:div {:class ["flex" "min-w-0" "justify-start" "app-shell-gutter-left" "items-center" "gap-2"]
+   [:div {:class ["flex" "min-w-[10rem]" "justify-start" "app-shell-gutter-left" "items-center" "gap-2"]
           :data-role "outcome-market-selector-group"}
-    [:div {:class ["flex" "min-w-0" "flex-col"]}
+    [:div {:class ["flex" "w-0" "min-w-[7rem]" "max-w-max" "flex-1" "flex-col"]}
      (kicker-line outcome-header)
      (name-button row-vm)]
     (option-strip-selector row-vm outcome-handlers)]
-   (stat "When" (:clock-label outcome-header) {:title (:clock-absolute outcome-header)
-                                              :value-classes (clock-classes (:clock-phase outcome-header))
-                                              :role "outcome-header-clock"})
-   (stats outcome-header)])
+   (numbers ["gap-x-2"]
+            (cons (stat "When" (:clock-label outcome-header) {:title (:clock-absolute outcome-header)
+                                                              :value-classes (clock-classes (:clock-phase outcome-header))
+                                                              :role "outcome-header-clock"})
+                  (stats outcome-header)))])
 
 (defn desktop-row
   [row-vm opts]

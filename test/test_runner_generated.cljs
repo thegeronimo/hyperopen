@@ -863,6 +863,7 @@
             [hyperopen.test-runner-support-test]
             [hyperopen.test-support.node-env-test]
             [hyperopen.trade-modules-test]
+            [hyperopen.trade.pane-layout-test]
             [hyperopen.trading-crypto-modules-test]
             [hyperopen.trading-crypto.module-exports-test]
             [hyperopen.trading-indicators-modules-regression-properties-test]
@@ -1258,6 +1259,7 @@
             [hyperopen.views.trade-view.loading-shell-test]
             [hyperopen.views.trade-view.mobile-surface-test]
             [hyperopen.views.trade-view.outcome-mobile-sheet-test]
+            [hyperopen.views.trade-view.pane-dividers-test]
             [hyperopen.views.trade-view.render-cache-test]
             [hyperopen.views.trade-view.startup-defer-test]
             [hyperopen.views.trade-view.vol-range-slice-repaint-test]
@@ -1295,6 +1297,7 @@
             [hyperopen.views.trading-chart.chart-type-dropdown-test]
             [hyperopen.views.trading-chart.core-test]
             [hyperopen.views.trading-chart.derived-cache-test]
+            [hyperopen.views.trading-chart.pane-sizes-test]
             [hyperopen.views.trading-chart.runtime-deferred-mount-test]
             [hyperopen.views.trading-chart.runtime-edge-test]
             [hyperopen.views.trading-chart.runtime-history-backfill-test]
@@ -2433,6 +2436,7 @@
              'hyperopen.test-runner-support-test
              'hyperopen.test-support.node-env-test
              'hyperopen.trade-modules-test
+             'hyperopen.trade.pane-layout-test
              'hyperopen.trading-crypto-modules-test
              'hyperopen.trading-crypto.module-exports-test
              'hyperopen.trading-indicators-modules-regression-properties-test
@@ -2828,6 +2832,7 @@
              'hyperopen.views.trade-view.loading-shell-test
              'hyperopen.views.trade-view.mobile-surface-test
              'hyperopen.views.trade-view.outcome-mobile-sheet-test
+             'hyperopen.views.trade-view.pane-dividers-test
              'hyperopen.views.trade-view.render-cache-test
              'hyperopen.views.trade-view.startup-defer-test
              'hyperopen.views.trade-view.vol-range-slice-repaint-test
@@ -2865,6 +2870,7 @@
              'hyperopen.views.trading-chart.chart-type-dropdown-test
              'hyperopen.views.trading-chart.core-test
              'hyperopen.views.trading-chart.derived-cache-test
+             'hyperopen.views.trading-chart.pane-sizes-test
              'hyperopen.views.trading-chart.runtime-deferred-mount-test
              'hyperopen.views.trading-chart.runtime-edge-test
              'hyperopen.views.trading-chart.runtime-history-backfill-test

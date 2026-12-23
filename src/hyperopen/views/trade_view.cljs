@@ -127,7 +127,8 @@
   (cond-> (merge (select-view-state state trade-chart-view-base-state-keys)
                  (asset-selector-market-lookup-state state)
                  {:active-market (market-lookup/stable-active-market (:active-market state))}
-                 {:vol-range-chart (vol-range-modules/stable-chart-model state (.now js/Date))})
+                 {:vol-range-chart (vol-range-modules/stable-chart-model state (.now js/Date))
+                  :trade-ui {:panes (select-keys (get-in state [:trade-ui :panes]) [:volume-share])}})
     (surface-freshness-cues-enabled? state)
     (assoc :websocket (:websocket state)
            :websocket-ui (:websocket-ui state))))
@@ -446,14 +447,17 @@
                                 frozen-hyperevm-line-model*
                                 freeze-heavy-panels?
                                 #(hyperevm-line-model state)))
+        trades-beside-book? (get-in layout [:movable-panes :modes :trades-beside-book?])
         orderbook-panel-state (selector-scroll-snapshot
                                frozen-orderbook-view-state*
                                freeze-heavy-panels?
-                               #(orderbook-view-state state
-                                                     active-asset
-                                                     orderbook-data
-                                                     show-surface-freshness-cues?
-                                                     websocket-health))
+                               trades-beside-book?
+                               #(cond-> (orderbook-view-state state
+                                                              active-asset
+                                                              orderbook-data
+                                                              show-surface-freshness-cues?
+                                                              websocket-health)
+                                  trades-beside-book? (assoc :trades-beside-book? true)))
         order-form-panel-state (selector-scroll-snapshot
                                 frozen-order-form-view-state*
                                 freeze-heavy-panels?
@@ -487,6 +491,7 @@
                    :trade-chart-panel-content-state trade-chart-panel-content-state
                    :chart-doodles (degen-widgets/chart-doodles state)}]
     [:div {:class ["flex-1" "flex" "flex-col" "min-h-0" "overflow-hidden"]
+           :replicant/key "trade-root"
            :data-parity-id "trade-root"}
      [:div {:class ["w-full"
                     "h-full"

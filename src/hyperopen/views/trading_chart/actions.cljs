@@ -59,7 +59,8 @@
   ([dispatch-fn]
    (dispatch-chart-actions! dispatch-fn
                             :chart-trade-card-open-history
-                            [[:actions/select-account-info-tab :trade-history]])))
+                            [[:actions/select-account-info-tab :trade-history]
+                             [:actions/show-trade-account-panel]])))
 
 (defn dispatch-request-older-chart-fills!
   [dispatch-fn end-ms]
@@ -127,17 +128,18 @@
     suggestion)))
 
 (defn dispatch-chart-liquidation-drag-margin-confirm!
+  "Also brings the account panel back. That has to wait until the line is let
+  go: it shrinks the chart, so under a held pointer the price would change."
   ([position-data suggestion]
    (dispatch-chart-liquidation-drag-margin-confirm!
     (current-dispatch-fn)
     position-data
     suggestion))
   ([dispatch-fn position-data suggestion]
-   (dispatch-chart-liquidation-drag-margin-prefill!
-    dispatch-fn
-    :chart-liquidation-drag-margin-confirm
-    position-data
-    suggestion)))
+   (when-let [actions (chart-liquidation-drag-prefill-actions position-data suggestion)]
+     (dispatch-chart-actions! dispatch-fn
+                              :chart-liquidation-drag-margin-confirm
+                              (conj actions [:actions/show-trade-account-panel])))))
 
 (def ^:private memoized-cancel-order-callback
   (memoize-last
@@ -150,6 +152,14 @@
    (fn [dispatch-fn]
      (fn []
        (dispatch-hide-volume-indicator! dispatch-fn)))))
+
+(def ^:private memoized-volume-share-callback
+  (memoize-last
+   (fn [dispatch-fn]
+     (fn [share]
+       (dispatch-chart-actions! dispatch-fn
+                                :chart-volume-share
+                                [[:actions/set-trade-panes {:volume-share share}]])))))
 
 (def ^:private memoized-open-trade-history-callback
   (memoize-last
@@ -198,6 +208,10 @@
 (defn hide-volume-indicator-callback
   [dispatch-fn]
   (memoized-hide-volume-indicator-callback dispatch-fn))
+
+(defn volume-share-callback
+  [dispatch-fn]
+  (memoized-volume-share-callback dispatch-fn))
 
 (defn open-trade-history-callback
   [dispatch-fn]

@@ -10,8 +10,10 @@
   ([content]
    (desktop-statistics-scroll-region content nil))
   ([content tooltip-id]
-   [:div (cond-> {:class ["min-w-0"
+   [:div (cond-> {:class ["market-stats"
+                           "min-w-0"
                            "overflow-x-auto"
+                           "scrollbar-hide"
                            "focus:outline-none"
                            "focus-visible:ring-1"
                            "focus-visible:ring-inset"

@@ -10,4 +10,323 @@
   .right-panel {
     grid-area: right;
   }
+
+  .trade-grid {
+    --trade-account-least-height: 12rem;
+    --trade-account-saved-height: clamp(
+      var(--trade-account-least-height),
+      var(--trade-account-want, 0px),
+      max(100% - var(--trade-chart-row-min-height), clamp(12rem, 30vh, 23rem))
+    );
+  }
+
+  .trades-beside-book .num-dense {
+    font-family: var(--font-ui);
+  }
+
+  .market-stats {
+    --market-stats-background: oklch(var(--b2));
+    display: grid;
+  }
+
+  .market-stats > * {
+    grid-area: 1 / 1;
+  }
+
+  .market-stats::after {
+    content: "";
+    grid-area: 1 / 1;
+    justify-self: end;
+    position: sticky;
+    right: 0;
+    width: 48px;
+    background: linear-gradient(90deg, transparent, var(--market-stats-background));
+    opacity: 0;
+    pointer-events: none;
+    animation: market-stats-more 1ms linear;
+    animation-timeline: scroll(nearest inline);
+  }
+
+  .trade-pane-line,
+  .trade-pane-corner,
+  .trade-pane-marks {
+    display: none;
+    position: relative;
+    z-index: 60;
+  }
+
+  .trade-pane-line,
+  .trade-pane-corner {
+    outline: none;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .trade-pane-line {
+    --trade-pane-line-color: transparent;
+    --trade-pane-grip-color: rgb(var(--ho-text-dim));
+    --trade-pane-grip-depth: 3px;
+    --trade-pane-grip-length: 28px;
+  }
+
+  .trade-pane-line::before,
+  .trade-pane-line::after {
+    content: "";
+    position: absolute;
+  }
+
+  .trade-pane-line::before {
+    background: var(--trade-pane-line-color);
+  }
+
+  .trade-pane-line::after {
+    display: none;
+  }
+
+  .trade-pane-grip {
+    position: absolute;
+    border-radius: 3px;
+    background: var(--trade-pane-grip-color);
+  }
+
+  .trade-pane-line-book {
+    grid-area: 1 / 2;
+    justify-self: start;
+    width: 9px;
+    margin-left: -4px;
+    cursor: col-resize;
+  }
+
+  .trade-pane-line-book::before {
+    top: 0;
+    bottom: 0;
+    left: 3px;
+    width: 3px;
+  }
+
+  .trade-pane-line-book > .trade-pane-grip {
+    top: 50%;
+    left: 4.5px;
+    width: var(--trade-pane-grip-depth);
+    height: var(--trade-pane-grip-length);
+    transform: translate(-50%, -50%);
+  }
+
+  .trade-pane-line-account {
+    grid-area: 2 / 1 / auto / -1;
+    grid-template-columns: subgrid;
+    align-self: start;
+    height: 9px;
+    margin-top: -4px;
+    cursor: row-resize;
+  }
+
+  .trade-pane-line-account::before {
+    top: 3px;
+    right: 0;
+    left: 0;
+    height: 3px;
+  }
+
+  .trade-pane-line-account > .trade-pane-grip {
+    position: relative;
+    top: 4.5px;
+    grid-column: 1;
+    justify-self: center;
+    width: var(--trade-pane-grip-length);
+    height: var(--trade-pane-grip-depth);
+    transform: translateY(-50%);
+  }
+
+  .trade-pane-corner {
+    z-index: 62;
+    grid-area: 2 / 2;
+    align-self: start;
+    justify-self: start;
+    width: 21px;
+    height: 21px;
+    margin: -10px 0 0 -10px;
+    cursor: move;
+  }
+
+  .trade-pane-corner-dot {
+    position: absolute;
+    inset: 8px;
+    box-sizing: border-box;
+    border: 1px solid rgb(var(--ho-text-dim));
+    border-radius: 2px;
+    background: rgb(var(--ho-text-dim));
+  }
+
+  .trade-pane-marks {
+    z-index: 165;
+    grid-area: 1 / 1 / -1 / -1;
+    pointer-events: none;
+  }
+
+  .trade-pane-label {
+    background: linear-gradient(rgb(var(--ho-accent-soft) / 0.3) 0 0) rgb(var(--ho-bg));
+    box-shadow: 0 8px 24px rgb(var(--ho-bg-deep) / 0.7);
+  }
+
+  .trade-pane-menu {
+    align-self: center;
+    justify-self: start;
+    box-shadow: 0 12px 32px rgb(var(--ho-bg-deep) / 0.7);
+  }
+
+  .trade-pane-menu-at-book {
+    grid-area: 1 / 2;
+    margin-left: 12px;
+  }
+
+  .trade-pane-menu-at-account {
+    grid-area: 2 / 1;
+    align-self: start;
+    justify-self: center;
+    transform: translateY(calc(-100% - 12px));
+  }
+
+  .trade-pane-line:is(:focus-visible, [data-menu-open]),
+  .trade-grid:is([data-trade-pane-drag="book"], [data-trade-pane-drag="both"], :has(> .trade-pane-corner:focus-visible)) > .trade-pane-line-book,
+  .trade-grid:is([data-trade-pane-drag="account"], [data-trade-pane-drag="both"], :has(> .trade-pane-corner:focus-visible)) > .trade-pane-line-account {
+    --trade-pane-line-color: rgb(var(--ho-accent));
+    --trade-pane-grip-color: rgb(var(--ho-accent-bright));
+    --trade-pane-grip-depth: 5px;
+    --trade-pane-grip-length: 40px;
+  }
+
+  .trade-pane-corner:focus-visible > .trade-pane-corner-dot,
+  .trade-grid[data-trade-pane-drag="both"] .trade-pane-corner-dot {
+    inset: 6px;
+    border-color: rgb(var(--ho-accent-bright));
+    background: rgb(var(--ho-accent-soft));
+  }
+
+  .trade-pane-line:focus-visible > .trade-pane-grip,
+  .trade-pane-corner:focus-visible > .trade-pane-corner-dot {
+    box-shadow: 0 0 0 2px rgb(var(--ho-bg)), 0 0 0 4px rgb(var(--ho-accent-bright));
+  }
+
+  @media (hover: hover) {
+    .trade-pane-line:hover,
+    .trade-grid:has(> .trade-pane-corner:hover) > .trade-pane-line {
+      --trade-pane-line-color: rgb(var(--ho-accent));
+      --trade-pane-grip-color: rgb(var(--ho-accent-bright));
+      --trade-pane-grip-depth: 5px;
+      --trade-pane-grip-length: 40px;
+    }
+
+    .trade-pane-corner:hover > .trade-pane-corner-dot {
+      inset: 6px;
+      border-color: rgb(var(--ho-accent-bright));
+      background: rgb(var(--ho-accent-soft));
+    }
+  }
+
+  @media (pointer: coarse) {
+    .trade-pane-line-book::after {
+      display: block;
+      top: 50%;
+      right: 0;
+      width: 44px;
+      height: 44px;
+      transform: translateY(-50%);
+    }
+
+    .trade-pane-line-account > .trade-pane-grip::after {
+      content: "";
+      position: absolute;
+      bottom: -3px;
+      left: 50%;
+      width: 44px;
+      height: 44px;
+      transform: translateX(-50%);
+    }
+
+    .trade-pane-menu-at-account {
+      transform: translateY(calc(-100% - 48px));
+    }
+  }
+
+  @media (min-width: 1024px) {
+    [data-parity-id="trade-chart-panel"]:has(
+        [data-role="market-info-panel"],
+        [data-role="outcome-option-select-menu"],
+        [data-role="outcome-market-name-hover-region"]:is(:hover, :focus-within)
+      ) {
+      position: relative;
+      z-index: 160;
+      overflow: visible;
+    }
+
+    .trade-pane-line-account {
+      display: grid;
+    }
+
+    .trade-pane-marks {
+      display: block;
+    }
+  }
+
+  @media (min-width: 1280px) {
+    .trade-grid.trade-grid {
+      --trade-account-least-height: 10rem;
+      grid-template-columns:
+        minmax(0, 1fr)
+        clamp(260px, var(--trade-live-book, var(--trade-book-width, 280px)), 100% - 820px)
+        320px;
+    }
+
+    .trade-grid[data-trade-account-panel="tabs"] {
+      --trade-account-panel-height: 3.125rem !important;
+    }
+
+    .trade-grid[data-trade-account-panel="tabs"] .account-info-tab-indicator {
+      visibility: hidden;
+    }
+
+    .trade-pane-line-book,
+    .trade-pane-corner {
+      display: block;
+    }
+
+    .trade-pane-line-account {
+      grid-column-end: 3;
+    }
+  }
+
+  .trade-grid[data-trade-pane-drag] {
+    --trade-account-panel-height: var(--trade-live-account) !important;
+  }
+
+  .trade-grid[data-trade-pane-drag="book"] > .trade-pane-line-book,
+  .trade-grid[data-trade-pane-drag="account"] > .trade-pane-line-account,
+  .trade-grid[data-trade-pane-drag="both"] > .trade-pane-corner {
+    z-index: 400;
+  }
+
+  .trade-grid[data-trade-pane-drag="book"] > .trade-pane-line-book::after,
+  .trade-grid[data-trade-pane-drag="account"] > .trade-pane-line-account::after,
+  .trade-grid[data-trade-pane-drag="both"] > .trade-pane-corner::after {
+    content: "";
+    display: block;
+    position: fixed;
+    inset: 0;
+    width: auto;
+    height: auto;
+    transform: none;
+  }
+}
+
+@keyframes market-stats-more {
+  0%,
+  90% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
 }

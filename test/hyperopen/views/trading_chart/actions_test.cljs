@@ -85,7 +85,25 @@
               :prefill-liquidation-target-price 85
               :prefill-liquidation-current-price 90}
              anchor]]
-           (actions/chart-liquidation-drag-prefill-actions position-data suggestion))))
+           (actions/chart-liquidation-drag-prefill-actions position-data suggestion)))
+    (let [dispatched* (atom [])
+          dispatch-fn (fn [_event action-vectors] (swap! dispatched* conj (mapv first action-vectors)))]
+      (actions/dispatch-chart-liquidation-drag-margin-preview! dispatch-fn position-data suggestion)
+      (actions/dispatch-chart-liquidation-drag-margin-confirm! dispatch-fn position-data suggestion)
+      (is (= [[:actions/select-account-info-tab
+               :actions/open-position-margin-modal]
+              [:actions/select-account-info-tab
+               :actions/open-position-margin-modal
+               :actions/show-trade-account-panel]]
+             @dispatched*)
+          "the panes hold still until the line is let go")))
+
+  (let [dispatched* (atom nil)]
+    ((actions/open-trade-history-callback (fn [_event action-vectors] (reset! dispatched* action-vectors))))
+    (is (= [[:actions/select-account-info-tab :trade-history]
+            [:actions/show-trade-account-panel]]
+           @dispatched*)
+        "the account panel may be down to its tabs"))
 
   (let [dispatch-calls (atom [])
         dispatch-fn (fn [event action-vectors]
