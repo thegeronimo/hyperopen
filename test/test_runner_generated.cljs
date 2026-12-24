@@ -6,6 +6,7 @@
             [hyperopen.account.chart-fill-history-test]
             [hyperopen.account.context-regression-properties-test]
             [hyperopen.account.context-test]
+            [hyperopen.account.dialog-account-test]
             [hyperopen.account.history.actions-regression-properties-test]
             [hyperopen.account.history.actions-test]
             [hyperopen.account.history.effects-csv-export-test]
@@ -26,6 +27,9 @@
             [hyperopen.account.late-balance-refresh-test]
             [hyperopen.account.lifecycle-invariants-test]
             [hyperopen.account.lifecycle-transitions-test]
+            [hyperopen.account.moved-rows-test]
+            [hyperopen.account.places-that-send-test]
+            [hyperopen.account.requests-test]
             [hyperopen.account.spectate-mode-actions-regression-properties-test]
             [hyperopen.account.spectate-mode-actions-search-test]
             [hyperopen.account.spectate-mode-actions-test]
@@ -45,6 +49,7 @@
             [hyperopen.api-wallets.application.ui-state-test]
             [hyperopen.api-wallets.domain.policy-test]
             [hyperopen.api-wallets.effects-test]
+            [hyperopen.api-wallets.late-answer-test]
             [hyperopen.api.compat-test]
             [hyperopen.api.default-account-history-test]
             [hyperopen.api.default-orders-test]
@@ -74,6 +79,7 @@
             [hyperopen.api.fetch-compat-candles-test]
             [hyperopen.api.fetch-compat-market-metadata-test]
             [hyperopen.api.fetch-compat-orders-test]
+            [hyperopen.api.fresh-reads-test]
             [hyperopen.api.gateway.account-test]
             [hyperopen.api.gateway.funding-hyperunit-regression-properties-test]
             [hyperopen.api.gateway.funding-hyperunit-test]
@@ -124,14 +130,17 @@
             [hyperopen.api.trading.debug-exchange-simulator-test]
             [hyperopen.api.trading.http-regression-properties-test]
             [hyperopen.api.trading.internal-seams-test]
+            [hyperopen.api.trading.late-answer-test]
             [hyperopen.api.trading.nonce-coordinator-test]
             [hyperopen.api.trading.order-result-test]
             [hyperopen.api.trading.referral-signing-test]
             [hyperopen.api.trading.session-invalidation-test]
             [hyperopen.api.trading.sign-and-submit-test]
+            [hyperopen.api.trading.signed-post-test]
             [hyperopen.api.trading.subaccount-management-signing-test]
             [hyperopen.api.trading.subaccount-vault-signing-test]
             [hyperopen.api.trading.user-actions-regression-properties-test]
+            [hyperopen.api.trading.what-was-sent-test]
             [hyperopen.app.actions-regression-properties-test]
             [hyperopen.app.back-navigation-test]
             [hyperopen.app.bootstrap-regression-properties-test]
@@ -175,6 +184,7 @@
             [hyperopen.borrow-lend.model-test]
             [hyperopen.borrow-lend.normalize-test]
             [hyperopen.borrow-lend.returns-test]
+            [hyperopen.borrow-lend.submit-once-test]
             [hyperopen.borrow-lend.unknown-lending-value-test]
             [hyperopen.chart.actions-regression-properties-test]
             [hyperopen.chart.outcome-answers-test]
@@ -236,7 +246,11 @@
             [hyperopen.funding-modules-test]
             [hyperopen.funding.actions-test]
             [hyperopen.funding.amount-input-locale-test]
+            [hyperopen.funding.application.account-switch-test]
+            [hyperopen.funding.application.deposit-once-test]
             [hyperopen.funding.application.deposit-submit-test]
+            [hyperopen.funding.application.dialog-ownership-test]
+            [hyperopen.funding.application.hyperevm-lost-answers-test]
             [hyperopen.funding.application.hyperevm-review-fixes-test]
             [hyperopen.funding.application.hyperevm-submit-failures-test]
             [hyperopen.funding.application.hyperevm-submit-test]
@@ -246,6 +260,7 @@
             [hyperopen.funding.application.hyperunit-submit-test]
             [hyperopen.funding.application.lifecycle-polling-test]
             [hyperopen.funding.application.lifecycle-polling.internal-test]
+            [hyperopen.funding.application.lost-answers-test]
             [hyperopen.funding.application.modal-actions-regression-properties-test]
             [hyperopen.funding.application.modal-commands-regression-properties-test]
             [hyperopen.funding.application.modal-state-regression-properties-test]
@@ -264,6 +279,7 @@
             [hyperopen.funding.application.submit-effects-transfer-guard-test]
             [hyperopen.funding.application.transfer-capacity-refresh-test]
             [hyperopen.funding.application.transfer-commands-test]
+            [hyperopen.funding.application.usdt-deposit-once-test]
             [hyperopen.funding.domain.availability-regression-properties-test]
             [hyperopen.funding.domain.availability-withdraw-flow-regression-properties-test]
             [hyperopen.funding.domain.evm-transfer-amounts-test]
@@ -282,6 +298,7 @@
             [hyperopen.funding.domain.transfer-review-fixes-test]
             [hyperopen.funding.domain.transfer-route-test]
             [hyperopen.funding.domain.transfer-run-test]
+            [hyperopen.funding.domain.wallet-error-test]
             [hyperopen.funding.domain.wire-amount-test]
             [hyperopen.funding.effects-api-wrappers-test]
             [hyperopen.funding.effects.common-test]
@@ -294,11 +311,15 @@
             [hyperopen.funding.infrastructure.erc20-rpc-test]
             [hyperopen.funding.infrastructure.hyperunit-address-client-test]
             [hyperopen.funding.infrastructure.hyperunit-client-test]
+            [hyperopen.funding.infrastructure.no-answer-test]
             [hyperopen.funding.infrastructure.route-clients-regression-properties-test]
             [hyperopen.funding.infrastructure.route-clients-test]
             [hyperopen.funding.infrastructure.wallet-rpc-test]
             [hyperopen.funding.predictability-regression-properties-test]
             [hyperopen.funding.predictability-test]
+            [hyperopen.funding.repay-once-test]
+            [hyperopen.funding.submit-guard-test]
+            [hyperopen.funding.submit-outcome-test]
             [hyperopen.funding.transfer-modal-context-test]
             [hyperopen.header.actions-test]
             [hyperopen.hyperevm.actions-regression-properties-test]
@@ -309,6 +330,7 @@
             [hyperopen.hyperevm.domain.bridge-test]
             [hyperopen.hyperevm.domain.chain-test]
             [hyperopen.hyperevm.domain.fees-test]
+            [hyperopen.hyperevm.domain.gas-topup-test]
             [hyperopen.hyperevm.domain.tokens-test]
             [hyperopen.hyperevm.domain.transfer-state-test]
             [hyperopen.hyperevm.domain.txs-test]
@@ -330,17 +352,26 @@
             [hyperopen.margin-rec.batch-plan-test]
             [hyperopen.margin-rec.episodes-regression-properties-test]
             [hyperopen.margin-rec.episodes-test]
+            [hyperopen.margin-rec.intent-once-test]
+            [hyperopen.margin-rec.order-to-topup-test]
             [hyperopen.margin-rec.paths-test]
             [hyperopen.margin-rec.recommend-regression-properties-test]
             [hyperopen.margin-rec.recommend-test]
+            [hyperopen.margin-rec.sent-topups-test]
             [hyperopen.margin-rec.shared-collateral-test]
             [hyperopen.margin-rec.state-test]
             [hyperopen.margin-rec.tiers-test]
+            [hyperopen.margin-rec.topup-once-test]
             [hyperopen.order.actions-regression-properties-test]
             [hyperopen.order.actions-test]
+            [hyperopen.order.another-order-test]
             [hyperopen.order.cancel-guard-regression-properties-test]
             [hyperopen.order.cancel-guard-test]
+            [hyperopen.order.cancel-outcome-test]
+            [hyperopen.order.cancel-press-test]
+            [hyperopen.order.chart-cancel-test]
             [hyperopen.order.effects-regression-properties-test]
+            [hyperopen.order.effects.position-requests-test]
             [hyperopen.order.effects.spot-refresh-regression-properties-test]
             [hyperopen.order.effects.spot-refresh-test]
             [hyperopen.order.exchange-errors-test]
@@ -348,7 +379,10 @@
             [hyperopen.order.margin-rec-intent-test]
             [hyperopen.order.outcome-option-sort-test]
             [hyperopen.order.outcome-ticket-entry-test]
+            [hyperopen.order.sent-once-test]
+            [hyperopen.order.submit-answer-test]
             [hyperopen.order.toast-payloads-test]
+            [hyperopen.order.typed-in-test]
             [hyperopen.orderbook.actions-test]
             [hyperopen.orderbook.net-size-test]
             [hyperopen.orderbook.price-aggregation-test]
@@ -356,6 +390,7 @@
             [hyperopen.outcome-side-market-switch-test]
             [hyperopen.outcomes.application.exit-actions-test]
             [hyperopen.outcomes.application.merge-actions-test]
+            [hyperopen.outcomes.application.merge-once-test]
             [hyperopen.outcomes.domain.answer-chart-test]
             [hyperopen.outcomes.domain.book-test]
             [hyperopen.outcomes.domain.clock-test]
@@ -373,6 +408,8 @@
             [hyperopen.platform.indexed-db-regression-properties-test]
             [hyperopen.platform.indexed-db-test]
             [hyperopen.platform.indexed-db-versioning-test]
+            [hyperopen.platform.locks-test]
+            [hyperopen.platform.time-limit-test]
             [hyperopen.platform.webauthn-test]
             [hyperopen.pnl-share.actions-test]
             [hyperopen.pnl-share.round-trips-test]
@@ -446,12 +483,16 @@
             [hyperopen.portfolio.optimizer.application.execution-carryover-regression-properties-test]
             [hyperopen.portfolio.optimizer.application.execution-carryover-test]
             [hyperopen.portfolio.optimizer.application.execution-cloid-test]
+            [hyperopen.portfolio.optimizer.application.execution-holdings-test]
+            [hyperopen.portfolio.optimizer.application.execution-open-orders-test]
             [hyperopen.portfolio.optimizer.application.execution-order-type-test]
             [hyperopen.portfolio.optimizer.application.execution-recovery-test]
             [hyperopen.portfolio.optimizer.application.execution-regression-properties-resting-view-test]
             [hyperopen.portfolio.optimizer.application.execution-regression-properties-surfaces-test]
             [hyperopen.portfolio.optimizer.application.execution-regression-properties-test]
+            [hyperopen.portfolio.optimizer.application.execution-sent-test]
             [hyperopen.portfolio.optimizer.application.execution-test]
+            [hyperopen.portfolio.optimizer.application.execution-token-test]
             [hyperopen.portfolio.optimizer.application.execution-venue-minimums-test]
             [hyperopen.portfolio.optimizer.application.execution-workflow-regression-properties-test]
             [hyperopen.portfolio.optimizer.application.execution-workflow-test]
@@ -537,6 +578,7 @@
             [hyperopen.portfolio.optimizer.application.universe-duplicates-test]
             [hyperopen.portfolio.optimizer.application.universe-search-test]
             [hyperopen.portfolio.optimizer.application.vault-funding-commission-test]
+            [hyperopen.portfolio.optimizer.application.vault-funding-holdings-test]
             [hyperopen.portfolio.optimizer.application.vault-funding-plan-test]
             [hyperopen.portfolio.optimizer.application.vault-history-window-test]
             [hyperopen.portfolio.optimizer.application.view-library-regression-properties-test]
@@ -638,7 +680,12 @@
             [hyperopen.portfolio.optimizer.execution-actions-test]
             [hyperopen.portfolio.optimizer.execution-amend-actions-test]
             [hyperopen.portfolio.optimizer.execution-carryover-actions-test]
+            [hyperopen.portfolio.optimizer.execution-follow-up-stories-test]
+            [hyperopen.portfolio.optimizer.execution-open-orders-stories-test]
             [hyperopen.portfolio.optimizer.execution-overlap-actions-test]
+            [hyperopen.portfolio.optimizer.execution-resume-stories-test]
+            [hyperopen.portfolio.optimizer.execution-run-after-run-stories-test]
+            [hyperopen.portfolio.optimizer.execution-sent-once-test]
             [hyperopen.portfolio.optimizer.exposure-actions-test]
             [hyperopen.portfolio.optimizer.fixtures-test]
             [hyperopen.portfolio.optimizer.frontier-actions-test]
@@ -691,6 +738,7 @@
             [hyperopen.portfolio.optimizer.universe-keyboard-test]
             [hyperopen.portfolio.optimizer.universe-search-actions-test]
             [hyperopen.portfolio.optimizer.vault-funding-actions-test]
+            [hyperopen.portfolio.optimizer.vault-funding-once-test]
             [hyperopen.portfolio.optimizer.view-library-actions-test]
             [hyperopen.portfolio.optimizer.worker-test]
             [hyperopen.portfolio.query-state-test]
@@ -707,6 +755,7 @@
             [hyperopen.position-risk.analytics-test]
             [hyperopen.referrals.actions-test]
             [hyperopen.referrals.effects-test]
+            [hyperopen.referrals.submit-once-test]
             [hyperopen.referrals.vm-regression-properties-test]
             [hyperopen.registry.runtime-test]
             [hyperopen.route-modules-test]
@@ -714,6 +763,7 @@
             [hyperopen.router-regression-properties-test]
             [hyperopen.router-test]
             [hyperopen.runtime.account-lifecycle-validation-test]
+            [hyperopen.runtime.account-requests-test]
             [hyperopen.runtime.action-adapters-test]
             [hyperopen.runtime.action-adapters.navigation-regression-properties-test]
             [hyperopen.runtime.action-adapters.navigation-test]
@@ -737,7 +787,9 @@
             [hyperopen.runtime.effect-adapters.portfolio-optimizer-assumption-library-test]
             [hyperopen.runtime.effect-adapters.portfolio-optimizer-constraint-profiles-test]
             [hyperopen.runtime.effect-adapters.portfolio-optimizer-draft-restore-test]
+            [hyperopen.runtime.effect-adapters.portfolio-optimizer-execution-book-test]
             [hyperopen.runtime.effect-adapters.portfolio-optimizer-execution-cancel-test]
+            [hyperopen.runtime.effect-adapters.portfolio-optimizer-execution-preflight-test]
             [hyperopen.runtime.effect-adapters.portfolio-optimizer-execution-test]
             [hyperopen.runtime.effect-adapters.portfolio-optimizer-history-cache-restore-test]
             [hyperopen.runtime.effect-adapters.portfolio-optimizer-history-facade-test]
@@ -753,10 +805,16 @@
             [hyperopen.runtime.effect-adapters.portfolio-optimizer-view-library-test]
             [hyperopen.runtime.effect-adapters.referrals-test]
             [hyperopen.runtime.effect-adapters.staking-test]
+            [hyperopen.runtime.effect-adapters.strategies-asleep-test]
+            [hyperopen.runtime.effect-adapters.strategies-exit-test]
+            [hyperopen.runtime.effect-adapters.strategies-flatten-test]
+            [hyperopen.runtime.effect-adapters.strategies-tabs-test]
+            [hyperopen.runtime.effect-adapters.strategies-test]
             [hyperopen.runtime.effect-adapters.vault-transfer-attribution-test]
             [hyperopen.runtime.effect-adapters.vaults-test]
             [hyperopen.runtime.effect-adapters.vol-range-execution-regression-properties-test]
             [hyperopen.runtime.effect-adapters.vol-range-execution-test]
+            [hyperopen.runtime.effect-adapters.vol-range-moved-cards-test]
             [hyperopen.runtime.effect-adapters.vol-range-perp-refresh-test]
             [hyperopen.runtime.effect-adapters.vol-range-repair-replace-test]
             [hyperopen.runtime.effect-adapters.vol-range-replace-test]
@@ -792,6 +850,7 @@
             [hyperopen.staking.actions-test]
             [hyperopen.staking.effects-freshness-test]
             [hyperopen.staking.effects-test]
+            [hyperopen.staking.submit-once-test]
             [hyperopen.staking.unstake-actions-regression-test]
             [hyperopen.staking.unstaking-test]
             [hyperopen.startup.account-data-owner-test]
@@ -845,15 +904,20 @@
             [hyperopen.strategies.domain.cycle-test]
             [hyperopen.strategies.domain.evaluation-test]
             [hyperopen.strategies.domain.expressions-test]
+            [hyperopen.strategies.domain.holdings-test]
             [hyperopen.strategies.domain.live-cycle-test]
             [hyperopen.strategies.domain.orders-test]
             [hyperopen.strategies.domain.risk-test]
+            [hyperopen.strategies.domain.run-commits-test]
             [hyperopen.strategies.domain.schedule-test]
+            [hyperopen.strategies.domain.settings-test]
+            [hyperopen.strategies.domain.settlement-test]
             [hyperopen.strategies.domain.sizing-test]
             [hyperopen.strategies.domain.validate-test]
             [hyperopen.strategies.evaluation-actions-test]
             [hyperopen.strategies.infrastructure.executor-test]
             [hyperopen.strategies.infrastructure.journal-test]
+            [hyperopen.strategies.infrastructure.persistence-test]
             [hyperopen.strategies.infrastructure.reads-test]
             [hyperopen.strategies.infrastructure.watcher-test]
             [hyperopen.strategies.infrastructure.wire-test]
@@ -865,6 +929,7 @@
             [hyperopen.subaccounts.actions-regression-properties-test]
             [hyperopen.subaccounts.actions-regression-view-properties-test]
             [hyperopen.subaccounts.actions-test]
+            [hyperopen.subaccounts.create-once-test]
             [hyperopen.subaccounts.effects-owner-change-test]
             [hyperopen.subaccounts.effects-regression-properties-test]
             [hyperopen.subaccounts.effects-spectate-test]
@@ -873,6 +938,7 @@
             [hyperopen.subaccounts.saved-selection-test]
             [hyperopen.subaccounts.spot-token-transfer-test]
             [hyperopen.subaccounts.transfer-amount-test]
+            [hyperopen.subaccounts.transfer-once-test]
             [hyperopen.system-test]
             [hyperopen.telemetry-test]
             [hyperopen.telemetry.console-preload-debug-api-test]
@@ -901,6 +967,7 @@
             [hyperopen.trading.vol-range-draft-test]
             [hyperopen.ui.fonts-test]
             [hyperopen.ui.fx-test]
+            [hyperopen.ui.held-key-test]
             [hyperopen.ui.preferences-test]
             [hyperopen.ui.sfx-test]
             [hyperopen.ui.table.sort-kernel-test]
@@ -968,6 +1035,7 @@
             [hyperopen.vaults.screener.saved-views-surfaces-regression-properties-test]
             [hyperopen.vaults.screener.saved-views-test]
             [hyperopen.vaults.screener.view-commands-test]
+            [hyperopen.vaults.transfer-once-test]
             [hyperopen.views.account-equity-aggregate-test]
             [hyperopen.views.account-equity-earn-test]
             [hyperopen.views.account-equity-hyperevm-total-test]
@@ -1158,6 +1226,8 @@
             [hyperopen.views.portfolio.optimize.execution-order-table-regression-properties-test]
             [hyperopen.views.portfolio.optimize.execution-order-table-test]
             [hyperopen.views.portfolio.optimize.execution-other-account-test]
+            [hyperopen.views.portfolio.optimize.execution-run-text-test]
+            [hyperopen.views.portfolio.optimize.execution-sent-orders-view-test]
             [hyperopen.views.portfolio.optimize.execution-strategy-band-test]
             [hyperopen.views.portfolio.optimize.execution-tab-regression-properties-test]
             [hyperopen.views.portfolio.optimize.execution-tab-test]
@@ -1513,6 +1583,7 @@
             [hyperopen.wallet.copy-feedback-runtime-test]
             [hyperopen.wallet.core-regression-properties-test]
             [hyperopen.wallet.core-test]
+            [hyperopen.wallet.late-approval-test]
             [hyperopen.websocket.account-surface-service-coverage-test]
             [hyperopen.websocket.acl.hyperliquid-test]
             [hyperopen.websocket.acl.subscription-errors-regression-properties-test]
@@ -1611,6 +1682,7 @@
              'hyperopen.account.chart-fill-history-test
              'hyperopen.account.context-regression-properties-test
              'hyperopen.account.context-test
+             'hyperopen.account.dialog-account-test
              'hyperopen.account.history.actions-regression-properties-test
              'hyperopen.account.history.actions-test
              'hyperopen.account.history.effects-csv-export-test
@@ -1631,6 +1703,9 @@
              'hyperopen.account.late-balance-refresh-test
              'hyperopen.account.lifecycle-invariants-test
              'hyperopen.account.lifecycle-transitions-test
+             'hyperopen.account.moved-rows-test
+             'hyperopen.account.places-that-send-test
+             'hyperopen.account.requests-test
              'hyperopen.account.spectate-mode-actions-regression-properties-test
              'hyperopen.account.spectate-mode-actions-search-test
              'hyperopen.account.spectate-mode-actions-test
@@ -1650,6 +1725,7 @@
              'hyperopen.api-wallets.application.ui-state-test
              'hyperopen.api-wallets.domain.policy-test
              'hyperopen.api-wallets.effects-test
+             'hyperopen.api-wallets.late-answer-test
              'hyperopen.api.compat-test
              'hyperopen.api.default-account-history-test
              'hyperopen.api.default-orders-test
@@ -1679,6 +1755,7 @@
              'hyperopen.api.fetch-compat-candles-test
              'hyperopen.api.fetch-compat-market-metadata-test
              'hyperopen.api.fetch-compat-orders-test
+             'hyperopen.api.fresh-reads-test
              'hyperopen.api.gateway.account-test
              'hyperopen.api.gateway.funding-hyperunit-regression-properties-test
              'hyperopen.api.gateway.funding-hyperunit-test
@@ -1729,14 +1806,17 @@
              'hyperopen.api.trading.debug-exchange-simulator-test
              'hyperopen.api.trading.http-regression-properties-test
              'hyperopen.api.trading.internal-seams-test
+             'hyperopen.api.trading.late-answer-test
              'hyperopen.api.trading.nonce-coordinator-test
              'hyperopen.api.trading.order-result-test
              'hyperopen.api.trading.referral-signing-test
              'hyperopen.api.trading.session-invalidation-test
              'hyperopen.api.trading.sign-and-submit-test
+             'hyperopen.api.trading.signed-post-test
              'hyperopen.api.trading.subaccount-management-signing-test
              'hyperopen.api.trading.subaccount-vault-signing-test
              'hyperopen.api.trading.user-actions-regression-properties-test
+             'hyperopen.api.trading.what-was-sent-test
              'hyperopen.app.actions-regression-properties-test
              'hyperopen.app.back-navigation-test
              'hyperopen.app.bootstrap-regression-properties-test
@@ -1780,6 +1860,7 @@
              'hyperopen.borrow-lend.model-test
              'hyperopen.borrow-lend.normalize-test
              'hyperopen.borrow-lend.returns-test
+             'hyperopen.borrow-lend.submit-once-test
              'hyperopen.borrow-lend.unknown-lending-value-test
              'hyperopen.chart.actions-regression-properties-test
              'hyperopen.chart.outcome-answers-test
@@ -1841,7 +1922,11 @@
              'hyperopen.funding-modules-test
              'hyperopen.funding.actions-test
              'hyperopen.funding.amount-input-locale-test
+             'hyperopen.funding.application.account-switch-test
+             'hyperopen.funding.application.deposit-once-test
              'hyperopen.funding.application.deposit-submit-test
+             'hyperopen.funding.application.dialog-ownership-test
+             'hyperopen.funding.application.hyperevm-lost-answers-test
              'hyperopen.funding.application.hyperevm-review-fixes-test
              'hyperopen.funding.application.hyperevm-submit-failures-test
              'hyperopen.funding.application.hyperevm-submit-test
@@ -1851,6 +1936,7 @@
              'hyperopen.funding.application.hyperunit-submit-test
              'hyperopen.funding.application.lifecycle-polling-test
              'hyperopen.funding.application.lifecycle-polling.internal-test
+             'hyperopen.funding.application.lost-answers-test
              'hyperopen.funding.application.modal-actions-regression-properties-test
              'hyperopen.funding.application.modal-commands-regression-properties-test
              'hyperopen.funding.application.modal-state-regression-properties-test
@@ -1869,6 +1955,7 @@
              'hyperopen.funding.application.submit-effects-transfer-guard-test
              'hyperopen.funding.application.transfer-capacity-refresh-test
              'hyperopen.funding.application.transfer-commands-test
+             'hyperopen.funding.application.usdt-deposit-once-test
              'hyperopen.funding.domain.availability-regression-properties-test
              'hyperopen.funding.domain.availability-withdraw-flow-regression-properties-test
              'hyperopen.funding.domain.evm-transfer-amounts-test
@@ -1887,6 +1974,7 @@
              'hyperopen.funding.domain.transfer-review-fixes-test
              'hyperopen.funding.domain.transfer-route-test
              'hyperopen.funding.domain.transfer-run-test
+             'hyperopen.funding.domain.wallet-error-test
              'hyperopen.funding.domain.wire-amount-test
              'hyperopen.funding.effects-api-wrappers-test
              'hyperopen.funding.effects.common-test
@@ -1899,11 +1987,15 @@
              'hyperopen.funding.infrastructure.erc20-rpc-test
              'hyperopen.funding.infrastructure.hyperunit-address-client-test
              'hyperopen.funding.infrastructure.hyperunit-client-test
+             'hyperopen.funding.infrastructure.no-answer-test
              'hyperopen.funding.infrastructure.route-clients-regression-properties-test
              'hyperopen.funding.infrastructure.route-clients-test
              'hyperopen.funding.infrastructure.wallet-rpc-test
              'hyperopen.funding.predictability-regression-properties-test
              'hyperopen.funding.predictability-test
+             'hyperopen.funding.repay-once-test
+             'hyperopen.funding.submit-guard-test
+             'hyperopen.funding.submit-outcome-test
              'hyperopen.funding.transfer-modal-context-test
              'hyperopen.header.actions-test
              'hyperopen.hyperevm.actions-regression-properties-test
@@ -1914,6 +2006,7 @@
              'hyperopen.hyperevm.domain.bridge-test
              'hyperopen.hyperevm.domain.chain-test
              'hyperopen.hyperevm.domain.fees-test
+             'hyperopen.hyperevm.domain.gas-topup-test
              'hyperopen.hyperevm.domain.tokens-test
              'hyperopen.hyperevm.domain.transfer-state-test
              'hyperopen.hyperevm.domain.txs-test
@@ -1935,17 +2028,26 @@
              'hyperopen.margin-rec.batch-plan-test
              'hyperopen.margin-rec.episodes-regression-properties-test
              'hyperopen.margin-rec.episodes-test
+             'hyperopen.margin-rec.intent-once-test
+             'hyperopen.margin-rec.order-to-topup-test
              'hyperopen.margin-rec.paths-test
              'hyperopen.margin-rec.recommend-regression-properties-test
              'hyperopen.margin-rec.recommend-test
+             'hyperopen.margin-rec.sent-topups-test
              'hyperopen.margin-rec.shared-collateral-test
              'hyperopen.margin-rec.state-test
              'hyperopen.margin-rec.tiers-test
+             'hyperopen.margin-rec.topup-once-test
              'hyperopen.order.actions-regression-properties-test
              'hyperopen.order.actions-test
+             'hyperopen.order.another-order-test
              'hyperopen.order.cancel-guard-regression-properties-test
              'hyperopen.order.cancel-guard-test
+             'hyperopen.order.cancel-outcome-test
+             'hyperopen.order.cancel-press-test
+             'hyperopen.order.chart-cancel-test
              'hyperopen.order.effects-regression-properties-test
+             'hyperopen.order.effects.position-requests-test
              'hyperopen.order.effects.spot-refresh-regression-properties-test
              'hyperopen.order.effects.spot-refresh-test
              'hyperopen.order.exchange-errors-test
@@ -1953,7 +2055,10 @@
              'hyperopen.order.margin-rec-intent-test
              'hyperopen.order.outcome-option-sort-test
              'hyperopen.order.outcome-ticket-entry-test
+             'hyperopen.order.sent-once-test
+             'hyperopen.order.submit-answer-test
              'hyperopen.order.toast-payloads-test
+             'hyperopen.order.typed-in-test
              'hyperopen.orderbook.actions-test
              'hyperopen.orderbook.net-size-test
              'hyperopen.orderbook.price-aggregation-test
@@ -1961,6 +2066,7 @@
              'hyperopen.outcome-side-market-switch-test
              'hyperopen.outcomes.application.exit-actions-test
              'hyperopen.outcomes.application.merge-actions-test
+             'hyperopen.outcomes.application.merge-once-test
              'hyperopen.outcomes.domain.answer-chart-test
              'hyperopen.outcomes.domain.book-test
              'hyperopen.outcomes.domain.clock-test
@@ -1978,6 +2084,8 @@
              'hyperopen.platform.indexed-db-regression-properties-test
              'hyperopen.platform.indexed-db-test
              'hyperopen.platform.indexed-db-versioning-test
+             'hyperopen.platform.locks-test
+             'hyperopen.platform.time-limit-test
              'hyperopen.platform.webauthn-test
              'hyperopen.pnl-share.actions-test
              'hyperopen.pnl-share.round-trips-test
@@ -2051,12 +2159,16 @@
              'hyperopen.portfolio.optimizer.application.execution-carryover-regression-properties-test
              'hyperopen.portfolio.optimizer.application.execution-carryover-test
              'hyperopen.portfolio.optimizer.application.execution-cloid-test
+             'hyperopen.portfolio.optimizer.application.execution-holdings-test
+             'hyperopen.portfolio.optimizer.application.execution-open-orders-test
              'hyperopen.portfolio.optimizer.application.execution-order-type-test
              'hyperopen.portfolio.optimizer.application.execution-recovery-test
              'hyperopen.portfolio.optimizer.application.execution-regression-properties-resting-view-test
              'hyperopen.portfolio.optimizer.application.execution-regression-properties-surfaces-test
              'hyperopen.portfolio.optimizer.application.execution-regression-properties-test
+             'hyperopen.portfolio.optimizer.application.execution-sent-test
              'hyperopen.portfolio.optimizer.application.execution-test
+             'hyperopen.portfolio.optimizer.application.execution-token-test
              'hyperopen.portfolio.optimizer.application.execution-venue-minimums-test
              'hyperopen.portfolio.optimizer.application.execution-workflow-regression-properties-test
              'hyperopen.portfolio.optimizer.application.execution-workflow-test
@@ -2142,6 +2254,7 @@
              'hyperopen.portfolio.optimizer.application.universe-duplicates-test
              'hyperopen.portfolio.optimizer.application.universe-search-test
              'hyperopen.portfolio.optimizer.application.vault-funding-commission-test
+             'hyperopen.portfolio.optimizer.application.vault-funding-holdings-test
              'hyperopen.portfolio.optimizer.application.vault-funding-plan-test
              'hyperopen.portfolio.optimizer.application.vault-history-window-test
              'hyperopen.portfolio.optimizer.application.view-library-regression-properties-test
@@ -2243,7 +2356,12 @@
              'hyperopen.portfolio.optimizer.execution-actions-test
              'hyperopen.portfolio.optimizer.execution-amend-actions-test
              'hyperopen.portfolio.optimizer.execution-carryover-actions-test
+             'hyperopen.portfolio.optimizer.execution-follow-up-stories-test
+             'hyperopen.portfolio.optimizer.execution-open-orders-stories-test
              'hyperopen.portfolio.optimizer.execution-overlap-actions-test
+             'hyperopen.portfolio.optimizer.execution-resume-stories-test
+             'hyperopen.portfolio.optimizer.execution-run-after-run-stories-test
+             'hyperopen.portfolio.optimizer.execution-sent-once-test
              'hyperopen.portfolio.optimizer.exposure-actions-test
              'hyperopen.portfolio.optimizer.fixtures-test
              'hyperopen.portfolio.optimizer.frontier-actions-test
@@ -2296,6 +2414,7 @@
              'hyperopen.portfolio.optimizer.universe-keyboard-test
              'hyperopen.portfolio.optimizer.universe-search-actions-test
              'hyperopen.portfolio.optimizer.vault-funding-actions-test
+             'hyperopen.portfolio.optimizer.vault-funding-once-test
              'hyperopen.portfolio.optimizer.view-library-actions-test
              'hyperopen.portfolio.optimizer.worker-test
              'hyperopen.portfolio.query-state-test
@@ -2312,6 +2431,7 @@
              'hyperopen.position-risk.analytics-test
              'hyperopen.referrals.actions-test
              'hyperopen.referrals.effects-test
+             'hyperopen.referrals.submit-once-test
              'hyperopen.referrals.vm-regression-properties-test
              'hyperopen.registry.runtime-test
              'hyperopen.route-modules-test
@@ -2319,6 +2439,7 @@
              'hyperopen.router-regression-properties-test
              'hyperopen.router-test
              'hyperopen.runtime.account-lifecycle-validation-test
+             'hyperopen.runtime.account-requests-test
              'hyperopen.runtime.action-adapters-test
              'hyperopen.runtime.action-adapters.navigation-regression-properties-test
              'hyperopen.runtime.action-adapters.navigation-test
@@ -2342,7 +2463,9 @@
              'hyperopen.runtime.effect-adapters.portfolio-optimizer-assumption-library-test
              'hyperopen.runtime.effect-adapters.portfolio-optimizer-constraint-profiles-test
              'hyperopen.runtime.effect-adapters.portfolio-optimizer-draft-restore-test
+             'hyperopen.runtime.effect-adapters.portfolio-optimizer-execution-book-test
              'hyperopen.runtime.effect-adapters.portfolio-optimizer-execution-cancel-test
+             'hyperopen.runtime.effect-adapters.portfolio-optimizer-execution-preflight-test
              'hyperopen.runtime.effect-adapters.portfolio-optimizer-execution-test
              'hyperopen.runtime.effect-adapters.portfolio-optimizer-history-cache-restore-test
              'hyperopen.runtime.effect-adapters.portfolio-optimizer-history-facade-test
@@ -2358,10 +2481,16 @@
              'hyperopen.runtime.effect-adapters.portfolio-optimizer-view-library-test
              'hyperopen.runtime.effect-adapters.referrals-test
              'hyperopen.runtime.effect-adapters.staking-test
+             'hyperopen.runtime.effect-adapters.strategies-asleep-test
+             'hyperopen.runtime.effect-adapters.strategies-exit-test
+             'hyperopen.runtime.effect-adapters.strategies-flatten-test
+             'hyperopen.runtime.effect-adapters.strategies-tabs-test
+             'hyperopen.runtime.effect-adapters.strategies-test
              'hyperopen.runtime.effect-adapters.vault-transfer-attribution-test
              'hyperopen.runtime.effect-adapters.vaults-test
              'hyperopen.runtime.effect-adapters.vol-range-execution-regression-properties-test
              'hyperopen.runtime.effect-adapters.vol-range-execution-test
+             'hyperopen.runtime.effect-adapters.vol-range-moved-cards-test
              'hyperopen.runtime.effect-adapters.vol-range-perp-refresh-test
              'hyperopen.runtime.effect-adapters.vol-range-repair-replace-test
              'hyperopen.runtime.effect-adapters.vol-range-replace-test
@@ -2397,6 +2526,7 @@
              'hyperopen.staking.actions-test
              'hyperopen.staking.effects-freshness-test
              'hyperopen.staking.effects-test
+             'hyperopen.staking.submit-once-test
              'hyperopen.staking.unstake-actions-regression-test
              'hyperopen.staking.unstaking-test
              'hyperopen.startup.account-data-owner-test
@@ -2450,15 +2580,20 @@
              'hyperopen.strategies.domain.cycle-test
              'hyperopen.strategies.domain.evaluation-test
              'hyperopen.strategies.domain.expressions-test
+             'hyperopen.strategies.domain.holdings-test
              'hyperopen.strategies.domain.live-cycle-test
              'hyperopen.strategies.domain.orders-test
              'hyperopen.strategies.domain.risk-test
+             'hyperopen.strategies.domain.run-commits-test
              'hyperopen.strategies.domain.schedule-test
+             'hyperopen.strategies.domain.settings-test
+             'hyperopen.strategies.domain.settlement-test
              'hyperopen.strategies.domain.sizing-test
              'hyperopen.strategies.domain.validate-test
              'hyperopen.strategies.evaluation-actions-test
              'hyperopen.strategies.infrastructure.executor-test
              'hyperopen.strategies.infrastructure.journal-test
+             'hyperopen.strategies.infrastructure.persistence-test
              'hyperopen.strategies.infrastructure.reads-test
              'hyperopen.strategies.infrastructure.watcher-test
              'hyperopen.strategies.infrastructure.wire-test
@@ -2470,6 +2605,7 @@
              'hyperopen.subaccounts.actions-regression-properties-test
              'hyperopen.subaccounts.actions-regression-view-properties-test
              'hyperopen.subaccounts.actions-test
+             'hyperopen.subaccounts.create-once-test
              'hyperopen.subaccounts.effects-owner-change-test
              'hyperopen.subaccounts.effects-regression-properties-test
              'hyperopen.subaccounts.effects-spectate-test
@@ -2478,6 +2614,7 @@
              'hyperopen.subaccounts.saved-selection-test
              'hyperopen.subaccounts.spot-token-transfer-test
              'hyperopen.subaccounts.transfer-amount-test
+             'hyperopen.subaccounts.transfer-once-test
              'hyperopen.system-test
              'hyperopen.telemetry-test
              'hyperopen.telemetry.console-preload-debug-api-test
@@ -2506,6 +2643,7 @@
              'hyperopen.trading.vol-range-draft-test
              'hyperopen.ui.fonts-test
              'hyperopen.ui.fx-test
+             'hyperopen.ui.held-key-test
              'hyperopen.ui.preferences-test
              'hyperopen.ui.sfx-test
              'hyperopen.ui.table.sort-kernel-test
@@ -2573,6 +2711,7 @@
              'hyperopen.vaults.screener.saved-views-surfaces-regression-properties-test
              'hyperopen.vaults.screener.saved-views-test
              'hyperopen.vaults.screener.view-commands-test
+             'hyperopen.vaults.transfer-once-test
              'hyperopen.views.account-equity-aggregate-test
              'hyperopen.views.account-equity-earn-test
              'hyperopen.views.account-equity-hyperevm-total-test
@@ -2763,6 +2902,8 @@
              'hyperopen.views.portfolio.optimize.execution-order-table-regression-properties-test
              'hyperopen.views.portfolio.optimize.execution-order-table-test
              'hyperopen.views.portfolio.optimize.execution-other-account-test
+             'hyperopen.views.portfolio.optimize.execution-run-text-test
+             'hyperopen.views.portfolio.optimize.execution-sent-orders-view-test
              'hyperopen.views.portfolio.optimize.execution-strategy-band-test
              'hyperopen.views.portfolio.optimize.execution-tab-regression-properties-test
              'hyperopen.views.portfolio.optimize.execution-tab-test
@@ -3118,6 +3259,7 @@
              'hyperopen.wallet.copy-feedback-runtime-test
              'hyperopen.wallet.core-regression-properties-test
              'hyperopen.wallet.core-test
+             'hyperopen.wallet.late-approval-test
              'hyperopen.websocket.account-surface-service-coverage-test
              'hyperopen.websocket.acl.hyperliquid-test
              'hyperopen.websocket.acl.subscription-errors-regression-properties-test

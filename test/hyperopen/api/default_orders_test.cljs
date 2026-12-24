@@ -29,14 +29,13 @@
                           (first @calls)))
                    (is (= 2 (count rows)))
                    (is (= "BTC" (get-in rows [0 :order :coin])))
-                   (is (= "ETH" (get-in rows [1 :order :coin])))
-                   (done)))
+                   (is (= "ETH" (get-in rows [1 :order :coin])))))
           (.catch (fn [err]
-                    (is false (str "Unexpected error: " err))
-                    (done)))
+                    (is false (str "Unexpected error: " err))))
           (.finally
             (fn []
-              (set! hyperopen.api.default/post-info! original-post-info)))))))
+              (set! hyperopen.api.default/post-info! original-post-info)))
+          (.then (fn [_] (done)))))))
 
 (deftest fetch-historical-orders-supports-wrapped-payload-keys-test
   (async done
@@ -52,14 +51,13 @@
       (-> (api/fetch-historical-orders! (atom {}) "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {})
           (.then (fn [rows]
                    (is (= 1 (count rows)))
-                   (is (= "SOL" (get-in rows [0 :order :coin])))
-                   (done)))
+                   (is (= "SOL" (get-in rows [0 :order :coin])))))
           (.catch (fn [err]
-                    (is false (str "Unexpected error: " err))
-                    (done)))
+                    (is false (str "Unexpected error: " err))))
           (.finally
             (fn []
-              (set! hyperopen.api.default/post-info! original-post-info)))))))
+              (set! hyperopen.api.default/post-info! original-post-info)))
+          (.then (fn [_] (done)))))))
 
 (deftest fetch-user-fills-sends-aggregate-request-and-preserves-liquidation-fields-test
   (async done
@@ -92,11 +90,10 @@
                      (is (= "Market Order Liquidation: Close Long" (:dir stored-row)))
                      (is (= "0.001780" (get-in stored-row [:liquidation :markPx])))
                      (is (= "market" (get-in stored-row [:liquidation :method])))
-                     (is (= rows (get-in @store [:orders :fills])))
-                     (done))))
+                     (is (= rows (get-in @store [:orders :fills]))))))
           (.catch (fn [err]
-                    (is false (str "Unexpected error: " err))
-                    (done)))
+                    (is false (str "Unexpected error: " err))))
           (.finally
             (fn []
-              (set! hyperopen.api.default/post-info! original-post-info)))))))
+              (set! hyperopen.api.default/post-info! original-post-info)))
+          (.then (fn [_] (done)))))))

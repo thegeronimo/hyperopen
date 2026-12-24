@@ -201,6 +201,24 @@
         (.catch (fn [e] (is false (str e))))
         (.finally done))))
 
+(deftest delivery-duplicate-nonce-is-unknown-and-other-refusals-are-not-test
+  (async done
+    (-> (reduce (fn [chain [text delivery]]
+                  (.then chain
+                         (fn [_]
+                           (with-agent {:cursor 1
+                                        :fetch (fn [] (js/Promise.resolve
+                                                       (support/json-response {:status "err" :response text})))}
+                             (fn [{:keys [store]}]
+                               (-> (delivery/sign-and-post-with-delivery! store support/owner-address order-action (live-opts-now))
+                                   (.then (fn [r] (is (= delivery (:delivery r)) text)))))))))
+                (js/Promise.resolve nil)
+                [["Invalid nonce: duplicate nonce 1700000000001" :unknown]
+                 ["Invalid nonce: nonce too low" :response]
+                 ["Insufficient margin" :response]])
+        (.catch (fn [e] (is false (str e))))
+        (.finally done))))
+
 (deftest signing-and-cancel-survive-storage-failure-test
   (async done
     (let [orig-get hyperopen.platform/local-storage-get

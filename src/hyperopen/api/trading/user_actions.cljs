@@ -2,6 +2,8 @@
   (:require [clojure.string :as str]
             [hyperopen.api.trading.debug-exchange-simulator :as debug-exchange-simulator]
             [hyperopen.api.trading.http :as http]
+            [hyperopen.api.trading.signed-post :as signed-post]
+            [hyperopen.api.trading.wallet-requests :as wallet-requests]
             [hyperopen.trading-crypto-modules :as trading-crypto-modules]
             [hyperopen.wallet.agent-session :as agent-session]
             [hyperopen.wallet.provider-registry :as provider-registry]))
@@ -107,7 +109,29 @@
                    (or (debug-exchange-simulator/simulated-fetch-response [[:approveAgent]])
                        (http/json-post! http/exchange-url payload))))))))
 
-(defn- sign-and-post-user-action!
+(def still-being-sent-message
+  "This is still being sent. Wait for the answer.")
+
+(def sent-already-message
+  "The same request was sent already. This one was not sent.")
+
+(defn- post-user-action!
+  [request-key {:keys [action nonce signature] :as signed} posted-before?]
+  (wallet-requests/mark-sending! request-key)
+  (-> (signed-post/post-until-answered!
+       (fn [signal]
+         (http/post-signed-action! action nonce signature {:signal signal}))
+       {:posted-before? posted-before?})
+      (.then (fn [answer]
+               (wallet-requests/finish! request-key)
+               (:body answer)))
+      (.catch (fn [err]
+                (if (signed-post/may-be-posted-again? err)
+                  (wallet-requests/keep-unanswered! request-key signed)
+                  (wallet-requests/finish! request-key))
+                (throw err)))))
+
+(defn- sign-user-action!
   [store address action nonce-field sign-action-key]
   (let [nonce (next-user-signed-nonce! store)
         action* (atom nil)
@@ -127,12 +151,33 @@
                            (str "Missing trading crypto signer: " sign-action-key))))
                  ((get crypto sign-action-key) address @action*)))
         (.then (fn [sig]
-                 (let [{:keys [r s v]} (js->clj sig :keywordize-keys true)
-                       signature {:r r
-                                  :s s
-                                  :v v}]
-                   (-> (http/post-signed-action! @action* nonce signature)
-                       (.then http/parse-json!))))))))
+                 {:action @action*
+                  :nonce nonce
+                  :signature (select-keys (js->clj sig :keywordize-keys true)
+                                          [:r :s :v])})))))
+
+(defn- sign-and-post-user-action!
+  [store address action nonce-field sign-action-key]
+  (let [request-key (wallet-requests/request-key address action)
+        {:keys [sending? signed token]} (wallet-requests/begin! request-key)]
+    (cond
+      sending?
+      (js/Promise.reject (signed-post/not-sent-error still-being-sent-message :sending))
+
+      signed
+      (post-user-action! request-key signed true)
+
+      :else
+      (-> (sign-user-action! store address action nonce-field sign-action-key)
+          signed-post/while-preparing
+          (.catch (fn [err]
+                    (wallet-requests/abandon-signature! request-key token)
+                    (throw err)))
+          (.then (fn [signed*]
+                   (if (wallet-requests/signature-wanted? request-key token)
+                     (post-user-action! request-key signed* false)
+                     (throw (signed-post/not-sent-error sent-already-message
+                                                        :sent-already)))))))))
 
 (defn submit-usd-class-transfer! [store address action]
   (sign-and-post-user-action! store address action :nonce :sign-usd-class-transfer-action!))

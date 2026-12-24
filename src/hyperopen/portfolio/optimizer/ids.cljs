@@ -56,6 +56,18 @@
         (coercion/non-blank-text (:asset value)))
     (id-text value)))
 
+(defn exchange-coin
+  "What the exchange's lists of orders and fills call the asset of a plan or ledger row.
+  They name a token by its pair, as the id of the row does, while the row of a held one
+  has the token itself as its :coin."
+  [{:keys [instrument-id coin]}]
+  (let [id (coercion/non-blank-text instrument-id)
+        [_ market-type traded] (some->> id (re-matches #"(perp|spot):(.+)"))]
+    (or (when (= "spot" market-type) traded)
+        (coercion/non-blank-text coin)
+        traded
+        id)))
+
 (defn vault-instrument?
   [value]
   (boolean

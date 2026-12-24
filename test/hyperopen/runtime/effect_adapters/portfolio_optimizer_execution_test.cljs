@@ -2,6 +2,7 @@
   (:require [cljs.test :refer-macros [async deftest is]]
             [hyperopen.portfolio.optimizer.fixtures :as fixtures]
             [hyperopen.runtime.effect-adapters.portfolio-optimizer :as portfolio-optimizer-adapters]
+            [hyperopen.runtime.effect-adapters.portfolio-optimizer.execution-records :as execution-records]
             [hyperopen.test-support.async :as async-support]))
 
 (def ready-plan
@@ -50,6 +51,7 @@
                       (let [t (first @ticks)]
                         (swap! ticks rest)
                         t))
+                    portfolio-optimizer-adapters/*request-open-orders!* fixtures/nothing-open!
                     portfolio-optimizer-adapters/*submit-order!*
                     (fn [_store submitted-address action]
                       (swap! submitted conj [submitted-address action])
@@ -99,6 +101,7 @@
                                                       :plan ready-plan}}}})]
       (with-redefs [portfolio-optimizer-adapters/*now-ms*
                     (fn [] (let [t (first @ticks)] (swap! ticks rest) t))
+                    portfolio-optimizer-adapters/*request-open-orders!* fixtures/nothing-open!
                     portfolio-optimizer-adapters/*submit-order!*
                     (fn [_store _address _action]
                       (js/Promise.resolve
@@ -143,6 +146,7 @@
                       (let [t (first @ticks)]
                         (swap! ticks rest)
                         t))
+                    portfolio-optimizer-adapters/*request-open-orders!* fixtures/nothing-open!
                     portfolio-optimizer-adapters/*submit-order!*
                     (fn [_store _address _action]
                       (js/Promise.resolve
@@ -209,6 +213,7 @@
                       (let [t (first @ticks)]
                         (swap! ticks rest)
                         t))
+                    portfolio-optimizer-adapters/*request-open-orders!* fixtures/nothing-open!
                     portfolio-optimizer-adapters/*submit-order!*
                     (fn [_store _address action]
                       (swap! submitted conj action)
@@ -257,6 +262,7 @@
                       (let [t (first @ticks)]
                         (swap! ticks rest)
                         t))
+                    portfolio-optimizer-adapters/*request-open-orders!* fixtures/nothing-open!
                     portfolio-optimizer-adapters/*submit-order!*
                     (fn [_store _address _action]
                       (js/Promise.resolve
@@ -320,6 +326,7 @@
                       (let [t (first @ticks)]
                         (swap! ticks rest)
                         t))
+                    portfolio-optimizer-adapters/*request-open-orders!* fixtures/nothing-open!
                     portfolio-optimizer-adapters/*submit-order!*
                     (fn [_store submitted-address action & [options]]
                       (swap! submitted conj [submitted-address action options])
@@ -380,6 +387,7 @@
                                                                  :submitting? true
                                                                  :plan plan}}}})]
       (with-redefs [portfolio-optimizer-adapters/*now-ms* (constantly 1000)
+                    portfolio-optimizer-adapters/*request-open-orders!* fixtures/nothing-open!
                     portfolio-optimizer-adapters/*submit-order!*
                     (fn [_store _address _action]
                       (js/Promise.resolve
@@ -441,9 +449,10 @@
                                                                  :plan ready-plan}}}})]
       (with-redefs [portfolio-optimizer-adapters/*now-ms*
                     (fn []
-                      (let [t (first @ticks)]
-                        (swap! ticks rest)
+                      (let [[t & later] @ticks]
+                        (when later (reset! ticks later))
                         t))
+                    portfolio-optimizer-adapters/*request-open-orders!* fixtures/nothing-open!
                     portfolio-optimizer-adapters/*submit-order!*
                     (fn [_store _address _action]
                       (js/Promise.resolve
@@ -470,6 +479,8 @@
              nil
              store
              ready-plan)
+            (.then (fn [ledger]
+                     (.then (execution-records/saved! store) (constantly ledger))))
             (.then (fn [ledger]
                      (let [[saved-scenario-id saved-record] (first @saved-scenarios)
                            [saved-address saved-index] (first @saved-indexes)]
@@ -512,6 +523,7 @@
                                           (let [t (first @ticks)]
                                             (swap! ticks rest)
                                             t))
+                                        portfolio-optimizer-adapters/*request-open-orders!* fixtures/nothing-open!
                                         portfolio-optimizer-adapters/*submit-order!*
                                         (fn [_store _address _action]
                                           (js/Promise.resolve response))

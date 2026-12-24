@@ -1,5 +1,6 @@
 (ns hyperopen.funding.application.hyperunit-submit
-  (:require [clojure.string :as str]))
+  (:require [clojure.string :as str]
+            [hyperopen.funding.submit-outcome :as submit-outcome]))
 
 (defn submit-hyperunit-address-deposit-request!
   [{:keys [normalize-address
@@ -77,7 +78,30 @@
                                                                {:asset asset
                                                                 :source-chain from-chain})})))))))
 
+(defn- unanswered-path
+  [source-address action]
+  [:funding-ui :unanswered-hyperunit-withdrawals [source-address action]])
+
+(defn- remember-unanswered!
+  [store path address]
+  (swap! store assoc-in path address))
+
+(defn- forget-unanswered!
+  [store path]
+  (swap! store update-in (pop path) dissoc (peek path)))
+
+(defn- lookup-protocol-address!
+  "Where the withdrawal has to be sent. The same withdrawal without a clear answer goes
+  to the same address again, so that the sender recognises the request it still holds."
+  [store path lookup!]
+  (if-let [address (get-in @store path)]
+    (js/Promise.resolve {:address address})
+    (lookup!)))
+
 (defn submit-hyperunit-send-asset-withdraw-request!
+  "Looks up the address of HyperUnit and sends the asset there. Resolves to an \"err\" when
+  the lookup fails, because then nothing was sent. An error of the exchange request is
+  passed on as it is."
   [{:keys [normalize-address
            non-blank-text
            resolve-hyperunit-base-urls
@@ -97,66 +121,78 @@
         network-label (or (non-blank-text (:network action))
                           (some-> destination-chain str/capitalize))
         base-urls (resolve-hyperunit-base-urls store)
-        base-url (first base-urls)]
-    (cond
-      (nil? source-address)
-      (js/Promise.resolve {:status "err"
-                           :error "Connect your wallet before withdrawing."})
+        base-url (first base-urls)
+        path (unanswered-path source-address action)]
+    (letfn [(send! [address]
+              (.then (submit-send-asset! store
+                                         source-address
+                                         {:type "sendAsset"
+                                          :destination address
+                                          :sourceDex "spot"
+                                          :destinationDex "spot"
+                                          :token token
+                                          :amount amount
+                                          :fromSubAccount ""})
+                     (fn [exchange-resp]
+                       (forget-unanswered! store path)
+                       (if (= "ok" (:status exchange-resp))
+                         {:status "ok"
+                          :keep-modal-open? true
+                          :network network-label
+                          :asset asset
+                          :token token
+                          :destination destination-address
+                          :destination-chain destination-chain
+                          :protocol-address address}
+                         (let [error-text (str/trim (str (fallback-exchange-response-error exchange-resp)))]
+                           {:status "err"
+                            :error (if (seq error-text)
+                                     error-text
+                                     "Unknown exchange error")})))
+                     (fn [err]
+                       (if (submit-outcome/held-by-sender? err)
+                         (remember-unanswered! store path address)
+                         (forget-unanswered! store path))
+                       (throw err))))]
+      (cond
+        (nil? source-address)
+        (js/Promise.resolve {:status "err"
+                             :error "Connect your wallet before withdrawing."})
 
-      (not (seq destination-address))
-      (js/Promise.resolve {:status "err"
-                           :error "Enter a valid destination address."})
+        (not (seq destination-address))
+        (js/Promise.resolve {:status "err"
+                             :error "Enter a valid destination address."})
 
-      (not (seq destination-chain))
-      (js/Promise.resolve {:status "err"
-                           :error "Withdrawal destination chain is missing for this asset."})
+        (not (seq destination-chain))
+        (js/Promise.resolve {:status "err"
+                             :error "Withdrawal destination chain is missing for this asset."})
 
-      (not (seq asset))
-      (js/Promise.resolve {:status "err"
-                           :error "Withdrawal asset is missing for this request."})
+        (not (seq asset))
+        (js/Promise.resolve {:status "err"
+                             :error "Withdrawal asset is missing for this request."})
 
-      (not (seq token))
-      (js/Promise.resolve {:status "err"
-                           :error "Withdrawal token symbol is missing for this request."})
+        (not (seq token))
+        (js/Promise.resolve {:status "err"
+                             :error "Withdrawal token symbol is missing for this request."})
 
-      (not (seq amount))
-      (js/Promise.resolve {:status "err"
-                           :error "Enter a valid withdrawal amount."})
+        (not (seq amount))
+        (js/Promise.resolve {:status "err"
+                             :error "Enter a valid withdrawal amount."})
 
-      :else
-      (-> (fetch-hyperunit-address-with-source-fallbacks! base-url
-                                                           base-urls
-                                                           "hyperliquid"
-                                                           destination-chain
-                                                           asset
-                                                           destination-address)
-          (.then (fn [{:keys [address]}]
-                   (-> (submit-send-asset! store
-                                           source-address
-                                           {:type "sendAsset"
-                                            :destination address
-                                            :sourceDex "spot"
-                                            :destinationDex "spot"
-                                            :token token
-                                            :amount amount
-                                            :fromSubAccount ""})
-                       (.then (fn [exchange-resp]
-                                (if (= "ok" (:status exchange-resp))
-                                  {:status "ok"
-                                   :keep-modal-open? true
-                                   :network network-label
-                                   :asset asset
-                                   :token token
-                                   :destination destination-address
-                                   :destination-chain destination-chain
-                                   :protocol-address address}
-                                  (let [error-text (str/trim (str (fallback-exchange-response-error exchange-resp)))]
-                                    {:status "err"
-                                     :error (if (seq error-text)
-                                              error-text
-                                              "Unknown exchange error")})))))))
-          (.catch (fn [err]
-                    {:status "err"
-                     :error (hyperunit-request-error-message err
-                                                             {:asset asset
-                                                              :source-chain destination-chain})}))))))
+        :else
+        (.then (lookup-protocol-address!
+                store
+                path
+                #(fetch-hyperunit-address-with-source-fallbacks! base-url
+                                                                 base-urls
+                                                                 "hyperliquid"
+                                                                 destination-chain
+                                                                 asset
+                                                                 destination-address))
+               (fn [{:keys [address]}]
+                 (send! address))
+               (fn [err]
+                 {:status "err"
+                  :error (hyperunit-request-error-message err
+                                                          {:asset asset
+                                                           :source-chain destination-chain})}))))))

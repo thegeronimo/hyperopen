@@ -301,7 +301,7 @@
                                          (js/Promise.resolve
                                           (if (= 1 (count @balance-calls))
                                             (js/BigInt "100")
-                                            (js/BigInt "160"))))
+                                            (js/BigInt "6000100"))))
             :submit-usdc-bridge2-deposit! (fn [store owner-address action]
                                             (swap! submit-calls conj [store owner-address action])
                                             (js/Promise.resolve {:status "ok"
@@ -327,7 +327,7 @@
                            ["0xusdc" "0xowner"]]
                           @balance-calls))
                    (is (= [["0xowner"
-                            {:amount "delta-60"
+                            {:amount "delta-6000000"
                              :chainId "0xa4b1"}]]
                           (mapv (fn [[_store owner-address action]]
                                   [owner-address action])
@@ -375,7 +375,7 @@
                                          (js/Promise.resolve
                                           (if (= 1 @balance-call-count)
                                             (js/BigInt "100")
-                                            (js/BigInt "175"))))
+                                            (js/BigInt "7500100"))))
             :submit-usdc-bridge2-deposit! (fn [_store _owner-address _action]
                                             (js/Promise.resolve {:status "ok"
                                                                  :network "Arbitrum"}))
@@ -406,58 +406,61 @@
                    (done)))
           (.catch (async-support/unexpected-error done))))))
 
-(deftest submit-usdt-lifi-bridge2-deposit-tx-converts-quote-and-delta-errors-via-wallet-error-message-test
+(deftest submit-usdt-lifi-bridge2-deposit-tx-tells-a-quote-error-from-an-error-after-the-swap-test
   (async done
-    (let [base-deps {:wallet-provider-fn (fn [] :provider)
-                     :normalize-address identity
-                     :parse-usdc-units (fn [_] (js/BigInt "5000000"))
-                     :chain-config {:usdc-address "0xusdc"}
-                     :ensure-wallet-chain! (fn [_provider _chain-config]
-                                             (js/Promise.resolve nil))
-                     :read-erc20-allowance-units! (fn [& _args]
-                                                    (js/Promise.resolve (js/BigInt "5000000")))
-                     :encode-erc20-approve-call-data (fn [_spender _amount] "0xapprove")
-                     :provider-request! (fn [_provider _method _params]
-                                          (js/Promise.resolve "0xswap-tx"))
-                     :wait-for-transaction-receipt! (fn [_provider _tx-hash]
-                                                     (js/Promise.resolve {:status "ok"}))
-                     :submit-usdc-bridge2-deposit! (fn [_store _owner-address _action]
-                                                     (js/Promise.resolve {:status "ok"}))
-                     :usdc-units->amount-text (fn [units] (.toString units))
-                     :bridge-chain-id "0xa4b1"
-                     :wallet-error-message (fn [err]
-                                             (str "wallet: " (or (some-> err .-message) "unknown")))}]
+    (let [swap-config {:swap-token-address "0xusdt"
+                       :approval-address "0xapproval"
+                       :from-amount-units (js/BigInt "5000000")
+                       :swap-to-address "0xrouter"
+                       :swap-data "0xswap"}
+          balances (fn [& units]
+                     (let [left (atom units)]
+                       (fn [& _args]
+                         (let [[balance & more] @left]
+                           (when more
+                             (reset! left more))
+                           (js/Promise.resolve (js/BigInt balance))))))
+          submit! (fn [changes]
+                    (deposit-submit/submit-usdt-lifi-bridge2-deposit-tx!
+                     (merge {:wallet-provider-fn (fn [] :provider)
+                             :normalize-address identity
+                             :parse-usdc-units (fn [_] (js/BigInt "5000000"))
+                             :chain-config {:usdc-address "0xusdc"}
+                             :ensure-wallet-chain! (fn [& _args] (js/Promise.resolve nil))
+                             :fetch-lifi-quote! (fn [& _args] (js/Promise.resolve {:id "quote"}))
+                             :lifi-quote->swap-config (constantly swap-config)
+                             :read-erc20-allowance-units! (balances "5000000")
+                             :read-erc20-balance-units! (balances "100")
+                             :encode-erc20-approve-call-data (constantly "0xapprove")
+                             :provider-request! (fn [& _args] (js/Promise.resolve "0xswap-tx"))
+                             :wait-for-transaction-receipt! (fn [& _args]
+                                                              (js/Promise.resolve {:status "ok"}))
+                             :submit-usdc-bridge2-deposit! (fn [& _args]
+                                                             (js/Promise.resolve {:status "ok"}))
+                             :usdc-units->amount-text (fn [units] (.toString units))
+                             :bridge-chain-id "0xa4b1"
+                             :set-timeout-fn (fn [f _ms] (f))
+                             :wallet-error-message (fn [err]
+                                                     (str "wallet: " (or (some-> err .-message)
+                                                                         "unknown")))}
+                            changes)
+                     (atom {})
+                     "0xowner"
+                     {:amount "5"}))
+          swapped {:status "swapped"
+                   :error (str "The swap to USDC is done, but your wallet does not show the USDC yet. "
+                               "Check your wallet, then deposit the USDC.")}]
       (-> (js/Promise.all
-           #js[(deposit-submit/submit-usdt-lifi-bridge2-deposit-tx!
-                (assoc base-deps
-                       :fetch-lifi-quote! (fn [_from-address _amount-units _usdc-address]
-                                            (js/Promise.resolve {:id "quote"}))
-                       :lifi-quote->swap-config (fn [_quote] nil)
-                       :read-erc20-balance-units! (fn [& _args]
-                                                    (js/Promise.resolve (js/BigInt "0"))))
-                (atom {})
-                "0xowner"
-                {:amount "5"})
-               (deposit-submit/submit-usdt-lifi-bridge2-deposit-tx!
-                (assoc base-deps
-                       :fetch-lifi-quote! (fn [_from-address _amount-units _usdc-address]
-                                            (js/Promise.resolve {:id "quote"}))
-                       :lifi-quote->swap-config (fn [_quote]
-                                                  {:swap-token-address "0xusdt"
-                                                   :approval-address "0xapproval"
-                                                   :from-amount-units (js/BigInt "5000000")
-                                                   :swap-to-address "0xrouter"
-                                                   :swap-data "0xswap"})
-                       :read-erc20-balance-units! (fn [& _args]
-                                                    (js/Promise.resolve (js/BigInt "100"))))
-                (atom {})
-                "0xowner"
-                {:amount "5"})])
+           #js [(submit! {:lifi-quote->swap-config (constantly nil)})
+                (submit! {})
+                (submit! {:read-erc20-balance-units! (balances "100" "5000100")
+                          :submit-usdc-bridge2-deposit! (fn [& _args]
+                                                          (throw (js/Error. "boom")))})])
           (.then (fn [results]
                    (is (= [{:status "err"
                             :error "wallet: LiFi quote response missing required transaction fields."}
-                           {:status "err"
-                            :error "wallet: Swap completed but no USDC was received for deposit."}]
+                           swapped
+                           swapped]
                           (js->clj results :keywordize-keys true)))
                    (done)))
           (.catch (async-support/unexpected-error done))))))

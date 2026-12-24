@@ -6,10 +6,13 @@
   record (step 7) -> final admission guard immediately before HTTP (step 8) ->
   HTTP. `:delivery :not-sent` is returned only when the failure provably
   happened before the HTTP call. Once the call is invoked, any rejection,
-  timeout, non-2xx status or unreadable body is `:unknown`. This function never
+  timeout, non-2xx status, unreadable body or duplicate nonce is `:unknown`:
+  a browser may deliver a request twice, and the second delivery is then refused
+  as a duplicate of the first. This function never
   retries, never rejects, and always settles: a stalled request resolves
   `:unknown` after `:timeout-ms`."
   (:require [hyperopen.api.trading.agent-actions :as agent-actions]
+            [hyperopen.api.trading.http :as http]
             [hyperopen.api.trading.nonce-coordinator :as nonce-coordinator]
             [hyperopen.platform :as platform]))
 
@@ -172,6 +175,10 @@
                                                       (not (<= 200 (or (:status r) 200) 299))
                                                       (unknown (assoc base :phase :response :http-status (:status r)
                                                                       :error (str "HTTP " (:status r))))
+
+                                                      (http/duplicate-nonce-response? (:body r))
+                                                      (unknown (assoc base :phase :response :http-status (:status r)
+                                                                      :error "The exchange already has this request"))
 
                                                       :else
                                                       (merge base {:delivery :response :phase :response

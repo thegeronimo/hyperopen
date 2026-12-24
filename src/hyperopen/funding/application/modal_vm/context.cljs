@@ -1,4 +1,5 @@
-(ns hyperopen.funding.application.modal-vm.context)
+(ns hyperopen.funding.application.modal-vm.context
+  (:require [hyperopen.account.requests :as account-requests]))
 
 (defn- string-value
   [value]
@@ -15,6 +16,11 @@
 (defn asset-minimum
   [asset fallback]
   (or (:minimum asset) fallback))
+
+(defn- quick-amounts
+  "`amounts` as they can be deposited of `asset`."
+  [amounts asset]
+  (into [] (comp (map #(max % (asset-minimum asset 0))) (distinct)) amounts))
 
 (defn- modal-legacy-kind
   [modal]
@@ -85,6 +91,7 @@
            :selected-deposit-symbol (asset-symbol selected-deposit-asset "")
            :selected-deposit-flow-kind (flow-kind selected-deposit-asset)
            :selected-deposit-implemented? (deposit-asset-implemented? selected-deposit-asset)
+           :deposit-quick-amounts (quick-amounts (:deposit-quick-amounts ctx) selected-deposit-asset)
            :withdraw-assets (withdraw-assets-filtered state modal)
            :withdraw-all-assets (withdraw-assets state)
            :selected-withdraw-asset selected-withdraw-asset
@@ -93,13 +100,14 @@
            :selected-withdraw-flow-kind (flow-kind selected-withdraw-asset))))
 
 (defn with-generated-address-context
-  [{:keys [modal selected-deposit-asset-key] :as ctx}
+  [{:keys [state modal selected-deposit-asset-key] :as ctx}
    {:keys [normalize-deposit-asset-key non-blank-text]}]
   (let [generated-address-asset-key (normalize-deposit-asset-key
                                      (:deposit-generated-asset-key modal))
         generated-address-active? (and selected-deposit-asset-key
                                        (= generated-address-asset-key
-                                          selected-deposit-asset-key))
+                                          selected-deposit-asset-key)
+                                       (not (account-requests/account-changed? state modal)))
         generated-signatures (when generated-address-active?
                                (:deposit-generated-signatures modal))]
     (assoc ctx

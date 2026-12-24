@@ -24,6 +24,18 @@
                          :dedupe-key [:frontend-open-orders requested-address requested-dex]}
                         opts)))))
 
+(defn request-twap-history!
+  "Every change in the status of the account's TWAPs, the newest first and at most 2000. A
+  TWAP that has ended keeps its earlier rows."
+  [post-info! address opts]
+  (post-info! {"type" "twapHistory"
+               "user" address}
+              (request-policy/apply-info-request-policy
+               :twap-history
+               (merge {:priority :high
+                       :dedupe-key [:twap-history (normalize-address address)]}
+                      opts))))
+
 (defn request-order-status!
   "Order status by original identity: an oid (number or numeric string) or a
   CLOID hex string (HO-SPEC-014 section 8.6). Resolves to the venue payload

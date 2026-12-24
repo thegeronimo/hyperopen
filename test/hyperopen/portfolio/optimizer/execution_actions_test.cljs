@@ -1,5 +1,5 @@
 (ns hyperopen.portfolio.optimizer.execution-actions-test
-  (:require [cljs.test :refer-macros [deftest is]]
+  (:require [cljs.test :refer-macros [deftest is testing]]
             [hyperopen.portfolio.optimizer.actions :as actions]
             [hyperopen.portfolio.optimizer.actions.execution :as exec-actions]
             [hyperopen.portfolio.optimizer.application.rebalance-preview :as rebalance-preview]
@@ -53,6 +53,7 @@
              :overlap-cancels {}
              :exit-instrument-ids #{}
              :plan {:scenario-id "draft-1"
+                    :computed-at-ms 5000
                     :status :ready
                     :execution-disabled? false
                     :disabled-reason nil
@@ -466,6 +467,7 @@
         state {:wallet {:agent {:status :ready}}
                :portfolio {:optimizer {:execution-modal
                                        {:open? true
+                                        :phase :armed
                                         :plan plan
                                         :default-order-type :recommended
                                         :overrides {"perp:BTC" :limit}
@@ -492,6 +494,7 @@
         state {:wallet {:agent {:status :ready}}
                :portfolio {:optimizer {:execution-modal
                                        {:open? true
+                                        :phase :armed
                                         :plan {:scenario-id "draft-1"
                                                :status :ready
                                                :execution-disabled? false
@@ -514,6 +517,7 @@
     {:wallet {:agent {:status agent-status}}
      :portfolio {:optimizer {:execution-modal
                              {:open? true
+                              :phase :armed
                               :plan {:scenario-id "draft-1"
                                      :status :ready
                                      :execution-disabled? false
@@ -597,6 +601,7 @@
 (deftest confirm-execution-blocks-read-only-plan-test
   (let [state {:portfolio {:optimizer {:execution-modal
                                        {:open? true
+                                        :phase :armed
                                         :plan {:scenario-id "draft-1"
                                                :status :ready
                                                :execution-disabled? true
@@ -621,7 +626,8 @@
                        {:row-id "perp:ETH" :instrument-id "perp:ETH" :status :failed
                         :delta-notional-usd 2000 :intent {:kind :perp-order}
                         :error {:message "rejected"}}]}
-        state {:portfolio {:optimizer {:execution-modal {:open? true :plan plan}
+        state {:wallet {:agent {:status :ready}}
+               :portfolio {:optimizer {:execution-modal {:open? true :plan plan}
                                        :execution {:status :partially-executed
                                                    :history [ledger]}}}}
         effects (actions/resume-portfolio-optimizer-execution state)
@@ -666,7 +672,8 @@
                                                                           :oid 1}}]}}}}
                        {:row-id "perp:ETH" :instrument-id "perp:ETH" :instrument-type :perp
                         :status :failed :side :buy :quantity 0.5 :delta-notional-usd 2000}]}
-        state {:portfolio {:optimizer {:execution-modal {:plan plan}
+        state {:wallet {:agent {:status :ready}}
+               :portfolio {:optimizer {:execution-modal {:plan plan}
                                        :execution {:history [ledger]}}}}
         effects (actions/revert-portfolio-optimizer-execution-filled state)
         [effect-key revert-plan] (nth effects 2)
@@ -740,6 +747,11 @@
                                        {:plan {:rows [{:row-id "perp:ETH" :status :blocked :coin "ETH"}
                                                       {:row-id "perp:BTC" :status :ready :coin "BTC"}]}}}}}]
     (is (= [[:actions/navigate "/trade?market=BTC"]]
-           (actions/open-portfolio-optimizer-execution-in-ticket state))))
+           (actions/open-portfolio-optimizer-execution-in-ticket state)))
+    (testing "a token that is held opens its own market and not the perp of that name"
+      (is (= [[:actions/navigate "/trade?market=@107"]]
+             (actions/open-portfolio-optimizer-execution-in-ticket
+              (assoc-in state [:portfolio :optimizer :execution-modal :plan :rows]
+                        [{:instrument-id "spot:@107" :status :ready :coin "HYPE"}]))))))
   (is (= [] (actions/open-portfolio-optimizer-execution-in-ticket
              {:portfolio {:optimizer {:execution-modal {:plan {:rows []}}}}}))))

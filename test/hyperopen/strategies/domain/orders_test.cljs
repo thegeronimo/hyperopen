@@ -141,6 +141,12 @@
         (is (= 156.862 (:size a)))
         (is (= 101.9 (:limit-px a)))
         (is (re-matches #"0x[0-9a-f]{32}" (:cloid a)))))
+    (testing "a trim takes at most what the entry bought"
+      (let [size-of (fn [bought] (-> (assoc-in filled [0 :filled-size] bought)
+                                     (orders/imbalance-trim policy 100000 worked-books opts)
+                                     first :size))]
+        (is (= 150 (size-of 150)))
+        (is (= 156.862 (size-of 400)))))
     (testing "a gap within tolerance needs no trim"
       (is (= [] (orders/imbalance-trim (assoc-in filled [3 :filled-usd] 36000) policy 100000)))
       (is (= [] (orders/imbalance-trim (assoc-in filled [3 :filled-usd] 35000) policy 100000))

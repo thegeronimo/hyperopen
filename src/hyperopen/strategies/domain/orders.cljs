@@ -204,7 +204,8 @@
         mid (:mid book)
         sz-decimals (get-in row [:market :sz-decimals])
         size (when (positive? mid)
-               (js/Math.abs (sizing/contracts-for-target trim-usd mid sz-decimals)))]
+               (min (js/Math.abs (sizing/contracts-for-target trim-usd mid sz-decimals))
+                    (or (:filled-size row) js/Infinity)))]
     (cond-> {:coin (:coin row)
              :side side
              :trim-usd trim-usd
@@ -230,9 +231,9 @@
   down can never leave the gap above tolerance. Each position on that side
   gives up a share of the gap proportional to its filled notional, listed
   largest first. Every intent carries `:trim-usd`; when `books` has a mid for
-  the coin and the row has `:market`, it also carries `:size` and the capped
-  limit, and with `opts` `{:run-id :now-ms}` a `:cloid`. Returns [] when
-  within tolerance."
+  the coin and the row has `:market`, it also carries `:size`, at most the
+  row's `:filled-size`, and the capped limit, and with `opts` `{:run-id
+  :now-ms}` a `:cloid`. Returns [] when within tolerance."
   ([filled-rows policy gross-usd]
    (imbalance-trim filled-rows policy gross-usd nil nil))
   ([filled-rows policy gross-usd books opts]

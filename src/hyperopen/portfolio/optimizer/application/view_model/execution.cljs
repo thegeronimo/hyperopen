@@ -4,7 +4,8 @@
             [hyperopen.portfolio.optimizer.application.execution-account :as execution-account]
             [hyperopen.portfolio.optimizer.application.execution-amend :as execution-amend]
             [hyperopen.portfolio.optimizer.application.execution-carryover :as carryover]
-            [hyperopen.portfolio.optimizer.application.execution-cloid :as cloid]
+            [hyperopen.portfolio.optimizer.application.execution-open-orders :as open-orders]
+            [hyperopen.portfolio.optimizer.application.execution-refusal :as execution-refusal]
             [hyperopen.portfolio.optimizer.application.setup-readiness :as setup-readiness]
             [hyperopen.portfolio.optimizer.application.spot-token-labels :as spot-token-labels]
             [hyperopen.portfolio.optimizer.application.view-model.execution-reconcile :as reconcile]
@@ -225,14 +226,18 @@
         phase (derive-phase {:submitting? submitting? :ui-phase ui-phase
                              :status reconciled-status :live-resting? live-resting?})
         ready? (pos? (or (:ready-count summary) 0))
-        execution-disabled? (boolean (:execution-disabled? plan))
+        execution-disabled? (execution-account/disabled? state plan)
         scenario-stale? (boolean (workspace/scenario-stale?
                                   state (setup-readiness/build-readiness state)))
-        refusal (execution-account/send-refusal
-                 state
-                 {:plan plan
-                  :ledger (when terminal? latest-attempt)
-                  :stale-message (when scenario-stale? stale-recommendation-message)})
+        stale-message (when scenario-stale? stale-recommendation-message)
+        refusal (if pre-run?
+                  (execution-refusal/new-orders state {:plan plan
+                                                       :stale-message stale-message})
+                  (execution-account/send-refusal
+                   state
+                   {:plan plan
+                    :ledger (when terminal? latest-attempt)
+                    :stale-message stale-message}))
         stale-notice? (and (some? refusal) (not execution-disabled?))
         disabled-message (when execution-disabled? refusal)
         commit-blocked-reason (when execution-disabled? (:disabled-reason plan))
@@ -249,23 +254,25 @@
                              (filter #(= side (:side %)))
                              (map #(js/Math.abs (or (:delta-notional-usd %) 0)))
                              (reduce + 0)))
-        {owned-open :optimizer-owned untagged-open :untagged-overlap}
-        (cloid/classify-overlap (cloid/live-open-orders state) ready-rows)
-        session-carryover (carryover/live-resting-carryover
-                           state
-                           (get-in state contracts/execution-resting-carryover-path))
-        auto-cancel-oids (into #{}
-                               (map #(str (carryover/entry-key %)))
-                               (concat session-carryover owned-open))
+        resume-plan (when (contains? #{:halted :partial} phase)
+                      (execution/build-resume-plan
+                       plan
+                       (latest-record (get-in state contracts/execution-history-path))))
+        {:keys [own others]} (open-orders/overlap state (or resume-plan plan))
         overlap-selections (or (get-in state (conj contracts/execution-modal-path
                                                    :overlap-cancels)) {})
-        overlap-orders (mapv (fn [o]
-                               (assoc o :cancel? (boolean
-                                                  (get overlap-selections (str (:oid o))))))
-                             untagged-open)]
+        overlap-orders (mapv (fn [order]
+                               (let [order-key (carryover/entry-key order)]
+                                 (assoc order
+                                        :key order-key
+                                        :cancel? (boolean (get overlap-selections order-key)))))
+                             others)]
     {:plan (assoc plan :rows plan-rows)
      :summary summary
-     :carryover-count (count auto-cancel-oids)
+     :sends-next? (if (some? resume-plan)
+                    (pos? (get-in resume-plan [:summary :ready-count]))
+                    (contains? #{:staged :armed} phase))
+     :carryover-count (count own)
      :overlap-orders overlap-orders
      :rows display-rows
      :phase phase

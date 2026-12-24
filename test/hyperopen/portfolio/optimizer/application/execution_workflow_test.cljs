@@ -1,5 +1,5 @@
 (ns hyperopen.portfolio.optimizer.application.execution-workflow-test
-  (:require [cljs.test :refer-macros [deftest is]]
+  (:require [cljs.test :refer-macros [deftest is testing]]
             [hyperopen.portfolio.optimizer.application.execution-workflow :as workflow]))
 
 (def address "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
@@ -139,6 +139,44 @@
     (is (= :executed
            (get-in result [:state :portfolio :optimizer :active-scenario :status])))
     (is (= [] (:commands result)))))
+
+(deftest saving-a-run-leaves-the-work-that-went-on-alone-test
+  (let [record (-> scenario-record
+                   (assoc :status :executed)
+                   (assoc-in [:config :status] :executed)
+                   (assoc-in [:config :metadata :updated-at-ms] 2000))
+        saved (fn [draft shown-id]
+                (get-in (workflow/complete-ledger-persistence
+                         {:state {:portfolio {:optimizer {:draft draft
+                                                          :active-scenario {:loaded-id shown-id
+                                                                            :status :saved}}}}
+                          :scenario-index scenario-index
+                          :scenario-record record})
+                        [:state :portfolio :optimizer]))]
+    (testing "edits made while the run was saved"
+      (let [edited (-> (:config scenario-record)
+                       (assoc-in [:objective :kind] :max-sharpe)
+                       (assoc-in [:metadata :dirty?] true))]
+        (is (= (-> edited
+                   (assoc :status :executed)
+                   (assoc-in [:metadata :updated-at-ms] 2000))
+               (:draft (saved edited "scn_submit"))))))
+    (testing "another scenario that is shown by then"
+      (let [other {:id "scn_other" :status :saved}]
+        (is (= {:draft other
+                :active-scenario {:loaded-id "scn_other" :status :saved}
+                :scenario-index scenario-index}
+               (saved other "scn_other")))))))
+
+(deftest a-run-that-ends-does-not-change-the-status-of-another-scenario-test
+  (let [status-after (fn [shown-id]
+                       (get-in (workflow/apply-execution-ledger
+                                {:portfolio {:optimizer {:active-scenario {:loaded-id shown-id
+                                                                           :status :saved}}}}
+                                ledger)
+                               [:portfolio :optimizer :active-scenario :status]))]
+    (is (= :executed (status-after "scn_submit") (status-after nil)))
+    (is (= :saved (status-after "scn_other")))))
 
 (deftest apply-execution-ledger-maintains-resting-carryover-test
   (let [resting-row {:row-id "perp:ZETA"

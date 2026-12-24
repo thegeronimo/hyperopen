@@ -6,6 +6,7 @@
   each namespace within the size budget; shared pure helpers live in
   hyperopen.views.portfolio.optimize.execution-shared. Only `order-table` is public."
   (:require [clojure.string :as str]
+            [hyperopen.portfolio.optimizer.application.execution-recovery :as recovery]
             [hyperopen.views.portfolio.optimize.execution-shared :as shared]
             [hyperopen.views.portfolio.optimize.format :as opt-format]))
 
@@ -132,8 +133,11 @@
     :failed (let [message (get-in row [:error :message])]
               [:span {:class ["text-trading-red"]
                       :title (when message (str message))}
-               (str "rejected"
-                    (when (:reason row) (str " · " (opt-format/keyword-label (:reason row)))))
+               (cond
+                 (recovery/unconfirmed? row) "not confirmed"
+                 (recovery/never-sent? row) "not sent"
+                 :else (str "rejected"
+                            (when (:reason row) (str " · " (opt-format/keyword-label (:reason row))))))
                (when message
                  [:span {:class ["block" "font-mono" "text-[0.62rem]"
                                  "text-trading-red/80"]

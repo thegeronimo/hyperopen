@@ -146,8 +146,9 @@
           fail! (fn [err]
                   (restore!)
                   ((async-support/unexpected-error done) err))]
-      (set! (.-setTimeout js/globalThis) (fn [f _ms]
-                                           (f)
+      (set! (.-setTimeout js/globalThis) (fn [f ms]
+                                           (when (= 1200 ms)
+                                             (f))
                                            :timer-id))
       (-> (wallet-rpc/wait-for-transaction-receipt! provider "0xtx")
           (.then (fn [receipt]
@@ -397,6 +398,46 @@
                     (is (= "The transfer reverted on HyperEVM." (.-message err)))
                     (is (= [5] @scheduled))
                     (done)))))))
+
+(defn- receipt-wait-error
+  "What the wait for the receipt of `tx-hash` ends with, on a clock that every look at it
+   moves on by a minute."
+  [provider tx-hash]
+  (let [now (atom 0)]
+    (-> (wallet-rpc/wait-for-transaction-receipt!
+         provider tx-hash
+         {:set-timeout-fn (fn [f _ms] (f))
+          :now-ms-fn #(swap! now + 60000)})
+        (.then (constantly :confirmed) ex-data))))
+
+(deftest a-receipt-wait-tells-an-undone-transaction-from-one-it-knows-nothing-of-test
+  (async done
+    (let [look (fn [& answers]
+                 (receipt-wait-error
+                  (scripted-provider (atom []) {"eth_getTransactionReceipt" (vec answers)})
+                  "0xtx"))
+          failed-look #js {:code -32000 :message "header not found"}]
+      (-> (js/Promise.all
+           #js [(look failed-look #js {:status "0x1"})
+                (look failed-look #js {:status 1})
+                (look failed-look #js {:status "0x0"})
+                (look failed-look)
+                (look #js {:status nil})
+                (look #js {:status "unknown"})
+                (receipt-wait-error #js {:request (fn [_] (throw (js/Error. "not ready")))} "0xtx")
+                (receipt-wait-error (scripted-provider (atom []) {}) nil)])
+          (.then (fn [results]
+                   (is (= [:confirmed
+                           :confirmed
+                           {:kind :reverted :tx-hash "0xtx"}
+                           {:kind :receipt-timeout :tx-hash "0xtx"}
+                           {:kind :receipt-timeout :tx-hash "0xtx"}
+                           {:kind :receipt-timeout :tx-hash "0xtx"}
+                           {:kind :receipt-timeout :tx-hash "0xtx"}
+                           {:kind :no-hash :tx-hash nil}]
+                          (vec results)))
+                   (done)))
+          (.catch (async-support/unexpected-error done))))))
 
 (defn- class-error
   "A wallet rejection that is a class instance not extending Error (some

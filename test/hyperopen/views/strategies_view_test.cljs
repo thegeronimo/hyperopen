@@ -158,6 +158,18 @@
     (is (= 1 (count (nodes-with-role view "strategies-gate-status"))))
     (is (str/includes? (text-of view) "Not a number"))))
 
+(deftest settings-says-which-run-a-new-account-applies-to
+  (let [text "The open run stays on Main account. A change here applies to the next run."
+        shown (fn [model] (nodes-with-role (sleeve-settings/settings-panel model) "strategies-account-note"))]
+    (is (str/includes? (text-of (shown (assoc settings-model :account-note text))) text))
+    (is (empty? (shown settings-model)))))
+
+(deftest settings-says-why-a-sleeve-stays
+  (let [text "This run is still open and may hold positions."
+        shown (fn [model] (nodes-with-role (sleeve-settings/settings-panel model) "strategies-remove-error"))]
+    (is (str/includes? (text-of (shown (assoc settings-model :remove-error text))) text))
+    (is (empty? (shown settings-model)))))
+
 (deftest settings-selects-the-sleeve-account
   (let [select (first (nodes-with-role (sleeve-settings/settings-panel settings-model) "strategies-account-select"))
         options (filter vector? (rest select))]
@@ -204,6 +216,33 @@
     (is (str/includes? text "Sat 12:30 ET"))
     (is (str/includes? (text-of (nodes-with-role view "strategies-gate-chip")) "Placement not armed in this browser"))
     (is (str/includes? (text-of (nodes-with-role view "strategies-run-state")) "Awaiting approval"))))
+
+(deftest an-entry-that-cannot-be-approved-says-why
+  (let [text "Placing orders is switched off. This entry cannot be approved."
+        view (current-run/current-run-view (assoc-in live-run-model [:approval :refusal] text) {})
+        approve (first (nodes-with-role view "strategies-approve-entry"))]
+    (is (true? (:disabled (second approve))))
+    (is (nil? (get-in approve [1 :on])))
+    (is (str/includes? (text-of (nodes-with-role view "strategies-approval-refusal")) text))
+    (is (empty? (nodes-with-role (current-run/current-run-view live-run-model {}) "strategies-approval-refusal")))))
+
+(deftest a-send-that-did-not-happen-has-a-name
+  (let [chip (fn [health]
+               (first (nodes-with-role (current-run/current-run-view (assoc-in live-run-model [:header :runner-health] health) {})
+                                       "strategies-runner-health-chip")))
+        look (fn [health] (set (:class (second (chip health)))))]
+    (doseq [[health label] [[:send-refused "Orders not sent"]
+                            [:send-error "Runner send error"]
+                            [:fills-lost "Runner stopped"]]]
+      (is (= label (last (chip health))))
+      (is (= (look :read-error) (look health))))
+    (is (not= (look :read-error) (look :ok)))))
+
+(deftest settings-say-what-going-live-means
+  (let [view (sleeve-settings/settings-panel settings-model)]
+    (is (str/includes? (text-of (nodes-with-role view "strategies-live-note"))
+                       "Give a live strategy an account of its own."))
+    (is (str/includes? (text-of view) "closes every position in the strategy's markets"))))
 
 (deftest approved-run-shows-progress-without-button
   (let [model (assoc live-run-model :run-state :entering

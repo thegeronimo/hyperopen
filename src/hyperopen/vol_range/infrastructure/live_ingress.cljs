@@ -162,7 +162,9 @@
   [store envelope by-grid]
   (when (seq by-grid)
     (let [state @store
-          state* (apply-routed state envelope by-grid)]
+          state* (grid-store/noting-moves state
+                                          (:received-at-ms envelope)
+                                          #(apply-routed % envelope by-grid))]
       (when-not (identical? state state*)
         (reset! store state*)
         (boolean (seq (remove (grid-store/unpersisted-closes state)

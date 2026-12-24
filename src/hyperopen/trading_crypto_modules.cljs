@@ -65,6 +65,13 @@
           (reset! resolved-trading-crypto* resolved)
           resolved)))))
 
+(def not-loaded-message
+  "The part of this page that signs requests could not be loaded. Nothing was sent. Check your connection and try again.")
+
+(defn- not-loaded-error
+  [cause]
+  (js/Error. not-loaded-message #js {:cause cause}))
+
 (defn load-trading-crypto-module!
   []
   (if-let [existing (resolved-trading-crypto)]
@@ -86,9 +93,11 @@
                        (loader/load trading-crypto-module-name)))
                     (.then (fn [_]
                              (resolve-loaded-trading-crypto!)))
+                    (.catch (fn [err]
+                              (throw (not-loaded-error err))))
                     (.finally (fn []
                                 (reset! inflight-trading-crypto-load* nil))))]
             (reset! inflight-trading-crypto-load* load-promise)
             load-promise)
           (catch :default err
-            (js/Promise.reject err)))))))
+            (js/Promise.reject (not-loaded-error err))))))))

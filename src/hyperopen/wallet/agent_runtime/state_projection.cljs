@@ -9,18 +9,25 @@
           :last-approved-at nil
           :nonce-cursor nil}))
 
+(defn in-place-of
+  "`agent-state` as the state that follows `last-agent-state`. The count of the operations
+  goes on, so that a late answer to one that was begun before does not pass for the
+  answer to a newer one."
+  [agent-state last-agent-state]
+  (let [runtime-operation-seq (:runtime-operation-seq last-agent-state)]
+    (cond-> agent-state
+      runtime-operation-seq (assoc :runtime-operation-seq runtime-operation-seq))))
+
 (defn reset-agent-state!
   [store default-agent-state storage-mode local-protection-mode error]
   (let [agent-state (get-in @store [:wallet :agent])
-        passkey-supported? (true? (:passkey-supported? agent-state))
-        runtime-operation-seq (:runtime-operation-seq agent-state)]
+        passkey-supported? (true? (:passkey-supported? agent-state))]
     (swap! store assoc-in [:wallet :agent]
-           (cond-> (assoc (default-agent-state :storage-mode storage-mode
-                                               :local-protection-mode local-protection-mode
-                                               :passkey-supported? passkey-supported?)
-                          :error error)
-             runtime-operation-seq
-             (assoc :runtime-operation-seq runtime-operation-seq)))))
+           (-> (default-agent-state :storage-mode storage-mode
+                                    :local-protection-mode local-protection-mode
+                                    :passkey-supported? passkey-supported?)
+               (assoc :error error)
+               (in-place-of agent-state)))))
 
 (defn apply-migrated-agent-session!
   [store session & [operation-key]]

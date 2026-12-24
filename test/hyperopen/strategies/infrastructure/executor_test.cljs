@@ -3,7 +3,9 @@
             [hyperopen.api.trading.agent-actions :as agent-actions]
             [hyperopen.api.trading.delivery :as delivery]
             [hyperopen.api.trading.nonce-coordinator :as nonce-coordinator]
+            [hyperopen.strategies.domain.live-cycle :as live-cycle]
             [hyperopen.strategies.infrastructure.executor :as executor]
+            [hyperopen.strategies.infrastructure.info-budget :as budget]
             [hyperopen.strategies.infrastructure.reads :as reads]))
 
 (def account {:address "0xOwner" :kind :main :vault-address nil})
@@ -45,6 +47,23 @@
     (is (= :run/already-sent (executor/entry-guard {:run entering :attempted-cloids #{"0xa1"}} intents))
         "a committed attempt without an outcome is never re-sent")))
 
+(deftest nothing-leaves-after-its-window-test
+  (let [run {:id "r" :state :entering :orders {} :entry-window-end-ms 1000}
+        due (mapv #(assoc % :scheduled-at-ms 500) intents)
+        first-check (fn [kind now-ms] (executor/entry-guard {:run run :attempted-cloids #{}} kind due now-ms))
+        last-check (fn [kind now-ms] (executor/entry-send-guard {:run run :attempted-cloids #{"0xa1" "0xb1"}} kind due now-ms))]
+    (testing "an entry leaves up to the end of its window"
+      (is (nil? (first-check :entry 1000)))
+      (is (nil? (last-check :entry 1000)))
+      (is (= :run/too-late (first-check :entry 1001)))
+      (is (= :run/too-late (last-check :entry 1001))))
+    (testing "a trim leaves up to its own deadline, also after the entry window"
+      (is (nil? (last-check :trim (+ 500 live-cycle/trim-deadline-ms))))
+      (is (= :run/too-late (last-check :trim (+ 501 live-cycle/trim-deadline-ms)))))
+    (testing "a request to flatten is still named first"
+      (is (= :run/flattening (executor/entry-send-guard {:run (assoc run :flatten-requested-at-ms 1)} :entry due 1001))))
+    (is (= :run/already-sent (executor/entry-guard {:run run :attempted-cloids #{"0xa1"}} :entry due 900)))))
+
 (def markets {"xyz:A" {:idx 0 :sz-decimals 3} "xyz:B" {:idx 1 :sz-decimals 3}})
 (def books {"xyz:A" {:mid 100.0} "xyz:B" {:mid 50.0}})
 
@@ -79,6 +98,24 @@
     (-> (js/Promise.resolve nil)
         (.then (fn [_] (f)))
         (.finally (fn [] (set! reads/read-step! orig))))))
+
+(deftest the-books-of-an-order-do-not-wait-for-replays-test
+  (async done
+    (let [read-step! reads/read-step!
+          params (atom nil)
+          note! (fn [read-params]
+                  (reset! params read-params)
+                  (js/Promise.resolve {}))]
+      (set! reads/read-step! (fn ([read-params] (note! read-params))
+                               ([_ read-params] (note! read-params))))
+      (-> (js/Promise.resolve nil)
+          (.then (fn [_]
+                   (executor/read-books! (:deps (deps {})) {:dex "xyz" :coins ["xyz:A"] :run-id "r"})))
+          (.then (fn [_]
+                   (is (identical? budget/acquire-first! (:acquire! @params)))))
+          (.finally (fn []
+                      (set! reads/read-step! read-step!)
+                      (done)))))))
 
 (deftest gate-off-sends-nothing-that-opens-test
   (async done
@@ -153,6 +190,10 @@
                            (is (= [:unknown :unknown] (mapv :status outcomes)) "never re-sent without a venue read"))))))
           (.finally done)))))
 
+(def entered
+  "A run whose entry order in xyz:A has filled."
+  {:orders {"0xe" {:cloid "0xe" :coin "xyz:A" :side :buy :size 1.5 :kind :entry :status :filled :filled-size 1.5}}})
+
 (deftest a-failed-read-after-the-closes-keeps-their-outcomes-test
   (async done
     (let [reads (atom 0)
@@ -167,7 +208,7 @@
                                            (info body opts))))]
       (-> (with-books
             (fn []
-              (-> (executor/execute-exit! deps {:document {} :run {:id "r" :markets markets :parameters {}} :account account :dex "xyz"})
+              (-> (executor/execute-exit! deps {:document {} :run (assoc entered :id "r" :markets markets :parameters {}) :account account :dex "xyz"})
                   (.then (fn [r]
                            (is (= 1 (count (:outcomes r))) "the close that was sent is reported")
                            (is (= 1 (count (:intents r))))
@@ -209,13 +250,21 @@
                       (done)))))))
 
 (deftest guards-for-closing-passes-test
-  (is (nil? (executor/exit-guard {:run {:state :exit-submitted}})))
-  (is (= :run/stale (executor/exit-guard {:run {:state :holding}})))
-  (is (= :run/missing (executor/exit-guard {:run nil})))
-  (is (= :run/held (executor/exit-guard {:run {:state :exit-submitted :held-step {:step-id :exit}}})) "a held run sends no closes until confirmed")
-  (is (nil? (executor/flatten-guard {:run {:state :holding :flatten-requested-at-ms 1}})))
-  (is (= :run/not-requested (executor/flatten-guard {:run {:state :holding}})))
-  (is (= :run/ended (executor/flatten-guard {:run {:state :aborted :flatten-requested-at-ms 1}}))))
+  (let [exit-guard (fn [attrs] (executor/exit-guard {:run (merge entered {:state :exit-submitted} attrs)}))
+        flatten-guard (fn [attrs] (executor/flatten-guard {:run (merge entered {:state :holding :flatten-requested-at-ms 1} attrs)}))]
+    (is (nil? (exit-guard {})))
+    (is (= :run/stale (exit-guard {:state :holding})))
+    (is (= :run/missing (executor/exit-guard {:run nil})))
+    (is (= :run/held (exit-guard {:held-step {:step-id :exit}})) "a held run sends no closes until confirmed")
+    (is (= :run/nothing-entered (exit-guard {:orders {}})))
+    (is (nil? (exit-guard {:orders {} :unreadable-attempts 1})) "records that cannot be read are no proof that nothing was sent")
+    (is (nil? (flatten-guard {})))
+    (is (= :run/not-requested (flatten-guard {:flatten-requested-at-ms nil})))
+    (is (= :run/ended (flatten-guard {:state :aborted})))
+    (is (= :run/nothing-held (flatten-guard {:orders {}})))
+    (is (= :run/nothing-held (flatten-guard {:orders (assoc-in (:orders entered) ["0xe" :status] :rejected)})))
+    (is (nil? (flatten-guard {:orders {} :intents {:flatten [{:coin "xyz:A"}]}})) "one that has begun goes on")
+    (is (nil? (flatten-guard {:orders (assoc-in (:orders entered) ["0xe" :status] :unknown)})))))
 
 (deftest the-before-send-check-ignores-this-sends-own-attempt-test
   (let [entering {:id "r" :state :entering :orders {}}]
@@ -223,7 +272,9 @@
         "delivery has committed the attempt row by then, so cloids are not judged")
     (is (= :run/flattening (executor/entry-send-guard {:run (assoc entering :flatten-requested-at-ms 1)})))
     (is (= :run/stale (executor/entry-send-guard {:run (assoc entering :state :holding)})))
-    (is (= :run/missing (executor/entry-send-guard {:run nil})))))
+    (is (= :run/missing (executor/entry-send-guard {:run nil})))
+    (is (= :run/unreadable (executor/entry-send-guard {:run entering :unreadable-attempts 1}))
+        "an attempt that cannot be read may have been this order")))
 
 (deftest malformed-account-reads-fail-closed-test
   (is (thrown? js/Error (executor/positions-of nil "xyz")))
@@ -244,11 +295,34 @@
             (fn []
               (-> (executor/execute-entry! deps {:intents intents :account account :dex "xyz" :cap-bps 10 :run-id "r" :kind :entry
                                                  :before-send-guard! (fn [] (js/Promise.resolve :run/flattening))})
-                  (.then (fn [{:keys [delivery outcomes phase]}]
+                  (.then (fn [{:keys [delivery outcomes phase refused]}]
                            (is (= :not-sent delivery))
                            (is (= :final-guard phase))
-                           (is (empty? outcomes))
+                           (is (= :run/flattening refused) "the reason is reported")
+                           (is (= [["0xa1" :not-sent 0] ["0xb1" :not-sent 0]] (mapv (juxt :cloid :status :filled-size) outcomes))
+                               "the attempt was written down, so its orders are recorded as not sent")
                            (is (= 1 (count @sent)) "the action reached delivery, which refused it at the final guard"))))))
+          (.finally done)))))
+
+(deftest only-a-stored-attempt-leaves-a-record-test
+  (async done
+    (let [send-with (fn [commit-attempt!]
+                      (let [{:keys [deps]} (deps {:send! (fn [_ _] {:delivery :not-sent :phase :send-attempt-record})})]
+                        (-> (executor/send-intents! (assoc deps
+                                                           :commit-attempt! commit-attempt!
+                                                           :send! (fn [_ {:keys [on-send-attempt!]}]
+                                                                    (-> (js/Promise.resolve nil)
+                                                                        (.then (fn [_] (on-send-attempt! {:nonce 1})))
+                                                                        (.then (fn [_] {:delivery :not-sent :phase :final-guard}))
+                                                                        (.catch (fn [_] {:delivery :not-sent :phase :send-attempt-record})))))
+                                                    {:intents (mapv #(assoc % :mid-at-send 1) intents)
+                                                     :asset-ids {"xyz:A" 110000 "xyz:B" 110001}
+                                                     :account account :reduce-only? false :run-id "r" :kind :entry})
+                            (.then (fn [result] (:outcomes result))))))]
+      (-> (send-with (fn [attempt] (js/Promise.resolve attempt)))
+          (.then (fn [outcomes] (is (= [:not-sent :not-sent] (mapv :status outcomes)))))
+          (.then (fn [_] (send-with (fn [_] (js/Promise.reject (js/Error. "journal full"))))))
+          (.then (fn [outcomes] (is (empty? outcomes) "without a stored attempt the orders can be tried again")))
           (.finally done)))))
 
 (deftest flatten-cloids-follow-the-committed-attempt-count-test
@@ -282,3 +356,52 @@
                (executor/reprice [{:coin "xyz:A" :side :buy :size 1} {:coin "xyz:Z" :side :buy :size 1}]
                                  books 10 markets)))
       "a coin without a fresh mid is never sent"))
+
+(deftest fills-are-read-to-the-end-test
+  (async done
+    (let [fill (fn [oid time] {:coin "xyz:A" :px "2" :sz "1" :side "B" :closedPnl "0" :fee "0" :oid oid :time time})
+          stored (vec (concat (map #(fill % %) (range 1 1999))
+                              (map #(fill % 1999) [1999 2000 2001])
+                              (map #(fill % %) (range 2002 4100))))
+          asked (atom [])
+          options (atom [])
+          read! (fn [rows]
+                  (reset! asked [])
+                  (reset! options [])
+                  (executor/read-fills! {:post-info! (fn [{from "startTime" to "endTime"} opts]
+                                                       (swap! asked conj from)
+                                                       (swap! options conj opts)
+                                                       (js/Promise.resolve (vec (take 2000 (filter #(<= from (:time %) to) rows)))))
+                                         :now-ms! (constantly 5000)}
+                                        {:address "0xowner" :dex "xyz" :start-ms 1 :end-ms 5000}))]
+      (-> (read! stored)
+          (.then (fn [fills]
+                   (is (= [1 1999 3998] @asked) "the second answer begins with those of the last moment again")
+                   (is (= (map :oid stored) (map :oid fills)) "none is missing and none is there twice")
+                   (is (= [nil nil nil] (map :cache-ttl-ms @options)) "an answer kept from before may miss the last ones")
+                   (is (apply distinct? (map :dedupe-key @options)))
+                   (read! (mapv #(fill % 7) (range 2500)))))
+          (.then (fn [_] (is false "2,500 fills of one moment cannot be read"))
+                 (fn [e] (is (= "the list of fills is not complete" (.-message e)))))
+          (.finally done)))))
+
+(deftest fills-that-the-exchange-no-longer-has-are-not-taken-for-none-test
+  (async done
+    (let [own {:coin "xyz:A" :px "2" :sz "1" :side "B" :closedPnl "0" :fee "0" :oid 1 :cloid "0xa1" :time 2000}
+          later (fn [n] (map #(assoc own :oid (+ 2 %) :cloid nil :time (+ 100000 %)) (range n)))
+          settle! (fn [fills]
+                    (let [kept (take-last 10000 fills)]
+                      (executor/read-settled!
+                       {:post-info! (fn [{from "startTime" to "endTime"} _]
+                                      (js/Promise.resolve (vec (take 2000 (filter #(<= from (:time %) to) kept)))))
+                        :now-ms! (constantly 900000)}
+                       {:address "0xowner" :dex "xyz"
+                        :unsettled [{:cloid "0xa1" :coin "xyz:A" :side :buy :kind :entry :sent-at-ms 1000 :expires-after-ms 31000}]})))]
+      (-> (settle! (cons own (later 9998)))
+          (.then (fn [records]
+                   (is (= [["0xa1" :filled 1]] (map (juxt :cloid :status :filled-size) records)))
+                   (settle! (cons own (later 10000)))))
+          (.then (fn [_] (is false "its fill is gone, so nobody knows what the order did"))
+                 (fn [e] (is (= "It is not certain what the last orders did, their fills could not be read (the list of fills is not complete)"
+                                (.-message e)))))
+          (.finally done)))))

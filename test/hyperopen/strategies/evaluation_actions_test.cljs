@@ -45,7 +45,10 @@
           [[_ path sleeves] io] effects]
       (is (= [:strategies :sleeves] path))
       (is (= 6 (get-in sleeves ["sleeve-a" :review-rule :min-runs])))
-      (is (= [:effects/strategies-io :persist-sleeves {:sleeves sleeves}] io))))
+      (is (= [:effects/strategies-io :persist-sleeves
+              {:sleeves (select-keys sleeves ["sleeve-a"])
+               :before (select-keys (get-in state [:strategies :sleeves]) ["sleeve-a"])}]
+             io))))
   (testing "a decimal shortfall keeps its fraction, min-runs rounds"
     (is (= 12.5 (get-in (actions/set-review-rule state "sleeve-a" "max-shortfall-bps" "12.5") [0 2 "sleeve-a" :review-rule :max-shortfall-bps])))
     (is (= 7 (get-in (actions/set-review-rule state "sleeve-a" :min-runs "6.6") [0 2 "sleeve-a" :review-rule :min-runs]))))

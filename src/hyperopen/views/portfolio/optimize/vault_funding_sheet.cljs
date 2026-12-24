@@ -4,6 +4,7 @@
   closed."
   (:require [clojure.string :as str]
             [hyperopen.portfolio.optimizer.application.vault-funding.model :as model]
+            [hyperopen.portfolio.optimizer.application.vault-funding.plan :as plan]
             [hyperopen.portfolio.optimizer.application.vault-funding.run :as run]
             [hyperopen.portfolio.optimizer.contracts :as contracts]
             [hyperopen.views.portfolio.optimize.vault-funding-split :as vault-funding-split]
@@ -162,15 +163,40 @@
    [:span [:span {:class ["block" "text-sm" "text-trading-text"]} title]
     [:span {:class ["mt-0.5" "block" "text-xs" "leading-5" "text-trading-muted"]} sub]]])
 
+(defn- unclear-text
+  [rows]
+  (when (seq rows)
+    (str " It is not clear whether "
+         (str/join " and " (map (fn [{:keys [kind label]}]
+                                  (str (if (= :withdraw kind) "the withdrawal from " "the deposit into ") label))
+                                rows))
+         " went through. Check your vaults before you send.")))
+
+(defn- last-plan-text
+  "What the user needs to know about the plan before this one: what it has left, and that its
+  cash is not there a second time."
+  [{left :usd :keys [complete? untouched? unclear]} amount-input]
+  (cond
+    (or (nil? left) untouched?) nil
+    (>= left plan/min-step-usd)
+    (str "Your last plan is not finished. " (usd left) " of its cash is not in a vault yet." (unclear-text unclear))
+    (not (str/blank? amount-input)) nil
+    complete? "Your last plan has gone through. Enter only the new cash you still want to add."
+    :else (str "Part of your last plan has gone through, or may have. Enter only the new cash you still want to add."
+               (unclear-text unclear))))
+
 (defn- notes
-  [{:keys [plan options closed spot-shortfall mixed? held-total held-count other-held]}]
+  [{:keys [plan options last-plan closed spot-shortfall mixed? held-total held-count other-held]}]
   (let [rows (:rows plan)
         over-locked (filter #(= :over-locked (:status %)) rows)
         over-kept (filter #(= :over-kept (:status %)) rows)
         scaled? (and (:include-existing? options)
                      (some #(and (= :deposit (:status %)) (< (+ (:held %) (:deposit %)) (- (:target-usd %) 1))) rows)
-                     (< (get-in plan [:totals :leftover]) 1))]
+                     (< (get-in plan [:totals :leftover]) 1))
+        last-plan-text* (last-plan-text last-plan (:amount-input options))]
     (cond-> []
+      last-plan-text*
+      (conj (note :warn "portfolio-optimizer-vault-funding-last-plan" last-plan-text*))
       mixed? (conj (note :info "portfolio-optimizer-vault-funding-mixed"
                          "This funds the vault part of the run only; its perp and spot legs are traded from Review trades."))
       (and (:include-existing? options) (pos? held-count))
@@ -340,6 +366,7 @@
        (cond
          error error
          (= :halted reason) "Not sent: a withdrawal before it failed"
+         (= :unconfirmed reason) "Not sent: a withdrawal before it is not confirmed"
          (= :aborted reason) "Stopped before sending"
          :else (if (= :withdraw kind) "Withdraw" "Deposit"))]]
      [:span {:class ["num" "text-right" (if (= :withdraw kind) "text-[#e2b545]" "text-ho-accent-bright")]}
@@ -351,6 +378,7 @@
   (let [{:keys [total done failed sending unknown]} (run/summary current)
         status (:status current)
         running? (= :running status)
+        reason (when (:error current) (str " — " (:error current)))
         retryable (count (run/retryable-rows current))]
     [:div {:class ["flex" "flex-col"] :data-role "portfolio-optimizer-vault-funding-progress"
            :data-run-status (name (or status :idle))}
@@ -359,8 +387,10 @@
        (case status
          :running (str "Sending " (min total (+ done failed sending)) " of " total "…")
          :done (str "All " total (if (= 1 total) " transfer" " transfers") " done")
-         :partial (str done " of " total " transfers done")
-         (str "Not sent" (when (:error current) (str " — " (:error current)))))]
+         :partial (str done " of " total " transfers done" reason)
+         (if (pos? unknown)
+           (str "Not confirmed" reason)
+           (str "Not sent" reason)))]
       [:div {:role "progressbar" :aria-label "Funding progress" :aria-valuemin 0 :aria-valuemax total :aria-valuenow done
              :class ["mt-3" "h-2" "overflow-hidden" "rounded-full" "bg-base-300"]}
        [:div {:class ["h-2" "bg-primary"] :style {:width (str (if (pos? total) (* 100 (/ done total)) 0) "%")}}]]

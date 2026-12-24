@@ -5,6 +5,7 @@
   (:require [clojure.string :as str]
             [hyperopen.account.context :as account-context]
             [hyperopen.portfolio.optimizer.actions.execution :as execution-actions]
+            [hyperopen.portfolio.optimizer.application.vault-funding.holdings :as vault-holdings]
             [hyperopen.portfolio.optimizer.application.vault-funding.model :as model]
             [hyperopen.portfolio.optimizer.application.vault-funding.run :as run]
             [hyperopen.portfolio.optimizer.coercion :as coercion]
@@ -65,7 +66,8 @@
       (= field* :amount-format)
       (let [locale (get-in state [:ui :locale])
             amount (model/parse-amount (sanitize-amount value) locale)]
-        (if (number? amount)
+        (if (and (number? amount)
+                 (not= (model/format-amount-input amount locale) (:amount-input (model/options state))))
           [(save :amount-input (model/format-amount-input amount locale))]
           []))
 
@@ -116,6 +118,11 @@
   [state]
   (run/matches? (model/run-state state) (model/owner state) (model/source-id state)))
 
+(defn- new-plan
+  "Leaves the stored run (see `run/plan-again`)."
+  [state]
+  [[:effects/save path (run/plan-again (model/funding-state state))]])
+
 (defn- open-effects
   [state]
   (let [current (model/run-state state)
@@ -123,7 +130,7 @@
     (into (cond
             (= :running status) [(save :screen :progress)]
             (and (contains? run/terminal-statuses status) (current-run? state)) [(save :screen :progress)]
-            :else [(save :screen :plan) (save :run nil) (save :reviewed nil) (save :skipped #{})])
+            :else (conj (new-plan state) (save :skipped #{})))
           (into [(save :open? true) (save :error nil)]
                 (holdings-fetch state)))))
 
@@ -153,17 +160,28 @@
     [(save :error "The setup changed since this run. Rerun the optimizer before funding.")]
     :else (agent-gate state replay)))
 
+(def ^:private plan-changed-effects
+  [(save :reviewed nil)
+   (save :error "The plan changed while trading was unlocking. Check the amounts and send again.")])
+
 (defn- confirm-effects
-  "Send straight from the plan: the button names exactly what goes out. When
-  trading must be unlocked first, the plan on screen is pinned and the replayed
-  confirm only sends if the plan is still the same; otherwise it stays on the
-  plan, now showing the changed amounts, for the user to send again."
-  [state now-ms]
+  "Send straight from the plan: the button names exactly what goes out, and
+  while a run is on screen there is none. When trading must be unlocked first, the plan on screen is pinned, and the confirm
+  that follows the unlocking (`replay?`) sends nothing but that plan. After any
+  change it stays on the plan, now showing the changed amounts, for the user to
+  send again."
+  [state now-ms replay?]
   (let [funding (model/funding-model state (result state) now-ms)
         rows (run/rows-from-plan (:plan funding))
         pinned (:reviewed (model/funding-state state))
-        gate (send-gate state :confirm)]
+        changed? (not= pinned (fingerprint rows))
+        gate (send-gate state :confirm-reviewed)]
     (cond
+      (not= :plan (:screen (model/options state))) []
+      (model/running? state) []
+
+      (and replay? changed?) plan-changed-effects
+
       (and (seq gate) (some #(= :effects/unlock-agent-trading (first %)) gate) (:ready? funding))
       (into [(save :reviewed (fingerprint rows))] gate)
 
@@ -171,52 +189,56 @@
 
       (not (:ready? funding)) [(save :error (:block funding))]
       (empty? rows) [(save :error "Nothing to send.")]
-      (and pinned (not= pinned (fingerprint rows)))
-      [(save :reviewed nil)
-       (save :error "The plan changed while trading was unlocking. Check the amounts and send again.")]
+      (and pinned changed?) plan-changed-effects
       :else [[:effects/save path (assoc (model/funding-state state)
-                                            :screen :progress
-                                            :error nil
-                                            :reviewed nil
-                                            :run (run/new-run rows (str "vfund_" now-ms) now-ms
-                                                              {:owner (model/owner state)
-                                                               :source (model/source-id state)}))]
+                                        :screen :progress
+                                        :error nil
+                                        :reviewed nil
+                                        :run (run/new-run rows (str "vfund_" now-ms) now-ms
+                                                          {:owner (model/owner state)
+                                                           :source (model/source-id state)
+                                                           :cash (:amount funding)
+                                                           :held-before (some-> (model/held state)
+                                                                                (vault-holdings/of-rows rows))}))]
              [:effects/run-portfolio-optimizer-vault-funding]])))
 
 (defn- retry-effects
+  "Nothing without a run: the retry that follows the unlocking may find that the user has
+  left it."
   [state now-ms]
-  (let [current (model/run-state state)]
+  (when-let [current (model/run-state state)]
     (or (send-gate state :retry)
         (when-not (current-run? state)
           [(save :error "This run was planned for another wallet or another optimizer result. Plan again.")])
-        (if (and (contains? run/terminal-statuses (:status current))
-                 (seq (run/retryable-rows current)))
+        (when (and (contains? run/terminal-statuses (:status current))
+                   (seq (run/retryable-rows current)))
           [(save :error nil)
            (save :run (run/retry current (str "vfund_" now-ms) now-ms))
-           [:effects/run-portfolio-optimizer-vault-funding]]
-          []))))
+           [:effects/run-portfolio-optimizer-vault-funding]]))))
 
 (defn portfolio-optimizer-vault-funding-command
-  "Commands: :open :close :confirm :stop :retry :replan :done,
-  and the key name \"Escape\" (closes; a running run keeps going)."
+  "Commands: :open :close :confirm :confirm-reviewed (the confirm that follows the
+  unlocking) :stop :retry :replan :done, and the key name \"Escape\" (closes; a
+  running run keeps going)."
   ([state command]
    (portfolio-optimizer-vault-funding-command state command (.now js/Date)))
   ([state command now-ms]
    (case (coercion/normalize-keyword-like command)
      :open (if (model/vault-result? (result state)) (open-effects state) [])
      (:close :escape) [(save :open? false)]
-     :confirm (confirm-effects state now-ms)
+     :confirm (confirm-effects state now-ms false)
+     :confirm-reviewed (confirm-effects state now-ms true)
      :stop (if (model/running? state)
              [[:effects/save (conj contracts/ui-vault-funding-run-path :abort-requested?) true]]
              [])
-     :retry (retry-effects state now-ms)
+     :retry (or (retry-effects state now-ms) [])
      :replan (if (model/running? state)
                []
-               (into [(save :run nil) (save :reviewed nil) (save :screen :plan) (save :error nil)]
+               (into (conj (new-plan state) (save :error nil))
                      (holdings-fetch state)))
      :done (if (model/running? state)
              [(save :open? false)]
              [[:effects/save path (assoc (model/funding-state state)
-                                         :open? false :screen :plan :run nil :error nil
+                                         :open? false :screen :plan :run nil :ended-run nil :error nil
                                          :reviewed nil :amount-input "")]])
      [])))

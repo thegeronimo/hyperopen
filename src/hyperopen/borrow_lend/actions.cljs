@@ -4,6 +4,7 @@
   one place, before any signing effect is emitted."
   (:require [clojure.string :as str]
             [hyperopen.account.context :as account-context]
+            [hyperopen.account.requests :as account-requests]
             [hyperopen.borrow-lend.account :as bl-account]
             [hyperopen.utils.parse :as parse-utils]))
 
@@ -84,19 +85,21 @@
                  kind*)]
     (if (and (contains? valid-modal-kinds kind**) (some? token*))
       [[:effects/save [:borrow-lend-ui :modal]
-        {:open? true
-         :kind kind**
-         :token token*
-         :amount ""
-         :max? false
-         :submitting? false
-         :error nil}]]
+        (account-requests/opened-for-this-account state
+                                                  {:open? true
+                                                   :kind kind**
+                                                   :token token*
+                                                   :amount ""
+                                                   :max? false
+                                                   :submitting? false
+                                                   :error nil})]]
       [])))
 
 (defn close-borrow-lend-modal
   [_state]
   [[:effects/save-many [[[:borrow-lend-ui :modal :open?] false]
                         [[:borrow-lend-ui :modal :submitting?] false]
+                        [[:borrow-lend-ui :modal :request-id] nil]
                         [[:borrow-lend-ui :modal :error] nil]]]])
 
 (defn set-borrow-lend-modal-kind
@@ -104,11 +107,22 @@
   (let [{:keys [token]} (get-in state [:borrow-lend-ui :modal])]
     (open-borrow-lend-modal state kind token)))
 
+(defn- changes-to-the-form
+  "The effect that saves `changes` to the form. One that was opened before a wallet was
+  connected belongs to the account it is filled in for."
+  [state changes]
+  (let [modal (get-in state [:borrow-lend-ui :modal])
+        {:keys [charged-account]} (account-requests/opened-for-this-account state modal)]
+    [[:effects/save-many
+      (cond-> (into [] (map (fn [[field value]] [[:borrow-lend-ui :modal field] value])) changes)
+        (not= charged-account (:charged-account modal))
+        (conj [[:borrow-lend-ui :modal :charged-account] charged-account]))]]))
+
 (defn set-borrow-lend-amount
-  [_state value]
-  [[:effects/save-many [[[:borrow-lend-ui :modal :amount] (str (or value ""))]
-                        [[:borrow-lend-ui :modal :max?] false]
-                        [[:borrow-lend-ui :modal :error] nil]]]])
+  [state value]
+  (changes-to-the-form state [[:amount (str (or value ""))]
+                              [:max? false]
+                              [:error nil]]))
 
 (defn set-borrow-lend-amount-fraction
   "Fills the amount with `fraction` (0..1] of the modal's maximum. A fraction
@@ -120,10 +134,11 @@
         f (if (number? fraction) (min 1 (max 0 fraction)) 1)
         full? (and (= 1 f) (contains? #{:withdraw :repay} kind))]
     (if (and (number? max-amount) (pos? max-amount))
-      [[:effects/save-many [[[:borrow-lend-ui :modal :amount]
-                             (bl-account/format-amount-input state token (* f max-amount))]
-                            [[:borrow-lend-ui :modal :max?] full?]
-                            [[:borrow-lend-ui :modal :error] nil]]]]
+      (changes-to-the-form
+       state
+       [[:amount (bl-account/format-amount-input state token (* f max-amount))]
+        [:max? full?]
+        [:error nil]])
       [])))
 
 (defn- guard-error
@@ -131,7 +146,7 @@
   [[:effects/save [:borrow-lend-ui :modal :error] message]])
 
 (defn- validation-error
-  [state {:keys [kind token amount max?]}]
+  [state {:keys [kind token amount max?] :as modal}]
   (let [parsed (parse-utils/parse-localized-decimal amount (get-in state [:ui :locale]))
         max-amount (bl-account/modal-max-amount state kind token)]
     (cond
@@ -140,6 +155,9 @@
 
       (nil? (account-context/owner-address state))
       "Connect your wallet first."
+
+      (account-requests/dialog-refusal state modal)
+      (account-requests/dialog-refusal state modal)
 
       (and (= :borrow kind) (bl-account/portfolio-margin? state))
       "Portfolio margin accounts borrow automatically. Manual borrow is off."
@@ -160,16 +178,18 @@
 (defn submit-borrow-lend
   [state]
   (let [{:keys [kind token amount max?] :as modal} (get-in state [:borrow-lend-ui :modal])]
-    (if-let [message (or (when-not (and (contains? valid-modal-kinds kind) (some? token))
-                           "Choose an asset first.")
-                         (validation-error state modal))]
-      (guard-error message)
-      [[:effects/save-many [[[:borrow-lend-ui :modal :submitting?] true]
-                            [[:borrow-lend-ui :modal :error] nil]]]
-       [:effects/api-submit-borrow-lend
-        {:kind kind
-         :action {:type "borrowLend"
-                  :operation (name kind)
-                  :token token
-                  :amount (when-not max?
-                            (bl-account/wire-amount state token amount))}}]])))
+    (if (bl-account/request-under-way? state)
+      []
+      (if-let [message (or (when-not (and (contains? valid-modal-kinds kind) (some? token))
+                             "Choose an asset first.")
+                           (validation-error state modal))]
+        (guard-error message)
+        [[:effects/save-many [[[:borrow-lend-ui :modal :submitting?] true]
+                              [[:borrow-lend-ui :modal :error] nil]]]
+         [:effects/api-submit-borrow-lend
+          {:kind kind
+           :action {:type "borrowLend"
+                    :operation (name kind)
+                    :token token
+                    :amount (when-not max?
+                              (bl-account/wire-amount state token amount))}}]]))))

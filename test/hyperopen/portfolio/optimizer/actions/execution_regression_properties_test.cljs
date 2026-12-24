@@ -140,7 +140,7 @@
                 120
                 (prop/for-all [scenario run-scenario-gen]
                   (let [effects (exec-actions/confirm-portfolio-optimizer-execution
-                                 (scenario-state scenario))
+                                 (assoc-in (scenario-state scenario) phase-path :armed))
                         executes? (boolean (some #(= :effects/execute-portfolio-optimizer-plan (first %))
                                                  effects))]
                     (= executes? (not (expected-stale? scenario))))))]

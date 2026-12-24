@@ -197,7 +197,7 @@
   (cond (= "open" s) :open
         (= "filled" s) :filled
         (or (= "canceled" s) (= "scheduledCancel" s) (and (string? s) (str/ends-with? s "Canceled"))) :canceled
-        (and (string? s) (str/ends-with? s "Rejected")) :rejected
+        (or (= "rejected" s) (and (string? s) (str/ends-with? s "Rejected"))) :rejected
         (= "unknownOid" s) :unknown-oid
         :else nil))
 

@@ -1,10 +1,9 @@
 (ns hyperopen.subaccounts.effects
   (:require [clojure.string :as str]
             [hyperopen.account.context :as account-context]
-            [hyperopen.api.trading :as trading-api]
-            [hyperopen.funding.domain.spot-tokens :as spot-tokens]
             [hyperopen.platform :as platform]
             [hyperopen.subaccounts.actions :as actions]
+            [hyperopen.subaccounts.management-effects :as management-effects]
             [hyperopen.subaccounts.saved-selection :as saved-selection]))
 
 (defn- subaccount-row-address
@@ -320,266 +319,18 @@
            (swap! store assoc-in
                   [:account-context :subaccounts :refreshing?] false))))))
 
-(def ^:private default-load-subaccounts! load-subaccounts!)
-
-(defn- response-ok?
-  [resp]
-  (= "ok" (:status resp)))
-
-(defn- response-error-message
-  [resp fallback-message]
-  (or (some-> (:error resp) str str/trim not-empty)
-      (some-> (:response resp) str str/trim not-empty)
-      fallback-message))
-
-(defn- management-runtime-error-message
-  [runtime-error-message err]
-  (or (some-> (runtime-error-message err) str str/trim not-empty)
-      (error-message err)))
-
-(defn- refresh-subaccounts!
-  [{load-subaccounts-fn :load-subaccounts!
-    :as deps}]
-  ((or load-subaccounts-fn default-load-subaccounts!)
-   (assoc deps :force-refresh? true)))
-
-(defn- owner-address
-  [store]
-  (account-context/owner-address @store))
-
-(defn- set-management-error!
-  [store path-values message]
-  (swap! store
-         (fn [state]
-           (reduce (fn [state* [path value]]
-                     (assoc-in state* path value))
-                   (assoc-in state [:account-context :subaccounts :error] message)
-                   path-values))))
-
-(defn- clear-create-success!
-  [store]
-  (swap! store
-         (fn [state]
-           (-> state
-               (assoc-in [:account-context :subaccounts :creating?] false)
-               (assoc-in [:account-context :subaccounts :create-popover-open?] false)
-               (assoc-in [:account-context :subaccounts :create-name] "")
-               (assoc-in [:account-context :subaccounts :error] nil)))))
+(defn- with-loader
+  [deps]
+  (update deps :load-subaccounts! #(or % load-subaccounts!)))
 
 (defn create-subaccount!
-  [{:keys [store request create-sub-account! runtime-error-message]
-    :as deps
-    :or {create-sub-account! trading-api/create-sub-account!
-         runtime-error-message error-message}}]
-  (let [owner (owner-address store)
-        name* (or (:name request)
-                  (get-in @store [:account-context :subaccounts :create-name]))]
-    (-> (create-sub-account! store owner name*)
-        (.then (fn [resp]
-                 (if (response-ok? resp)
-                   (do
-                     (clear-create-success! store)
-                     (refresh-subaccounts! deps))
-                   (set-management-error!
-                    store
-                    [[[:account-context :subaccounts :creating?] false]]
-                    (response-error-message resp "Subaccount creation failed.")))))
-        (.catch (fn [err]
-                  (set-management-error!
-                   store
-                   [[[:account-context :subaccounts :creating?] false]]
-                   (management-runtime-error-message runtime-error-message err)))))))
-
-(defn- clear-rename-success!
-  [store]
-  (swap! store
-         (fn [state]
-           (-> state
-               (assoc-in [:account-context :subaccounts :renaming-address] nil)
-               (assoc-in [:account-context :subaccounts :rename-name] "")
-               (assoc-in [:account-context :subaccounts :error] nil)))))
+  [deps]
+  (management-effects/create-subaccount! (with-loader deps)))
 
 (defn rename-subaccount!
-  [{:keys [store request modify-sub-account! runtime-error-message]
-    :as deps
-    :or {modify-sub-account! trading-api/modify-sub-account!
-         runtime-error-message error-message}}]
-  (let [owner (owner-address store)
-        address (account-context/normalize-address (:sub-account-user request))
-        name* (:name request)]
-    (-> (modify-sub-account! store owner address name*)
-        (.then (fn [resp]
-                 (if (response-ok? resp)
-                   (do
-                     (clear-rename-success! store)
-                     (refresh-subaccounts! deps))
-                   (set-management-error!
-                    store
-                    [[[:account-context :subaccounts :renaming-address] nil]]
-                    (response-error-message resp "Subaccount rename failed.")))))
-        (.catch (fn [err]
-                  (set-management-error!
-                   store
-                   [[[:account-context :subaccounts :renaming-address] nil]]
-                   (management-runtime-error-message runtime-error-message err)))))))
-
-(defn- clear-transfer-success!
-  [store]
-  (swap! store
-         (fn [state]
-           (-> state
-               (assoc-in [:account-context :subaccounts :transferring-address] nil)
-               (assoc-in [:account-context :subaccounts :transfer-amount] "")
-               (assoc-in [:account-context :subaccounts :transfer-direction] :deposit)
-               (assoc-in [:account-context :subaccounts :transfer-account] :trading)
-               (assoc-in [:account-context :subaccounts :transfer-account-menu-open?] false)
-               (assoc-in [:account-context :subaccounts :transfer-token] "USDC")
-               (assoc-in [:account-context :subaccounts :transfer-token-menu-open?] false)
-               (assoc-in [:account-context :subaccounts :error] nil)))))
-
-(defn- dispatch-active-user-refresh!
-  [store dispatch!]
-  (when-let [address (account-context/effective-account-address @store)]
-    (dispatch! store nil [[:effects/api-load-user-data address]])))
-
-(defn- transfer-token-label
-  [token]
-  (let [token* (some-> token str str/trim)]
-    (cond
-      (and (seq token*) (str/includes? token* ":"))
-      (first (str/split token* #":" 2))
-
-      (seq token*)
-      token*
-
-      :else
-      "USDC")))
-
-(defn- subaccount-name-for-address
-  [state address]
-  (let [address* (account-context/normalize-address address)]
-    (or (some (fn [row]
-                (when (= address* (subaccount-row-address row))
-                  (some-> (:name row) str str/trim not-empty)))
-              (get-in state [:account-context :subaccounts :rows]))
-        "Sub-Account")))
-
-(defn- transfer-success-toast
-  [state address is-deposit? amount token]
-  (let [subaccount-name (subaccount-name-for-address state address)
-        from-label (if is-deposit? "Master Account" subaccount-name)
-        to-label (if is-deposit? subaccount-name "Master Account")]
-    {:headline "Transfer submitted"
-     :subline (str amount " " (transfer-token-label token)
-                   " from " from-label " to " to-label)}))
-
-(defn- show-transfer-success-toast!
-  [store show-toast! address is-deposit? amount token]
-  (show-toast! store
-               :success
-               (transfer-success-toast @store
-                                       address
-                                       is-deposit?
-                                       amount
-                                       token)))
-
-(def ^:private unified-transfer-dex
-  "spot")
-
-(def ^:private unresolved-spot-token-message
-  "Spot asset details are unavailable. Refresh balances before transferring.")
-
-(defn- spot-wire-token
-  "Wire token id (`NAME:0x<hash>`) for a spot transfer request, or nil.
-
-   Hyperliquid rejects both a bare symbol such as `HYPE` and the bare numeric
-   token index that a `spotClearinghouseState` balance row carries, so an
-   unresolvable token must fail here rather than be signed unqualified. A blank
-   token means the caller never chose one, which only happens on the legacy
-   unified USDC default, so it resolves to USDC."
-  [state token]
-  (if (seq (some-> token str str/trim))
-    (spot-tokens/resolve-with (spot-tokens/resolver state)
-                              {:coin token :token token})
-    (spot-tokens/usdc-wire-token-id state)))
-
-(defn- unified-send-asset-action
-  [owner address is-deposit? wire-token amount]
-  {:type "sendAsset"
-   :destination (if is-deposit? address owner)
-   :sourceDex unified-transfer-dex
-   :destinationDex unified-transfer-dex
-   :token wire-token
-   :amount (str amount)
-   :fromSubAccount (if is-deposit? "" address)})
+  [deps]
+  (management-effects/rename-subaccount! (with-loader deps)))
 
 (defn transfer-subaccount!
-  [{:keys [store
-           request
-           transfer-sub-account!
-           transfer-sub-account-spot!
-           submit-send-asset!
-           dispatch!
-           show-toast!
-           runtime-error-message]
-    :as deps
-    :or {transfer-sub-account! trading-api/transfer-sub-account!
-         transfer-sub-account-spot! trading-api/transfer-sub-account-spot!
-         submit-send-asset! trading-api/submit-send-asset!
-         dispatch! (fn [_store _ctx _effects] nil)
-         show-toast! (fn [_store _kind _message] nil)
-         runtime-error-message error-message}}]
-  (let [owner (owner-address store)
-        address (account-context/normalize-address (:sub-account-user request))
-        is-deposit? (boolean (:is-deposit request))
-        spot? (= :spot (:account-kind request))
-        unified? (account-context/subaccounts-owner-unified? @store)
-        usd (:usd request)
-        token (:token request)
-        amount (:amount request)
-        amount-display (or (:amount-display request) amount)
-        wire-token (when (or unified? spot?)
-                     (spot-wire-token @store token))
-        submit! (cond
-                  (and (or unified? spot?) (not wire-token))
-                  (js/Promise.resolve
-                   {:status "err" :error unresolved-spot-token-message})
-
-                  unified?
-                  (submit-send-asset! store
-                                      owner
-                                      (unified-send-asset-action owner
-                                                                 address
-                                                                 is-deposit?
-                                                                 wire-token
-                                                                 amount))
-
-                  spot?
-                  (transfer-sub-account-spot! store owner address is-deposit? wire-token amount)
-
-                  :else
-                  (transfer-sub-account! store owner address is-deposit? usd))]
-    (-> submit!
-        (.then (fn [resp]
-                 (if (response-ok? resp)
-                   (do
-                     (clear-transfer-success! store)
-                     (dispatch-active-user-refresh! store dispatch!)
-                     (-> (refresh-subaccounts! deps)
-                         (.then (fn [result]
-                                  (show-transfer-success-toast! store
-                                                                show-toast!
-                                                                address
-                                                                is-deposit?
-                                                                amount-display
-                                                                token)
-                                  result))))
-                   (set-management-error!
-                    store
-                    [[[:account-context :subaccounts :transferring-address] nil]]
-                    (response-error-message resp "Subaccount transfer failed.")))))
-        (.catch (fn [err]
-                  (set-management-error!
-                   store
-                   [[[:account-context :subaccounts :transferring-address] nil]]
-                   (management-runtime-error-message runtime-error-message err)))))))
+  [deps]
+  (management-effects/transfer-subaccount! (with-loader deps)))

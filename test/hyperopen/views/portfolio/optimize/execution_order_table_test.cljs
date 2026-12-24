@@ -41,15 +41,21 @@
            :quantity 2680.5 :delta-notional-usd -8.4}]})
 
 (defn- view
-  [modal-overrides]
-  (execution-tab/execution-tab
-   {:portfolio {:optimizer
-                {:last-successful-run {:result {:labels-by-instrument labels}}
-                 :execution-modal (merge {:open? true :plan plan :phase :staged
-                                          :default-order-type :recommended
-                                          :overrides {} :params {}}
-                                         modal-overrides)
-                 :execution {:status :idle :history []}}}}))
+  ([modal-overrides]
+   (view modal-overrides nil))
+  ([modal-overrides spectate-mode]
+   (execution-tab/execution-tab
+    {:account-context {:spectate-mode spectate-mode}
+     :portfolio {:optimizer
+                 {:last-successful-run {:result {:labels-by-instrument labels}}
+                  :execution-modal (merge {:open? true :plan plan :phase :staged
+                                           :default-order-type :recommended
+                                           :overrides {} :params {}}
+                                          modal-overrides)
+                  :execution {:status :idle :history []}}}})))
+
+(def ^:private spectating
+  {:active? true :address "0x1111111111111111111111111111111111111111"})
 
 (deftest skipped-rows-collapse-out-of-the-order-list-test
   (let [node (view nil)
@@ -97,7 +103,7 @@
                               :execution-disabled? true
                               :disabled-reason :read-only
                               :disabled-message "Spectate Mode is read-only.")
-        node (view {:plan read-only-plan})
+        node (view {:plan read-only-plan} spectating)
         order-list (h/find-by-data-role node "portfolio-optimizer-execution-order-list")
         ewz (h/find-by-data-role node "portfolio-optimizer-execution-order-row-perp-EWZ")]
     (is (= [[:actions/toggle-portfolio-optimizer-execution-row "perp:EWZ"]]

@@ -82,8 +82,14 @@
    :failed "Failed"
    :pending "Not started"})
 
+(defn- status-word
+  [status maybe-sent?]
+  (if (and maybe-sent? (= :failed status))
+    "Not confirmed"
+    (get status-words status "")))
+
 (defn- step-row
-  [index {:keys [id label status detail]}]
+  [index {:keys [id label status detail]} maybe-sent?]
   [:li {:class (into ["flex" "items-start" "gap-3" "px-3.5" "py-3"]
                      (case status
                        :active ["bg-ho-accent-soft/60"]
@@ -96,7 +102,7 @@
     [:span {:class (into ["text-sm" "font-semibold"]
                          (if (= :pending status) ["text-ho-text-secondary"] ["text-ho-text"]))}
      label
-     [:span {:class ["sr-only"]} (str " — " (get status-words status ""))]]
+     [:span {:class ["sr-only"]} (str " — " (status-word status maybe-sent?))]]
     [:span {:class (hidden-unless (seq detail)
                                   (into ["text-xs"]
                                         (if (= :active status)
@@ -107,11 +113,11 @@
 (defn- steps-list
   "The run's steps. Not a live region: re-reading every step on each change
    would bury the one that moved; `step-announcement` speaks that one."
-  [steps]
+  [{:keys [steps maybe-sent?]}]
   [:div {:class ["overflow-hidden" "rounded-xl" "border" "border-ho-border-accent"]
          :data-role "funding-transfer-steps"}
    (into [:ol {:class ["m-0" "list-none" "divide-y" "divide-ho-border-accent-muted" "p-0"]}]
-         (map-indexed (fn [i step] (step-row (inc i) step)))
+         (map-indexed (fn [i step] (step-row (inc i) step maybe-sent?)))
          steps)])
 
 (defn- active-step-text
@@ -160,7 +166,7 @@
      (parts/balance-cards (-> balances
                               (assoc-in [:from :delta] nil)
                               (assoc-in [:to :delta] nil)))
-     (steps-list (:steps evm))
+     (steps-list evm)
      (step-announcement evm)
      (parts/summary-list destination summary)
      (parts/sticky-footer
@@ -191,7 +197,7 @@
           "Check the transaction in your wallet or on the explorer. Transfers from HyperEVM "
           "stay on hold until it confirms; if your wallet shows it was replaced or cancelled, "
           "reload the page to start another.")]]
-   (steps-list (:steps evm))
+   (steps-list evm)
    (tx-link (:tx-url evm))
    (parts/sticky-footer
     [:button {:type "button"
@@ -204,7 +210,8 @@
   "A run that stopped. \"Try again\" is the view-model's `:retry-action`
    (nil when it must not be offered: an outcome that may have moved funds,
    a block, or a draft that no longer submits); \"Back to edit\" is always
-   there and shows why."
+   there and shows why. A run that may have been sent (`:maybe-sent?`) is
+   called not confirmed, never failed."
   [{:keys [evm]}]
   (let [retry (:retry-action evm)
         retry-label (if (= :actions/retry-funding-transfer-capability (first retry))
@@ -213,13 +220,14 @@
     [:div {:class ["space-y-4"]
            :data-role "funding-transfer-failed"
            :replicant/on-render (parts/view-root-hook :failed)}
-     (heading :failed ["text-base" "font-semibold" "text-ho-text"] "Transfer didn't finish")
+     (heading :failed ["text-base" "font-semibold" "text-ho-text"]
+              (if (:maybe-sent? evm) "Transfer not confirmed" "Transfer didn't finish"))
      [:div {:role "alert"
             :class ["rounded-lg" "border" "border-ho-border-sell" "bg-ho-sell-soft/55" "px-3" "py-2.5"
                     "text-xs" "leading-relaxed" "text-ho-sell-tint"]
             :data-role "funding-transfer-error"}
       (or (:error evm) "The transfer didn't go through.")]
-     (steps-list (:steps evm))
+     (steps-list evm)
      (tx-link (:tx-url evm))
      (parts/sticky-footer
       [:button (cond-> {:type "button"

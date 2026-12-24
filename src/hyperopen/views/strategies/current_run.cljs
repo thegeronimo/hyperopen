@@ -6,13 +6,16 @@
   {:not-started "Runner not started"
    :ok "Runner ok"
    :read-error "Runner read error"
-   :journal-error "Runner journal error"})
+   :journal-error "Runner journal error"
+   :send-refused "Orders not sent"
+   :send-error "Runner send error"
+   :fills-lost "Runner stopped"})
 
 (defn- health-line
   [health note]
   [:div {:class ["flex" "flex-wrap" "items-center" "gap-2"] :data-role "strategies-runner-health"}
    (shared/chip {:label (get health-labels health (name (or health :not-started)))
-                 :tone (case health :ok :good (:read-error :journal-error) :bad :neutral)
+                 :tone (case health :ok :good (:read-error :journal-error :send-refused :send-error :fills-lost) :bad :neutral)
                  :data-role "strategies-runner-health-chip"})
    (if note
      [:span {:class ["text-xs" "text-ho-text-secondary"] :data-role "strategies-runner-note"} note]
@@ -264,8 +267,20 @@
    [:div {:class ["ml-auto"]}
     (shared/button {:label label :primary? true :data-role "strategies-pending-action-button" :action action})]])
 
+(defn- approve-control
+  [sleeve-id refusal]
+  [:div {:class ["space-y-2"]}
+   (shared/button {:label "Approve entry"
+                   :primary? true
+                   :disabled? (some? refusal)
+                   :data-role "strategies-approve-entry"
+                   :action [[:actions/strategies-approve-entry sleeve-id]]})
+   (if refusal
+     [:p {:class ["text-xs" "text-ho-warn"] :data-role "strategies-approval-refusal"} refusal]
+     [:div {:class ["hidden"]}])])
+
 (defn- approval-panel
-  [sleeve-id {:keys [state orders-count long-usd short-usd projected-margin-usd window-end-clock answered total]}]
+  [sleeve-id {:keys [state refusal orders-count long-usd short-usd projected-margin-usd window-end-clock answered total]}]
   [:div {:class ["space-y-2" "rounded-lg" "border" "border-ho-warn" "bg-ho-bg" "p-3"]
          :data-role "strategies-entry-approval"}
    [:div {:class ["flex" "flex-wrap" "items-center" "gap-x-4" "gap-y-1" "text-sm" "text-ho-text" "num"]}
@@ -275,10 +290,7 @@
     [:span (str "Projected margin " (shared/format-usd projected-margin-usd))]
     [:span {:data-role "strategies-approval-window"} (str "Window ends " (or window-end-clock "-"))]]
    (if (= :pending state)
-     (shared/button {:label "Approve entry"
-                     :primary? true
-                     :data-role "strategies-approve-entry"
-                     :action [[:actions/strategies-approve-entry sleeve-id]]})
+     (approve-control sleeve-id refusal)
      [:div {:class ["space-y-1" "text-sm" "text-ho-text"]}
       [:div {:data-role "strategies-approval-state"} "Approved"]
       [:div {:class ["text-xs" "text-ho-text-secondary" "num"] :data-role "strategies-approval-progress"}

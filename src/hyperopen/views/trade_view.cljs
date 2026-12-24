@@ -43,6 +43,7 @@
   [:account
    :account-context
    :account-info
+   :account-requests
    :account-tab-modules
    :borrow-lend
    :margin-rec

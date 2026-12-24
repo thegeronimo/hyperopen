@@ -4,6 +4,7 @@
   maximum amount for each modal operation. Pure functions of app state."
   (:require [clojure.string :as str]
             [hyperopen.account.context :as account-context]
+            [hyperopen.account.requests :as account-requests]
             [hyperopen.borrow-lend.model :as model]
             [hyperopen.domain.trading.core :as trading-core]
             [hyperopen.utils.parse :as parse-utils]))
@@ -35,6 +36,12 @@
   account through `:vault-address`."
   [state]
   (account-context/effective-account-address state))
+
+(defn request-under-way?
+  "True while the open dialog, or one that was closed since, waits for its answer."
+  [state]
+  (or (true? (get-in state [:borrow-lend-ui :modal :submitting?]))
+      (account-requests/under-way? state :borrow-lend)))
 
 (defn portfolio-margin?
   [state]

@@ -15,13 +15,21 @@
   background REST pass skips closed store copies, so the grid id is kept in
   `[:vol-range :execution :unpersisted-closes]` until a REST reconciliation
   persists a closed copy (`merge-stream-grid`, `reconcile-targets`,
-  `note-persisted`). Nothing here reads a clock or performs I/O."
+  `note-persisted`). Every write goes through `noting-moves`. Nothing here reads
+  a clock or performs I/O."
   (:require [clojure.string :as str]
+            [hyperopen.account.context :as account-context]
+            [hyperopen.account.moved-rows :as moved-rows]
             [hyperopen.vol-range.application.lifecycle :as lifecycle]
             [hyperopen.vol-range.application.lifecycle-recovery :as recovery]))
 
 (def ^:private grids-path [:vol-range :execution :grids])
 (def ^:private unpersisted-path [:vol-range :execution :unpersisted-closes])
+
+(def moved-cards-path
+  "What is known about the last time the cards of the ladders moved, see
+  `hyperopen.account.moved-rows`."
+  [:vol-range :execution :moved-cards])
 
 (defn- lower [x] (some-> x str str/trim str/lower-case not-empty))
 
@@ -102,3 +110,21 @@
            (contains? (get-in state unpersisted-path) (:grid-id grid)))
     (update-in state unpersisted-path disj (:grid-id grid))
     state))
+
+(defn shown-ladders
+  "The ladders of the selected account that are not closed, in the order of their cards."
+  [state]
+  (let [account (account-context/active-trading-account-address state)]
+    (lifecycle/listed (filter #(= account (grid-account %))
+                              (vals (get-in state grids-path))))))
+
+(def ^:private card-order (comp (partial map :grid-id) shown-ladders))
+
+(defn noting-moves
+  "`write` applied to `state` at `now-ms`. A ladder that closes, that is new or that
+  begins to need attention moves the cards of the others."
+  [state now-ms write]
+  (let [state* (write state)]
+    (cond-> state*
+      (moved-rows/moved? (card-order state) (card-order state*))
+      (update-in moved-cards-path moved-rows/moved now-ms))))

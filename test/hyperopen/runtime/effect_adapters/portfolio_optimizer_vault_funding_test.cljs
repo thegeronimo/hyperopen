@@ -33,7 +33,9 @@
                            :ok (js/Promise.resolve {:status "ok"})
                            :err (js/Promise.resolve {:status "err" :response "Insufficient balance"})
                            :generic (js/Promise.resolve {:status "err" :response "Vault transfer error"})
-                           :throw (js/Promise.reject (js/Error. "network down"))))
+                           :throw (js/Promise.reject (js/Error. "network down"))
+                           :lost (js/Promise.reject (ex-info "No clear answer." {:delivery :unknown}))
+                           :not-sent (js/Promise.reject (ex-info "You are offline." {:delivery :not-sent}))))
                        effect/*now-ms* (fn [] 99)
                        effect/*toast!* (fn [_ kind message] (swap! toasts conj [kind message]))
                        effect/*refresh-vault-equities!* (fn [_ address] (swap! refreshed conj address))
@@ -62,6 +64,20 @@
                    (done)))
           (.catch (async-support/unexpected-error done))))))
 
+(deftest an-attempt-is-taken-up-once-test
+  (async done
+    (let [store (store-with [(row :withdraw "0xb" 30) (row :deposit "0xa" 50)])
+          {:keys [sent toasts bind]} (harness {})]
+      (-> (bind #(js/Promise.all #js [(effect/run-vault-funding-effect nil store)
+                                      (effect/run-vault-funding-effect nil store)]))
+          (.then (fn [_]
+                   (is (= ["0xb" "0xa"] (mapv (comp :vaultAddress second) @sent)))
+                   (is (= :done (get-in @store (conj contracts/ui-vault-funding-run-path :status)))
+                       "the second call leaves the run of the first alone")
+                   (is (= [[:success "Vault funding complete: 2 transfers sent."]] @toasts))
+                   (done)))
+          (.catch (async-support/unexpected-error done))))))
+
 (deftest failed-withdrawal-holds-the-deposits-test
   (async done
     (let [store (store-with [(row :withdraw "0xb" 30) (row :deposit "0xa" 50)])
@@ -84,12 +100,79 @@
           (.then (fn [_]
                    (is (= [["deposit:0xa" :unknown] ["deposit:0xc" :done]] (statuses store))
                        "it may have landed, so it is never queued for a retry")
-                   (is (re-find #"network down" (get-in @store (conj contracts/ui-vault-funding-run-path :rows 0 :error))))
+                   (is (= "network down. Check your vault balance before sending again."
+                          (get-in @store (conj contracts/ui-vault-funding-run-path :rows 0 :error))))
                    (is (= [owner] @refreshed) "holdings are re-read so a re-plan sees what landed")
                    (is (= :partial (get-in @store (conj contracts/ui-vault-funding-run-path :status))))
-                   (is (= :error (ffirst @toasts)))
+                   (is (= [[:error {:headline "1 of 2 vault transfers confirmed"
+                                    :detail "1 could not be confirmed and may have gone through. Open the sheet for details."
+                                    :message "1 could not be confirmed and may have gone through. Open the sheet for details."
+                                    :auto-timeout? false}]]
+                          @toasts)
+                       "the notice stays, because the sheet may be closed")
                    (done)))
           (.catch (async-support/unexpected-error done))))))
+
+(deftest a-withdrawal-nobody-knows-about-holds-the-deposits-test
+  (async done
+    (let [store (store-with [(row :withdraw "0xb" 30) (row :withdraw "0xd" 10) (row :deposit "0xa" 50)])
+          {:keys [sent bind]} (harness {"0xb" :lost "0xd" :err})
+          current #(get-in @store contracts/ui-vault-funding-run-path)]
+      (-> (bind #(effect/run-vault-funding-effect nil store))
+          (.then (fn [_]
+                   (is (= ["0xb" "0xd"] (mapv (comp :vaultAddress second) @sent)) "the deposit may need cash that never came")
+                   (is (= [["withdraw:0xb" :unknown] ["withdraw:0xd" :failed] ["deposit:0xa" :skipped]] (statuses store)))
+                   (is (= :unconfirmed (get-in (current) [:rows 2 :reason])))
+                   (is (= ["withdraw:0xd"] (mapv :row-id (run/retryable-rows (current)))))
+                   (swap! store update-in contracts/ui-vault-funding-run-path run/retry "a2" 2)
+                   (reset! sent [])
+                   (bind #(effect/run-vault-funding-effect nil store))))
+          (.then (fn [_]
+                   (is (= ["0xd"] (mapv (comp :vaultAddress second) @sent)) "the refused withdrawal goes out, still no deposit")
+                   (done)))
+          (.catch (async-support/unexpected-error done))))))
+
+(deftest an-error-after-the-last-transfer-leaves-the-result-alone-test
+  (async done
+    (let [store (store-with [(row :withdraw "0xb" 30) (row :deposit "0xa" 50)])
+          {:keys [toasts bind]} (harness {})]
+      (-> (bind #(binding [effect/*dispatch!* (fn [& _] (throw (js/Error. "boom")))]
+                   (effect/run-vault-funding-effect nil store)))
+          (.then (fn [_]
+                   (is (= {:status :done :error nil}
+                          (select-keys (get-in @store contracts/ui-vault-funding-run-path) [:status :error])))
+                   (is (= [["withdraw:0xb" :done] ["deposit:0xa" :done]] (statuses store)))
+                   (is (= [[:success "Vault funding complete: 2 transfers sent."]] @toasts))
+                   (done)))
+          (.catch (async-support/unexpected-error done))))))
+
+(deftest only-a-transfer-that-was-not-sent-is-retried-test
+  (async done
+    (let [store (store-with [(row :deposit "0xa" 50) (row :deposit "0xc" 20)])
+          {:keys [sent bind]} (harness {"0xa" :lost "0xc" :not-sent})]
+      (-> (bind #(effect/run-vault-funding-effect nil store))
+          (.then (fn [_]
+                   (is (= [["deposit:0xa" :unknown] ["deposit:0xc" :failed]] (statuses store)))
+                   (is (= ["No clear answer." "You are offline."]
+                          (mapv :error (get-in @store (conj contracts/ui-vault-funding-run-path :rows)))))
+                   (swap! store update-in contracts/ui-vault-funding-run-path run/retry "a2" 2)
+                   (reset! sent [])
+                   (bind #(effect/run-vault-funding-effect nil store))))
+          (.then (fn [_]
+                   (is (= ["0xc"] (mapv (comp :vaultAddress second) @sent)))
+                   (done)))
+          (.catch (async-support/unexpected-error done))))))
+
+(deftest a-run-that-breaks-off-does-not-offer-the-transfer-under-way-again-test
+  (let [rows [(row :withdraw "0xb" 30) (row :deposit "0xa" 50) (row :deposit "0xc" 20)]
+        broken-off (-> (run/new-run rows "a1" 1 {:owner owner})
+                       (run/claim "withdraw:0xb")
+                       (run/mark-done "withdraw:0xb")
+                       (run/claim "deposit:0xa")
+                       (run/fail-run "The page broke." 5))]
+    (is (= [:done :unknown :queued] (mapv :status (:rows broken-off))))
+    (is (= "The page broke." (get-in broken-off [:rows 1 :error])))
+    (is (= ["deposit:0xc"] (mapv :row-id (run/retryable-rows broken-off))))))
 
 (deftest stop-skips-what-has-not-started-test
   (async done

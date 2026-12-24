@@ -1,6 +1,7 @@
 (ns hyperopen.views.trading-chart.utils.chart-interop.open-order-overlays-test
   (:require [clojure.string :as str]
-            [cljs.test :refer-macros [deftest is]]
+            [cljs.test :refer-macros [deftest is testing]]
+            [hyperopen.platform :as platform]
             [hyperopen.views.trading-chart.utils.chart-interop :as chart-interop]
             [hyperopen.views.trading-chart.utils.chart-interop.open-order-overlays :as open-order-overlays]
             [hyperopen.views.trading-chart.test-support.fake-dom :as fake-dom]))
@@ -111,6 +112,52 @@
       (fake-dom/click-dom-node! cancel-button))
     (is (= [11] @canceled-oids*))
     (chart-interop/clear-open-order-overlays! chart-obj)))
+
+(defn- cancel-button-of
+  [order on-cancel-order]
+  (let [^js container (fake-dom/make-fake-element "div")
+        nothing (fn [_] nil)
+        time-scale #js {:subscribeVisibleTimeRangeChange nothing
+                        :subscribeVisibleLogicalRangeChange nothing
+                        :subscribeSizeChange nothing}]
+    (chart-interop/sync-open-order-overlays!
+     #js {:chart #js {:timeScale (fn [] time-scale)
+                      :subscribeCrosshairMove nothing
+                      :subscribeClick nothing}
+          :mainSeries #js {:priceToCoordinate identity
+                           :subscribeDataChanged nothing}}
+     container
+     [order]
+     {:document (fake-dom/make-fake-document) :on-cancel-order on-cancel-order})
+    (fake-dom/find-dom-node (aget (.-children container) 0)
+                            (fn [^js node] (= "button" (some-> (.-tagName node) str/lower-case))))))
+
+(deftest each-press-on-the-inline-cancel-counts-once-test
+  (let [now (atom 1000)
+        cancels (atom 0)
+        button (cancel-button-of {:coin "SOL" :oid 11 :side "B" :type "limit" :sz "1.00" :px "60.0"}
+                                 (fn [_] (swap! cancels inc)))
+        after! (fn [ms event-name payload]
+                 (swap! now + ms)
+                 (fake-dom/dispatch-dom-event-with-payload! button event-name payload)
+                 @cancels)
+        pointer-click #js {:detail 1}
+        key-click #js {:detail 0}]
+    (with-redefs [platform/now-ms (fn [] @now)]
+      (testing "all events of a press that is held for long"
+        (is (= [1 1 1 1] [(after! 0 "pointerdown" nil)
+                          (after! 0 "touchstart" nil)
+                          (after! 1 "mousedown" nil)
+                          (after! 3000 "click" pointer-click)])))
+      (testing "the next press, when the first one has cancelled nothing"
+        (is (= [2 2 2] [(after! 3000 "pointerdown" nil)
+                        (after! 80 "click" pointer-click)
+                        (after! 80 "pointerdown" nil)])
+            "and its double click"))
+      (testing "the keyboard, also after a press that was let go elsewhere"
+        (is (= [3 3 4] [(after! 3000 "click" key-click)
+                        (after! 100 "click" key-click)
+                        (after! 3000 "click" key-click)]))))))
 
 (deftest open-order-overlays-stacks-overlapping-tpsl-badges-test
   (let [document (fake-dom/make-fake-document)

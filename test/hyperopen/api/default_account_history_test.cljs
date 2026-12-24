@@ -52,11 +52,10 @@
           (.then (fn [rows]
                    (is (= 3 (count rows)))
                    (is (= [3000 2000 1000] (mapv :time-ms rows)))
-                   (is (= [1000 2001 3001] (mapv #(get % "startTime") @calls)))
-                   (done)))
+                   (is (= [1000 2001 3001] (mapv #(get % "startTime") @calls)))))
           (.catch (fn [err]
-                    (is false (str "Unexpected error: " err))
-                    (done)))
+                    (is false (str "Unexpected error: " err))))
           (.finally
             (fn []
-              (set! hyperopen.api.default/post-info! original-post-info)))))))
+              (set! hyperopen.api.default/post-info! original-post-info)))
+          (.then (fn [_] (done)))))))

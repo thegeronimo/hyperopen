@@ -108,7 +108,7 @@
     (when (and (= "twapStates" (:channel msg))
                (common/message-for-live-user-address? store msg))
       (let [{:keys [rows]} (extract-channel-rows msg :states)]
-        (swap! store assoc-in [:orders :twap-states] rows)))))
+        (swap! store cancel-guard/with-running-twaps rows (platform/now-ms))))))
 
 (defn user-fills-handler
   "Display handler for `userFills`. With `{:on-raw-message f}`, `f` receives

@@ -69,8 +69,9 @@
                   :liquidationPx "424.20" :marginUsed "12.42" :maxLeverage 10
                   :leverage {:type "isolated" :value 10}}
         intent (margin-rec-state/make-intent {:position-key "xyz:TSM|xyz" :coin "xyz:TSM"
-                                              :dex "xyz" :expected-size 0.36
-                                              :target-equity 2000 :source :trade}
+                                              :dex "xyz" :size-before 0 :expected-size 0.36
+                                              :target-equity 2000 :source :trade
+                                              :charged-account {:owner nil :vault nil}}
                                              1780000000000)
         state (-> (unified-state [{:coin "USDC" :total "1000.3" :hold "0.1"}])
                   (assoc :perp-dex-clearinghouse {"xyz" {:assetPositions [{:position position}]}}

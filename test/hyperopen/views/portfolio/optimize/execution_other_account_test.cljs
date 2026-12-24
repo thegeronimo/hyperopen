@@ -77,14 +77,17 @@
                               assoc
                               :execution-disabled? true
                               :disabled-reason :read-only
-                              :disabled-message "Spectate Mode is read-only.")]
+                              :disabled-message account-context/spectate-mode-read-only-message)]
     (is (= {:stale? false
             :stale-message nil
             :arm-disabled? true
-            :arm-disabled-message "Spectate Mode is read-only."
+            :arm-disabled-message account-context/spectate-mode-read-only-message
             :confirm-disabled? true}
+           (judged (watching spectating other-account)))
+        "a plan that can't be sent anyway keeps its own reason")
+    (is (= (held-up execution-account/other-accounts-plan-message)
            (judged spectating))
-        "a plan that can't be sent anyway keeps its own reason")))
+        "until Spectate Mode ends")))
 
 (defn- button
   [node role]

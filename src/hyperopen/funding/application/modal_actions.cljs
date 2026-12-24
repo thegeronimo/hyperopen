@@ -8,8 +8,10 @@
             [hyperopen.funding.domain.assets :as assets-domain]
             [hyperopen.funding.domain.lifecycle :as lifecycle-domain]
             [hyperopen.funding.domain.policy :as policy-domain]
+            [hyperopen.funding.submit-guard :as submit-guard]
             [hyperopen.hyperevm.actions :as hyperevm-actions]
             [hyperopen.hyperevm.domain.balances :as hyperevm-balances]
+            [hyperopen.hyperevm.domain.gas-topup :as gas-topup]
             [hyperopen.hyperevm.domain.tokens :as hyperevm-tokens]
             [hyperopen.hyperevm.domain.transfer-state :as hyperevm-transfer-state]
             [hyperopen.platform :as platform]))
@@ -98,11 +100,28 @@
   [state]
   (hyperevm-tokens/linked-tokens (get-in state [:spot :meta])))
 
+(defn- with-awaited-gas-topup
+  "`modal` with the gas top-up that is still to arrive, also when it was sent from a dialog
+  that has been closed since. That one is looked up each time: a dialog that is saved with
+  it must not hold on to it."
+  [state modal]
+  (let [topup (:transfer-gas-topup modal)
+        own (when-not (:from-closed-dialog? topup) topup)
+        awaited (when-not (gas-topup/under-way? own)
+                  (gas-topup/awaited state (account-context/owner-address state)))]
+    (assoc modal :transfer-gas-topup (if awaited
+                                       (assoc awaited :from-closed-dialog? true)
+                                       own))))
+
 (defn- modal-state
+  "The dialog, tied to its account. Every command that saves the dialog starts from here."
   [state]
-  (modal-state/normalize-modal-state
-   {:stored-modal (get-in state funding-modal-path)
-    :normalize-anchor-fn normalize-anchor}))
+  (->> (modal-state/normalize-modal-state
+        {:stored-modal (get-in state funding-modal-path)
+         :normalize-anchor-fn normalize-anchor})
+       (with-awaited-gas-topup state)
+       (transfer-commands/with-own-accounts state)
+       (submit-guard/of-its-account state)))
 
 (defn funding-modal-view-model
   [state]
@@ -154,6 +173,10 @@
          open-legacy-funding-modal
          submit-funding-send)
 
+(defn- opened
+  [state effects]
+  (submit-guard/opened-for-this-account state funding-modal-path effects))
+
 (defn- command-deps
   []
   {:modal-state modal-state
@@ -201,7 +224,8 @@
   ([state send-context anchor]
    (open-funding-send-modal state send-context anchor nil))
   ([state send-context anchor opener-data-role]
-   (modal-commands/open-funding-send-modal (command-deps) state send-context anchor opener-data-role)))
+   (opened state
+           (modal-commands/open-funding-send-modal (command-deps) state send-context anchor opener-data-role))))
 
 (defn open-funding-deposit-modal
   ([state]
@@ -209,7 +233,8 @@
   ([state anchor]
    (open-funding-deposit-modal state anchor nil))
   ([state anchor opener-data-role]
-   (modal-commands/open-funding-deposit-modal (command-deps) state anchor opener-data-role)))
+   (opened state
+           (modal-commands/open-funding-deposit-modal (command-deps) state anchor opener-data-role))))
 
 (defn open-funding-transfer-modal
   ([state]
@@ -219,7 +244,8 @@
   ([state anchor opener-data-role]
    (open-funding-transfer-modal state anchor opener-data-role nil))
   ([state anchor opener-data-role transfer-context]
-   (transfer-commands/open-funding-transfer-modal (command-deps) state anchor opener-data-role transfer-context)))
+   (opened state
+           (transfer-commands/open-funding-transfer-modal (command-deps) state anchor opener-data-role transfer-context))))
 
 (defn open-funding-withdraw-modal
   ([state]
@@ -227,7 +253,8 @@
   ([state anchor]
    (open-funding-withdraw-modal state anchor nil))
   ([state anchor opener-data-role]
-   (modal-commands/open-funding-withdraw-modal (command-deps) state anchor opener-data-role)))
+   (opened state
+           (modal-commands/open-funding-withdraw-modal (command-deps) state anchor opener-data-role))))
 
 (defn- open-legacy-funding-modal
   [state legacy-kind]
@@ -347,21 +374,28 @@
   [state now-ms]
   (transfer-commands/capacity-refresh-index (command-deps) state now-ms))
 
+(defn- guarded-submit
+  [submit state]
+  (submit-guard/submit-effects state
+                               funding-modal-path
+                               (modal-state state)
+                               #(submit (command-deps) state)))
+
 (defn submit-funding-send
   [state]
-  (modal-commands/submit-funding-send (command-deps) state))
+  (guarded-submit modal-commands/submit-funding-send state))
 
 (defn submit-funding-transfer
   [state]
-  (transfer-commands/submit-funding-transfer (command-deps) state))
+  (guarded-submit transfer-commands/submit-funding-transfer state))
 
 (defn submit-funding-withdraw
   [state]
-  (modal-commands/submit-funding-withdraw (command-deps) state))
+  (guarded-submit modal-commands/submit-funding-withdraw state))
 
 (defn submit-funding-deposit
   [state]
-  (modal-commands/submit-funding-deposit (command-deps) state))
+  (guarded-submit modal-commands/submit-funding-deposit state))
 
 (defn set-funding-modal-compat
   [state modal]

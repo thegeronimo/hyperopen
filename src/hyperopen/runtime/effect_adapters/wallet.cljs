@@ -1,7 +1,10 @@
 (ns hyperopen.runtime.effect-adapters.wallet
   (:require [nexus.registry :as nxr]
+            [hyperopen.account.requests :as account-requests]
             [hyperopen.account.spectate-mode-links :as spectate-mode-links]
             [hyperopen.platform :as platform]
+            [hyperopen.platform.time-limit :as time-limit]
+            [hyperopen.runtime.effect-adapters.order :as order-adapters]
             [hyperopen.runtime.state :as runtime-state]
             [hyperopen.telemetry :as telemetry]
             [hyperopen.wallet.agent-lockbox :as agent-lockbox]
@@ -74,16 +77,24 @@
        (fn? (.-then value))))
 
 (defn- dispatch-after-success-actions!
-  [store actions]
+  "Continues with what the user had pressed, when this is still the account that it was
+  pressed for and the computer did not sleep in between."
+  [store pressed-for pressed-at-ms actions]
   (when (and (seq actions)
              (= :ready (get-in @store [:wallet :agent :status])))
-    (nxr/dispatch store nil (vec actions))))
+    (if-let [refusal (or (account-requests/refusal @store pressed-for)
+                         (when (time-limit/interrupted? pressed-at-ms (platform/now-ms))
+                           time-limit/interrupted-message))]
+      (order-adapters/show-order-feedback-toast! store :error refusal)
+      (nxr/dispatch store nil (vec actions)))))
 
 (defn unlock-agent-trading
   ([_ store]
    (unlock-agent-trading nil store nil))
   ([_ store payload]
    (let [after-success-actions (:after-success-actions payload)
+         pressed-for (account-requests/for-this-account @store {})
+         pressed-at-ms (platform/now-ms)
          unlock-result (agent-runtime/unlock-agent-trading!
                         {:store store
                          :normalize-storage-mode agent-session/normalize-storage-mode
@@ -96,9 +107,10 @@
                          :runtime-error-message agent-runtime/runtime-error-message})]
      (if (promise-like? unlock-result)
        (-> unlock-result
-           (.then (fn [result]
-                    (dispatch-after-success-actions! store after-success-actions)
-                    result)))
+           (.then (fn [unlocked?]
+                    (when unlocked?
+                      (dispatch-after-success-actions! store pressed-for pressed-at-ms after-success-actions))
+                    unlocked?)))
        unlock-result))))
 
 (defn- set-wallet-copy-feedback!

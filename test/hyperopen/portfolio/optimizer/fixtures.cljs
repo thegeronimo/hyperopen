@@ -480,3 +480,9 @@
                     (defaults/default-optimizer-ui-state))
           (assoc-in contracts/optimizer-path optimizer-state))
       overrides))))
+
+(defn nothing-open!
+  "The exchange says that an account has neither open orders nor TWAPs."
+  [_address venues]
+  (js/Promise.resolve {:orders-by-venue (zipmap venues (repeat []))
+                       :twap-history []}))

@@ -71,3 +71,50 @@
         "a reload carries the pending request")
     (is (nil? (get-in (journal/decode-run-rows-with-requests [run-row]) [:runs "r" :flatten-requested?])))
     (is (= {} (journal/attempt-counts [run-row] "r")))))
+
+(def entering
+  {:id "r" :sleeve-id "s" :strategy-id :x :strategy-version 1 :provenance :live :state :entering :cycle-start-ms 0
+   :intents {:entry [{:cloid "0xa" :coin "xyz:A" :side :buy :size 1 :kind :entry}
+                     {:cloid "0xb" :coin "xyz:B" :side :sell :size 2 :kind :entry}]
+             :trim [{:cloid "0xc" :coin "xyz:A" :side :sell :size 0.5 :kind :trim :reduce-only? true}]}
+   :orders {"0xa" {:cloid "0xa" :coin "xyz:A" :side :buy :size 1 :kind :entry :status :filled :filled-size 1}}})
+
+(deftest attempts-without-an-answer-test
+  (let [row-of (fn [run] (second (journal/run-row run 1)))
+        attempt (fn [kind nonce cloids] (second (journal/attempt-row {:run-id "r" :kind kind :nonce nonce :cloids cloids :at-ms nonce})))
+        rows [(row-of entering) (attempt :entry 5 ["0xa" "0xb"]) (attempt :trim 7 ["0xc"]) (attempt :exit 9 ["0xz"])]
+        unanswered (:unanswered (journal/read-journal rows "r"))]
+    (is (= {"0xb" [:entry :unknown "xyz:B" :sell 2 0 5]
+            "0xc" [:trim :unknown "xyz:A" :sell 0.5 0 7]}
+           (into {} (map (fn [[cloid o]] [cloid ((juxt :kind :status :coin :side :size :filled-size :sent-at-ms) o)])) unanswered)))
+    (testing "a reload shows them, and keeps the answers the run already has"
+      (let [orders (get-in (journal/decode-run-rows-with-requests rows) [:runs "r" :orders])]
+        (is (= {"0xa" :filled "0xb" :unknown "0xc" :unknown}
+               (into {} (map (fn [[cloid o]] [cloid (:status o)])) orders)))))
+    (testing "the run the guards see is the stored one"
+      (is (= #{"0xa"} (set (keys (get-in (journal/read-journal rows "r") [:run :orders]))))))
+    (testing "an ended run and a paper run stay as they are"
+      (doseq [run [(assoc entering :state :reconciled) (assoc entering :provenance :paper)]]
+        (is (= #{"0xa"} (set (keys (get-in (journal/decode-run-rows-with-requests (assoc rows 0 (row-of run))) [:runs "r" :orders])))))))))
+
+(deftest attempts-that-cannot-be-read-are-counted-test
+  (let [row-of (fn [run] (second (journal/run-row run 1)))
+        attempt (fn [value] (second (journal/attempt-row (merge {:run-id "r" :nonce 5 :at-ms 5} value))))
+        unreadable (fn ([rows] (:unreadable-attempts (journal/read-journal (into [(row-of entering)] rows) "r"))))
+        entry (attempt {:kind :entry :cloids ["0xa" "0xb"]})]
+    (is (= 0 (unreadable [])))
+    (is (= 0 (unreadable [entry (attempt {:kind :trim :cloids ["0xc"]}) (attempt {:kind :exit :cloids ["0xz"]})
+                          (attempt {:kind :flatten :cloids ["0xy"]}) (attempt {:kind :cancel :oids [1]})])))
+    (testing "a damaged row, or one that does not say what it sent"
+      (doseq [row [(assoc entry :edn "{") (assoc entry :edn "7") (dissoc entry :edn)
+                   (attempt {:kind :entry :cloids []}) (attempt {:kind :entry :cloids ["0xb" "0xunknown"]})
+                   (attempt {:kind :other :cloids ["0xb"]}) (attempt {:cloids ["0xb"]})]]
+        (is (= 1 (unreadable [row])) (pr-str (:edn row)))))
+    (testing "a row that lost its kind is recognised by its name"
+      (is (= 1 (unreadable [{:record-id "r/attempt/9"}])))
+      (is (= 0 (unreadable [{:record-id "r2/attempt/9"} {:record-id "r/exit/9" :kind :step :run-id "r"}]))))
+    (testing "attempts without a readable run"
+      (is (= 1 (:unreadable-attempts (journal/read-journal [entry] "r")))))
+    (testing "a reload marks the run"
+      (is (= 1 (get-in (journal/decode-run-rows-with-requests [(row-of entering) (assoc entry :edn "{")]) [:runs "r" :unreadable-attempts])))
+      (is (nil? (get-in (journal/decode-run-rows-with-requests [(row-of entering) entry]) [:runs "r" :unreadable-attempts]))))))

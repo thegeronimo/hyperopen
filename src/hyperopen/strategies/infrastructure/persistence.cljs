@@ -12,6 +12,7 @@
             [cljs.spec.alpha :as s]
             [hyperopen.platform.indexed-db :as idb]
             [hyperopen.strategies.contracts :as contracts]
+            [hyperopen.strategies.domain.settings :as settings]
             [hyperopen.strategies.domain.validate :as validate]
             [hyperopen.strategies.infrastructure.journal :as journal]))
 
@@ -102,6 +103,58 @@
                          [id (encode id contracts/sleeve-schema-version now-ms sleeve)])
                        sleeves)
                  opts)))
+
+(defn- read-sleeve! [sleeve-id opts]
+  (-> (idb/get-json! idb/strategies-sleeves-store sleeve-id opts)
+      (.then (fn [row] (when row (read-row valid-sleeve? row))))))
+
+(defn load-sleeve!
+  "Promise of the stored sleeve, or nil when there is none that can be read."
+  ([sleeve-id] (load-sleeve! sleeve-id {}))
+  ([sleeve-id opts] (.catch (read-sleeve! sleeve-id opts) (fn [_] nil))))
+
+(defn- joined!
+  "Promise of `sleeve` as it is to be stored: whole when it is new, else the
+  stored one with what the tab changed. Rejects for one that is gone."
+  [sleeve before opts]
+  (if (nil? before)
+    (js/Promise.resolve sleeve)
+    (-> (read-sleeve! (:id sleeve) opts)
+        (.then (fn [stored]
+                 (if stored
+                   (settings/with-changes stored before sleeve)
+                   (throw (js/Error. "This strategy is no longer stored. Reload the page."))))))))
+
+(defn- open-run-of? [ids run]
+  (and (contains? (set ids) (:sleeve-id run))
+       (not (contracts/terminal-run-state? (:state run)))))
+
+(defn- remove-sleeves!
+  "Delete the rows of `ids`. Rejects when the journal holds an open run of one
+  of them: only its sleeve closes the positions of a run."
+  [ids opts]
+  (-> (journal/load-runs! opts)
+      (.then (fn [{:keys [runs]}]
+               (if (some #(open-run-of? ids %) (vals runs))
+                 (throw (js/Error. "This strategy has an open run and was not removed. Remove it once the run has ended."))
+                 (js/Promise.all (into-array (map #(idb/delete-key! idb/strategies-sleeves-store % opts) ids))))))))
+
+(defn persist-changes!
+  "Write what a tab changed, as `settings/changes` describes it, and leave
+  everything else as it is stored, so that a tab with an old copy does not
+  bring old settings back. Callers hold one lock for all sleeves."
+  ([changes now-ms] (persist-changes! changes now-ms {}))
+  ([{:keys [sleeves before removed]} now-ms opts]
+   (-> (js/Promise.all (into-array (map (fn [[id sleeve]] (joined! sleeve (get before id) opts)) sleeves)))
+       (.then (fn [joined]
+                (when (seq joined)
+                  (idb/put-many-committed! idb/strategies-sleeves-store
+                                           (mapv (fn [{:keys [id] :as sleeve}]
+                                                   [id (encode id contracts/sleeve-schema-version now-ms sleeve)])
+                                                 joined)
+                                           opts))))
+       (.then (fn [_] (when (seq removed) (remove-sleeves! removed opts))))
+       (.then (fn [_] true)))))
 
 (defn persist-documents!
   "Make the documents store hold exactly `documents` (`{[id version]

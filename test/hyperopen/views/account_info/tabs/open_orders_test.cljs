@@ -365,6 +365,8 @@
         button-classes (hiccup/node-class-set action-button)]
     (is (some? action-button))
     (is (contains? (set (hiccup/collect-strings cancel-cell)) "Cancel"))
+    (is (= 101 (get-in action-button [1 :replicant/key]))
+        "The focus goes with the order and does not pass to the one that moves up.")
     (is (contains? button-classes "inline-flex"))
     (is (not (contains? button-classes "btn")))
     (is (not (contains? button-classes "btn-spectate")))))

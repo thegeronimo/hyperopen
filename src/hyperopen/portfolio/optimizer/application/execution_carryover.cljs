@@ -64,6 +64,15 @@
       (assoc o :coin (str dex* ":" coin))
       o)))
 
+(defn- cloid
+  [o]
+  (or (:cloid o) (get-in o [:order :cloid])))
+
+(defn- with-cloid-of
+  [o other]
+  (cond-> o
+    (and (nil? (cloid o)) (some? (cloid other))) (assoc :cloid (cloid other))))
+
 (defn open-order-rows
   "Every open order the app currently knows about, merged across ALL live sources —
    no single source is complete:
@@ -72,7 +81,8 @@
    - [:orders :open-orders-snapshot-by-dex]  per-dex snapshots (carry cloid; bare coins
                                               namespaced with their dex)
    - [:webdata2 :openOrders]           webData2 stream
-   Deduped by oid (first source wins)."
+   Deduped by oid: the first source wins, and takes the client id from a later one when
+   it has none itself."
   [state]
   (let [flat (rows-from-open-orders-value (get-in state [:orders :open-orders]))
         snapshot (rows-from-open-orders-value (get-in state [:orders :open-orders-snapshot]))
@@ -81,13 +91,15 @@
                               (rows-from-open-orders-value rows)))
                        (get-in state [:orders :open-orders-snapshot-by-dex]))
         wd2 (rows-from-open-orders-value (get-in state [:webdata2 :openOrders]))]
-    (:out (reduce (fn [{:keys [seen out] :as acc} row]
-                    (let [oid (order-oid row)]
+    (:out (reduce (fn [{:keys [index-by-oid out] :as acc} row]
+                    (let [oid (order-oid row)
+                          index (get index-by-oid oid)]
                       (cond
                         (nil? oid) acc
-                        (contains? seen oid) acc
-                        :else {:seen (conj seen oid) :out (conj out row)})))
-                  {:seen #{} :out []}
+                        (some? index) (update-in acc [:out index] with-cloid-of row)
+                        :else {:index-by-oid (assoc index-by-oid oid (count out))
+                               :out (conj out row)})))
+                  {:index-by-oid {} :out []}
                   (concat flat snapshot by-dex wd2)))))
 
 (defn known-open-oids

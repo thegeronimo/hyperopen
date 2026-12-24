@@ -274,12 +274,12 @@
          200
          (prop/for-all [ledger-statuses (gen/vector ledger-status-gen 1 15)
                         factor (gen/elements [0.25 0.5 0.75])]
-           (let [ledger-rows* (ledger-rows ledger-statuses)
-                 plan-rows (mapv (fn [row]
+           (let [plan-rows (mapv (fn [row]
                                    (assoc row :status :ready :quantity 2
                                           :delta-notional-usd 1000
                                           :intent {:quantity 2}))
-                                 ledger-rows*)
+                                 (ledger-rows ledger-statuses))
+                 ledger-rows* (mapv #(assoc %1 :status %2) plan-rows ledger-statuses)
                  live-ids (set (keep #(when (contains? live-statuses (:status %)) (:row-id %))
                                      ledger-rows*))
                  restaged (execution/build-restaged-plan {:rows plan-rows :summary {}}
@@ -288,7 +288,8 @@
                  kept-ids (set (map :row-id (:rows restaged)))]
              (and (empty? (filter live-ids kept-ids))
                   (= kept-ids (set (remove live-ids (map :row-id plan-rows))))
-                  (= (count kept-ids) (get-in restaged [:summary :ready-count]))))))]
+                  (= (count (filter #{:failed :blocked} ledger-statuses))
+                     (get-in restaged [:summary :ready-count]))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (def ^:private digits-gen

@@ -48,6 +48,50 @@
     (is (false? (:removable? (home-sleeve holding))))
     (is (true? (:removable? (home-sleeve ended))))))
 
+(def ^:private on-the-second-account
+  {:id "r1" :sleeve-id sleeve-id :strategy-id :weekend-reversal :state :holding :provenance :live :cycle-start-ms 1
+   :account {:address at/sub-address :kind :subaccount :vault-address at/sub-address}})
+
+(deftest screens-name-the-account-of-the-open-run-test
+  (let [state (assoc-in (with-sleeve) [:strategies :runs "r1"] on-the-second-account)
+        ended (assoc-in state [:strategies :runs "r1" :state] :reconciled)
+        header-label (fn [state] (get-in (vm/current-run-model state sleeve-id saturday-11 false) [:header :account-label]))
+        home-label (fn [state] (-> (vm/home-model state saturday-11) :strategies first :sleeves first :account-label))]
+    (is (= ["Weekend" "Main account"] (mapv header-label [state ended])))
+    (is (= ["Weekend" "Main account"] (mapv home-label [state ended])))
+    (testing "the settings show the account of the next run and say that the open one stays"
+      (is (= "Main account" (:account-label (vm/settings-model state sleeve-id))))
+      (is (= "The open run stays on Weekend. A change here applies to the next run."
+             (:account-note (vm/settings-model state sleeve-id))))
+      (is (nil? (:account-note (vm/settings-model ended sleeve-id))))
+      (is (nil? (:account-note (vm/settings-model (update-in state [:strategies :runs "r1"] dissoc :account) sleeve-id)))
+          "a run without an account of its own follows the setting"))))
+
+(deftest a-removal-names-the-account-to-connect-test
+  (let [state (-> (with-sleeve)
+                  (assoc-in [:strategies :runs "r1"] on-the-second-account)
+                  (assoc-in [:account-context :subaccounts :rows] []))
+        pressed (at/apply-effects state (actions/remove-sleeve state sleeve-id))]
+    (is (= "This run is still open and may hold positions on 0x2222…2222. Connect that account, press Flatten and wait until the run has ended, then remove the sleeve."
+           (:remove-error (vm/settings-model pressed sleeve-id))))))
+
+(deftest a-refused-removal-names-the-way-out-test
+  (let [with-run (fn [state run-state]
+                   (assoc-in state [:strategies :runs "r1"]
+                             {:id "r1" :sleeve-id sleeve-id :strategy-id :weekend-reversal :state run-state :provenance :paper :cycle-start-ms 1}))
+        pressed (fn [state] (at/apply-effects state (actions/remove-sleeve state sleeve-id)))
+        error-of (fn [state] (:remove-error (vm/settings-model state sleeve-id)))
+        open (with-run (with-sleeve) :holding)]
+    (is (nil? (error-of open)) "nothing is said before the button is pressed")
+    (is (= "This run is still open and may hold positions. Press Flatten and wait until the run has ended, then remove the sleeve."
+           (error-of (pressed open))))
+    (is (= "This run has closed its positions and waits for its result. Arm the sleeve until the run has ended, then remove the sleeve."
+           (error-of (pressed (with-run (with-sleeve) :flat)))))
+    (testing "the message follows the state it was written for"
+      (is (= "Pause the sleeve before you remove it."
+             (error-of (-> (pressed open) (with-run :aborted) (assoc-in [:strategies :sleeves sleeve-id :armed?] true)))))
+      (is (nil? (error-of (-> (pressed open) (with-run :aborted))))))))
+
 (deftest current-run-model-test
   (let [model (vm/current-run-model (with-sleeve) sleeve-id saturday-11)
         header (:header model)]
@@ -184,6 +228,11 @@
     (is (= :pending (:state approval)))
     (is (= [2 1000 1000] ((juxt :orders-count :long-usd :short-usd) approval)))
     (is (= "Sat 12:00 ET" (:window-end-clock approval)))
+    (is (nil? (:refusal approval)))
+    (doseq [gate-status [:off-in-build :not-armed]]
+      (is (= "Placing orders is switched off. This entry cannot be approved."
+             (get-in (vm/current-run-model (live-state {:state :entry-pending}) sleeve-id saturday-11 false gate-status) [:approval :refusal]))
+          (name gate-status)))
     (is (false? (:show-orders? model)))
     (is (= :on (get-in model [:header :gate-status]))))
   (let [approval (:approval (vm/current-run-model (live-state {:state :entering :orders live-orders})
@@ -204,7 +253,11 @@
     (is (true? (:show-orders? model)))
     (is (= [10 100.5 50 :filled] ((juxt :order-filled :order-avg-px :order-cost-bps :order-status) nvda)))
     (is (= [-2 99.5 50 :resting] ((juxt :order-filled :order-avg-px :order-cost-bps :order-status) tsla)))
-    (is (= [nil nil nil nil] ((juxt :order-filled :order-avg-px :order-cost-bps :order-status) mu)))))
+    (is (= [nil nil nil nil] ((juxt :order-filled :order-avg-px :order-cost-bps :order-status) mu)))
+    (testing "an order that never left is not shown as filled"
+      (let [orders (-> live-orders (assoc-in ["c1" :status] :not-sent) (assoc-in ["c1" :filled-size] 0))
+            table (:table (vm/current-run-model (live-state {:state :entering :orders orders}) sleeve-id saturday-11 false :on))]
+        (is (= [0 :not-sent] ((juxt :order-filled :order-status) (first table))))))))
 
 (deftest current-run-model-gate-residual-and-detail-path-test
   (is (nil? (get-in (vm/current-run-model (with-sleeve) sleeve-id saturday-11 false :on) [:header :gate-status])))
@@ -217,8 +270,9 @@
                                (live-state {:state :exit-submitted :unpriced ["xyz:NVDA" "xyz:MU"]})
                                sleeve-id saturday-11 false :on))))
     (is (= 1 (:residual-count (vm/current-run-model
-                               (live-state {:state :exit-submitted :venue-positions {"xyz:NVDA" 3 "xyz:MU" 0}})
-                               sleeve-id saturday-11 false :on))))
+                               (live-state {:state :exit-submitted :orders live-orders :venue-positions {"xyz:NVDA" 3 "xyz:MU" 5}})
+                               sleeve-id saturday-11 false :on)))
+        "a position the run did not open is not counted")
     (is (nil? (:residual-count (vm/current-run-model (live-state {:state :exit-submitted}) sleeve-id saturday-11 false :on))))
     (is (nil? (:residual-count (vm/current-run-model
                                 (live-state {:state :holding :unpriced ["xyz:NVDA"]}) sleeve-id saturday-11 false :on)))))

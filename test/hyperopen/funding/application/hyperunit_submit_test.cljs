@@ -262,8 +262,7 @@
             :show-toast! (fn [_store kind message]
                            (swap! toasts conj [kind message]))}))
           (.then (fn [resp]
-                   (is (= [[:error "Deposit failed: sync submitter failure"]]
-                          resp))
+                   (is (nil? resp))
                    (is (= false (get-in @store [:funding-ui :modal :submitting?])))
                    (is (= "Deposit failed: sync submitter failure"
                           (get-in @store [:funding-ui :modal :error])))

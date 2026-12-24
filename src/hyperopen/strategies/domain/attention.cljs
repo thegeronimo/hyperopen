@@ -6,7 +6,8 @@
   the run under `:attention` so it is journaled with it. A missed exit
   resumes by itself while it is less than `resume-ttl-ms` late; past that
   the run holds under `:held-step` until the user confirms, and the step id
-  goes into `:confirmed-steps` so the hold is not raised again.")
+  goes into `:confirmed-steps` so the hold is not raised again."
+  (:require [clojure.string :as str]))
 
 (def resume-ttl-ms
   "How late a missed exit may be and still resume without the user."
@@ -56,10 +57,12 @@
   (some? (:held-step run)))
 
 (defn needs-hold?
-  "A missed exit that is past the automatic resume and not yet confirmed."
+  "A missed exit that is past the automatic resume and not yet confirmed. One
+  that the runner has given up has nothing to confirm."
   [run step status now-ms]
   (and (= :exit (:kind step))
        (= :missed status)
+       (not= :fills-lost (:runner-health run))
        (resume-expired? step now-ms)
        (not (confirmed? run step))
        (not (held? run))))
@@ -102,7 +105,42 @@
   (note run :missed-entry now-ms
         (str "The " (name (:id step)) " window was missed while the browser was away; this weekend's run was skipped and nothing was entered.")))
 
+(defn note-earlier-orders
+  [run now-ms]
+  (note run :unreadable-records now-ms
+        "Earlier records show that this run may have sent orders. Check the account for open positions, the run will not close them."))
+
+(defn note-unrecorded
+  "Name the `markets` whose positions stay open because the records do not
+  say whether the run opened them."
+  [run markets now-ms]
+  (cond-> run
+    (seq markets)
+    (note :unreadable-records now-ms
+          (str "Some records of this run cannot be read, so it is not certain which positions it opened. These were left open: "
+               (str/join ", " markets) ". Close them yourself if you do not want to keep them."))))
+
 (defn note-flatten-exhausted
   [run now-ms limit]
   (note run :flatten-exhausted now-ms
         (str "Flatten stopped after " limit " passes with something still open. Press Flatten again.")))
+
+(def flatten-lapses-after-ms
+  "How long after its press or its last pass a Flatten still goes on. A page
+  that was closed or a computer that slept takes it up much later, and what
+  is open by then may be the user's own."
+  (* 10 60 1000))
+
+(defn flatten-lapsed?
+  [run now-ms]
+  (let [active-at-ms (or (:flatten-active-at-ms run) (:flatten-requested-at-ms run) now-ms)]
+    (> (- now-ms active-at-ms) flatten-lapses-after-ms)))
+
+(defn end-lapsed-flatten
+  "No further pass until the user presses Flatten again."
+  [run now-ms]
+  (let [text "Flatten was interrupted before it was done. Press Flatten again to close what is still open."]
+    (-> run
+        (assoc :flatten-requested? false :flatten-passes (max 1 (or (:flatten-passes run) 0)))
+        (note :flatten-exhausted now-ms text)
+        (log :flatten :lapsed now-ms text))))

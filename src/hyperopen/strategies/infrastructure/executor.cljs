@@ -17,22 +17,27 @@
   The refusal seam runs before any read and again immediately before HTTP.
   Opening orders need the execution gate; reduce-only closes, trims, cancels
   and flatten do not. Delivery `:not-sent` leaves the intents without an
-  outcome: a later pass may send them unless an attempt row was already
-  committed for them (a refusal at the final guard, or a deadline that
-  elapsed after signing), in which case the journal guard before the next
-  send refuses them for good. `:unknown` marks them unknown so nothing is
-  ever re-sent without a venue read."
+  outcome, so a later pass may send them, unless their attempt was already
+  written down (a refusal at the final guard, or a deadline that elapsed
+  after signing): then they are recorded as `:not-sent` and never tried
+  again. `:unknown` marks them unknown so nothing is ever re-sent without a
+  venue read."
   (:require [clojure.string :as str]
             [hyperopen.api.endpoints.account.portfolio :as portfolio-endpoints]
             [hyperopen.api.endpoints.orders :as order-endpoints]
             [hyperopen.api.trading.order-result :as order-result]
+            [hyperopen.platform.time-limit :as time-limit]
             [hyperopen.strategies.contracts :as contracts]
+            [hyperopen.strategies.domain.holdings :as holdings]
             [hyperopen.strategies.domain.live-cycle :as live-cycle]
             [hyperopen.strategies.domain.orders :as orders]
+            [hyperopen.strategies.domain.settings :as settings]
+            [hyperopen.strategies.domain.settlement :as settlement]
+            [hyperopen.strategies.infrastructure.info-budget :as budget]
             [hyperopen.strategies.infrastructure.reads :as reads]
             [hyperopen.strategies.infrastructure.wire :as wire]))
 
-(def action-deadline-ms 30000)
+(def action-deadline-ms settlement/order-lifetime-ms)
 
 (defn- now [deps] ((:now-ms! deps)))
 
@@ -54,45 +59,61 @@
       (not (or (= address owner) (contains? (set (map lower (:subaccounts live))) address))) :account/not-owned
       :else nil)))
 
+(defn- lateness-check
+  "A question for right before a send: whether the pass that began at
+  `began-at-ms`, else now, took so long that its numbers are too old to send
+  by. The answer is the refusal, or nil."
+  [deps began-at-ms]
+  (let [since-ms (or began-at-ms (now deps))]
+    #(when (time-limit/interrupted? since-ms (now deps)) :run/too-late)))
+
 (defn closes-only?
   "The gate is skipped only when the caller says so and every intent is in
   fact reduce-only."
   [reduce-only? intents]
   (and (true? reduce-only?) (seq intents) (every? :reduce-only? intents) true))
 
+(defn entry-send-guard
+  "Why an entry or trim must not leave for the run as the journal holds it
+  right now, or nil. Asked right before HTTP: by then delivery has committed
+  this send's own attempt row, so only the run's state, the flatten latch,
+  attempts that cannot be read, every copy of the settings under `:sleeves`
+  (given for orders that open positions) and, when `now-ms` is given, the
+  window of the `intents` of `kind` are judged."
+  ([{:keys [run unreadable-attempts sleeves]}]
+   (cond
+     (nil? run) :run/missing
+     (not (contains? #{:entry-approved :entering} (:state run))) :run/stale
+     (live-cycle/flatten-latched? run) :run/flattening
+     (pos? (or unreadable-attempts 0)) :run/unreadable
+     :else (some settings/entry-refusal sleeves)))
+  ([{:keys [run] :as journaled} kind intents now-ms]
+   (or (entry-send-guard journaled)
+       (when-not (live-cycle/sendable? run kind intents now-ms) :run/too-late))))
+
 (defn entry-guard
   "Why `intents` must not be sent for the run as the journal holds it right
-  now, or nil: the run is gone or no longer entering, or a cloid already has
-  an order record or a committed send attempt."
-  [{:keys [run attempted-cloids]} intents]
-  (cond
-    (nil? run) :run/missing
-    (not (contains? #{:entry-approved :entering} (:state run))) :run/stale
-    (live-cycle/flatten-latched? run) :run/flattening
-    (some #(or (contains? (:orders run) (:cloid %))
-               (contains? (or attempted-cloids #{}) (:cloid %)))
-          intents) :run/already-sent
-    :else nil))
-
-(defn entry-send-guard
-  "The check repeated right before HTTP: by then delivery has committed this
-  send's own attempt row, so only the run's state and the flatten latch are
-  judged."
-  [{:keys [run]}]
-  (cond
-    (nil? run) :run/missing
-    (not (contains? #{:entry-approved :entering} (:state run))) :run/stale
-    (live-cycle/flatten-latched? run) :run/flattening
-    :else nil))
+  now, or nil: what `entry-send-guard` refuses, or a cloid that already has an
+  order record or a committed send attempt."
+  ([{:keys [run attempted-cloids] :as journaled} intents]
+   (or (entry-send-guard journaled)
+       (when (some #(or (contains? (:orders run) (:cloid %))
+                        (contains? (or attempted-cloids #{}) (:cloid %)))
+                   intents)
+         :run/already-sent)))
+  ([journaled kind intents now-ms]
+   (or (entry-guard journaled intents)
+       (entry-send-guard journaled kind intents now-ms))))
 
 (defn exit-guard
   "Why no closing pass may be sent for the run as the journal holds it right
-  now, or nil."
+  now, or nil. A run that never sent an entry order has nothing to close."
   [{:keys [run]}]
   (cond
     (nil? run) :run/missing
     (not= :exit-submitted (:state run)) :run/stale
     (some? (:held-step run)) :run/held
+    (not (holdings/entry-sent? run)) :run/nothing-entered
     :else nil))
 
 (defn flatten-guard
@@ -103,6 +124,7 @@
     (nil? run) :run/missing
     (contracts/terminal-run-state? (:state run)) :run/ended
     (not (live-cycle/flatten-latched? run)) :run/not-requested
+    (not (holdings/flatten-may-close? run)) :run/nothing-held
     :else nil))
 
 (defn- barrier [deps request-kind]
@@ -166,12 +188,13 @@
 (defn read-books!
   "Promise of `{:markets :snapshots}` for `coins` on `dex` (fresh l2 books
   only: pricing an order needs no trade read, and books cost a tenth of the
-  weight)."
+  weight). An order waits for them, so they go before the reads of replays."
   [deps {:keys [dex coins depth-window-bps run-id step-id]}]
   (reads/read-step! (:post-info! deps)
                     {:run-id run-id :step-id (or step-id :execute) :kind :snapshot :mode :live
                      :dex dex :coins coins :depth-window-bps (or depth-window-bps 10)
                      :books-only? true
+                     :acquire! budget/acquire-first!
                      :at-ms (now deps)}))
 
 (defn read-dex-index!
@@ -205,25 +228,32 @@
              :rejected {:status :rejected :filled-size 0 :error (:reason leg)}
              {:status :unknown :filled-size 0 :error (some-> (:reason leg) name)}))))
 
-(defn- outcomes-for [intents {:keys [delivery body error nonce http-status]} at-ms]
+(defn- same-outcome [intents status {:keys [delivery error nonce]} at-ms]
+  (mapv (fn [intent] {:cloid (:cloid intent) :status status :filled-size 0 :error error
+                      :sent-at-ms at-ms :mid-at-send (:mid-at-send intent) :nonce nonce
+                      :delivery delivery})
+        intents))
+
+(defn- outcomes-for [intents {:keys [delivery body nonce http-status] :as result} recorded? at-ms]
   (case delivery
     :response (let [{:keys [leg-results]} (order-result/normalize-order-response intents body)]
                 (mapv (fn [intent leg] (assoc (leg->outcome intent leg at-ms) :nonce nonce :http-status http-status))
                       intents leg-results))
-    :unknown (mapv (fn [intent] {:cloid (:cloid intent) :status :unknown :filled-size 0 :error error
-                                 :sent-at-ms at-ms :mid-at-send (:mid-at-send intent) :nonce nonce
-                                 :delivery :unknown})
-                   intents)
+    :unknown (same-outcome intents :unknown result at-ms)
+    :not-sent (if recorded? (same-outcome intents :not-sent result at-ms) [])
     []))
 
 (defn send-intents!
   "Send one order action for `intents` and resolve to `{:delivery :outcomes
   :error :phase}`. `:refused` names a refusal found before or during the
-  send; refused and not-sent intents get no outcome. `:before-send-guard!`,
-  when given, is asked once more right before HTTP (a Promise of a refusal
-  reason or nil) so a journal change during the reads still stops the send."
-  [deps {:keys [intents asset-ids account reduce-only? run-id kind before-send-guard!]}]
+  send; intents that did not leave get an outcome only when their attempt was
+  written down. `:before-send-guard!`, when given, is asked once more right
+  before HTTP (a Promise of a refusal reason or nil) so a journal change
+  during the reads still stops the send. `:too-late` is the `lateness-check` of
+  the pass, asked at the same moment."
+  [deps {:keys [intents asset-ids account reduce-only? run-id kind before-send-guard! too-late]}]
   (let [live ((:live! deps))
+        too-late (or too-late (lateness-check deps nil))
         reduce-only? (closes-only? reduce-only? intents)
         action (wire/order-action asset-ids intents)
         guard! (or before-send-guard! (fn [] (js/Promise.resolve nil)))]
@@ -235,32 +265,40 @@
       (js/Promise.resolve {:delivery :not-sent :refused :wire/invalid :outcomes []})
 
       :else
-      (let [expires-after (+ (now deps) action-deadline-ms)]
+      (let [expires-after (+ (now deps) action-deadline-ms)
+            stopped-by (atom nil)
+            recorded? (atom false)]
         (-> ((:send! deps)
              action
              {:expires-after expires-after
               :vault-address (:vault-address account)
               :on-send-attempt! (fn [{:keys [nonce]}]
-                                  ((:commit-attempt! deps)
-                                   {:run-id run-id :kind kind :nonce nonce :expires-after-ms expires-after
-                                    :cloids (mapv :cloid intents) :at-ms (now deps)}))
+                                  (reset! recorded? true)
+                                  (-> ((:commit-attempt! deps)
+                                       {:run-id run-id :kind kind :nonce nonce :expires-after-ms expires-after
+                                        :cloids (mapv :cloid intents)
+                                        :orders (mapv #(select-keys % [:cloid :coin :side :size :reduce-only?]) intents)
+                                        :at-ms (now deps)})
+                                      (.catch (fn [e] (reset! recorded? false) (throw e)))))
               :before-send! (fn [_]
                               (-> (guard!)
                                   (.then (fn [guarded]
-                                           (and (nil? guarded)
-                                                (nil? (refusal ((:live! deps)) account reduce-only?)))))))})
+                                           (reset! stopped-by (or guarded (too-late) (refusal ((:live! deps)) account reduce-only?)))
+                                           (nil? @stopped-by)))))})
             (.then (fn [{:keys [delivery error phase] :as result}]
                      {:delivery delivery
+                      :refused @stopped-by
                       :error error
                       :phase phase
-                      :outcomes (outcomes-for intents result (now deps))}))
+                      :outcomes (outcomes-for intents result @recorded? (now deps))}))
             (.catch (fn [e] {:delivery :not-sent :error (error-text e) :outcomes []})))))))
 
 (defn execute-entry!
   "Price `intents` from fresh books and send them. Resolves to
   `{:outcomes :books :markets :delivery :refused :error}`."
   [deps {:keys [intents account dex cap-bps depth-window-bps run-id kind reduce-only? before-send-guard!]}]
-  (let [live ((:live! deps))
+  (let [too-late (lateness-check deps nil)
+        live ((:live! deps))
         reduce-only? (closes-only? reduce-only? intents)
         refused (refusal live account reduce-only?)]
     (if refused
@@ -275,7 +313,7 @@
                            asset-ids (wire/asset-ids dex-index markets)]
                        (-> (send-intents! deps {:intents priced :asset-ids asset-ids :account account
                                                 :reduce-only? reduce-only? :run-id run-id :kind kind
-                                                :before-send-guard! before-send-guard!})
+                                                :before-send-guard! before-send-guard! :too-late too-late})
                            (.then (fn [sent]
                                     (assoc sent :books snapshots :markets markets
                                            :unpriced (vec (remove (set (map :coin priced)) coins)))))))))
@@ -291,12 +329,14 @@
       (.catch (fn [e] (assoc sent :intents intents :read nil :read-error (error-text e))))))
 
 (defn execute-exit!
-  "One closing pass: read the account, size reduce-only closes from the
-  venue's positions at the widened cap, send, then read the account again.
+  "One closing pass: read the account, close what the run opened as far as
+  the venue still shows it, reduce-only at the widened cap, then read the
+  account again.
   Resolves to `{:intents :outcomes :read {:positions :open-orders :books}
   :refused :error}`."
-  [deps {:keys [document run account dex depth-window-bps now-ms]}]
-  (let [live ((:live! deps))
+  [deps {:keys [document run account dex depth-window-bps now-ms began-at-ms]}]
+  (let [too-late (lateness-check deps began-at-ms)
+        live ((:live! deps))
         refused (refusal live account true)
         address (:address account)
         coins (vec (keys (:markets run)))]
@@ -315,7 +355,8 @@
                          asset-ids (wire/asset-ids dex-index markets)]
                      (-> (if (seq intents)
                            (send-intents! deps {:intents intents :asset-ids asset-ids :account account
-                                                :reduce-only? true :run-id (:id run) :kind :exit})
+                                                :reduce-only? true :run-id (:id run) :kind :exit
+                                                :too-late too-late})
                            (js/Promise.resolve {:delivery :not-sent :outcomes []}))
                          (.then (fn [sent] (read-after-send deps sent intents address dex snapshots)))))))
           (.catch (fn [e] {:error (error-text e) :intents [] :outcomes []}))))))
@@ -327,8 +368,9 @@
   flatten attempts, else the run's pass count) so a repeated pass never
   reuses one. Never consults the execution gate. Resolves to
   `{:cancelled :intents :outcomes :read :refused :error}`."
-  [deps {:keys [run account dex cap-bps depth-window-bps now-ms cloid-index]}]
-  (let [live ((:live! deps))
+  [deps {:keys [run account dex cap-bps depth-window-bps now-ms cloid-index began-at-ms]}]
+  (let [too-late (lateness-check deps began-at-ms)
+        live ((:live! deps))
         refused (refusal live account true)
         address (:address account)
         coins (vec (keys (:markets run)))]
@@ -353,6 +395,7 @@
                      (-> (if cancel
                            ((:send! deps) cancel {:expires-after (+ (now deps) action-deadline-ms)
                                                   :vault-address (:vault-address account)
+                                                  :before-send! (fn [_] (js/Promise.resolve (nil? (too-late))))
                                                   :on-send-attempt! (fn [{:keys [nonce]}]
                                                                       ((:commit-attempt! deps)
                                                                        {:run-id (:id run) :kind :cancel :nonce nonce
@@ -361,7 +404,8 @@
                          (.then (fn [cancel-result]
                                   (-> (if (seq closes)
                                         (send-intents! deps {:intents closes :asset-ids asset-ids :account account
-                                                             :reduce-only? true :run-id (:id run) :kind :flatten})
+                                                             :reduce-only? true :run-id (:id run) :kind :flatten
+                                                             :too-late too-late})
                                         (js/Promise.resolve {:delivery :not-sent :outcomes []}))
                                       (.then (fn [sent]
                                                (read-after-send deps (assoc sent :cancelled (:delivery cancel-result))
@@ -381,15 +425,59 @@
    :oid (field row :oid)
    :dir (field row :dir)})
 
+(def ^:private incomplete-fills-text "the list of fills is not complete")
+
+(defn fills-lost?
+  "True for the error of a read that will never tell what the orders did,
+  because the exchange no longer has their fills."
+  [err]
+  (true? (:fills-lost? (ex-data err))))
+
+(defn- read-fill-rows!
+  "Promise of every row of the account's fills from `start-ms` to `end-ms`. The
+  exchange answers with the oldest ones, `settlement/fills-per-read` at most, so
+  reading goes on from the time of the last one until an answer is not full.
+  Rejects when the list cannot be read in full."
+  [deps address {:keys [start-ms end-ms]}]
+  (let [time-of #(number-of (field % :time))]
+    (letfn [(read-from! [earlier from-ms]
+              (-> (order-endpoints/request-user-fills-by-time! (:post-info! deps) address
+                                                               {:start-ms from-ms :end-ms end-ms :aggregate? false}
+                                                               (barrier deps [:fills from-ms end-ms]))
+                  (.then (fn [rows]
+                           (when-not (sequential? rows)
+                             (throw (js/Error. "the answer is not a list of fills")))
+                           (let [last-ms (transduce (keep time-of) max from-ms rows)]
+                             (cond
+                               (< (count rows) settlement/fills-per-read) (into earlier rows)
+                               (= from-ms last-ms) (throw (js/Error. incomplete-fills-text))
+                               :else (read-from! (into earlier (remove #(= last-ms (time-of %))) rows) last-ms)))))))]
+      (read-from! [] start-ms))))
+
 (defn read-fills!
   "Promise of the account's fills between `start-ms` and `end-ms`, newest
   last, as `{:coin :px :size :usd :side :time-ms :closed-pnl :fee :cloid}`."
-  [deps {:keys [address dex start-ms end-ms]}]
-  (-> (order-endpoints/request-user-fills-by-time! (:post-info! deps) address
-                                                   {:start-ms start-ms :end-ms end-ms :aggregate? false}
-                                                   (barrier deps :fills))
-      (.then (fn [payload]
-               (->> (when (sequential? payload) payload)
-                    (mapv #(fill-of % dex))
-                    (sort-by :time-ms)
-                    vec)))))
+  [deps {:keys [address dex] :as params}]
+  (.then (read-fill-rows! deps address params)
+         (fn [rows] (vec (sort-by :time-ms (map #(fill-of % dex) rows))))))
+
+(defn- settled-by-fills!
+  "Reads on to the present: when there are as many fills since the orders as the
+  exchange keeps, the ones of the orders may be gone."
+  [deps {:keys [address dex]} [window orders]]
+  (.then (read-fill-rows! deps address (update window :end-ms max (now deps)))
+         (fn [rows]
+           (when (>= (count rows) settlement/fills-kept)
+             (throw (ex-info incomplete-fills-text {:fills-lost? true})))
+           (settlement/records orders (mapv #(fill-of % dex) rows)))))
+
+(defn read-settled!
+  "Promise of a record for each of the `unsettled` orders of the account at
+  `address`, from its fills. Rejects when these cannot be read in full."
+  [deps {:keys [unsettled] :as params}]
+  (-> (js/Promise.all (into-array (map #(settled-by-fills! deps params %) (settlement/by-window unsettled))))
+      (.then (fn [answers] (into [] cat (array-seq answers))))
+      (.catch (fn [e]
+                (throw (ex-info (str "It is not certain what the last orders did, their fills could not be read ("
+                                     (error-text e) ")")
+                                (or (ex-data e) {})))))))

@@ -7,6 +7,7 @@
             [hyperopen.strategies.fixtures :as fx]
             [hyperopen.strategies.infrastructure.journal :as journal]
             [hyperopen.strategies.live-run-actions :as live-run-actions]
+            [hyperopen.strategies.application.inbox-model :as inbox-model]
             [hyperopen.strategies.application.sleeves :as sleeves]
             [hyperopen.strategies.registry :as registry]
             [hyperopen.strategies.run-actions :as run-actions]))
@@ -148,7 +149,8 @@
   (let [{:keys [sunday-20-00]} fx/january
         run (-> (signal-taken-run)
                 (assoc :state :exit-submitted :exit-attempt 0 :positions {(first coins) 1.0}
-                       :orders {} :intents {}))
+                       :orders {"0xe" {:cloid "0xe" :coin (first coins) :side :buy :size 1.0 :kind :entry :status :filled :filled-size 1.0}}
+                       :intents {}))
         state (base-state {:runs {(:id run) run} :busy #{sleeve-id}})
         intents (live-cycle/exit-intents fx/document run (:positions run) signal-books sunday-20-00)
         {:keys [effects]} (run-action state live-run-actions/exit-pass-applied sleeve-id
@@ -158,15 +160,36 @@
         after (get-in state (conj contracts/runs-path (:id run)))]
     (is (seq intents))
     (is (= :exit-submitted (:state after)))
-    (is (= (count intents) (count (:orders after))) "the sent closes are recorded")
+    (is (= (inc (count intents)) (count (:orders after))) "the sent closes are recorded next to the entry")
     (is (= 1 (:exit-attempt after)) "the next pass takes fresh cloids")
     (is (= :read-error (:runner-health after)))
     (is (re-find #"info unavailable" (:runner-note after)))
+    (testing "closes that were stopped before they left need the user, also after a good read"
+      (let [stopped (mapv (fn [{:keys [cloid]}] {:cloid cloid :status :not-sent :filled-size 0 :error "Timed out before sending."}) intents)
+            {:keys [effects]} (run-action (base-state {:runs {(:id run) run} :busy #{sleeve-id}})
+                                          live-run-actions/exit-pass-applied sleeve-id
+                                          {:intents intents :outcomes stopped :delivery :not-sent :error "Timed out before sending."
+                                           :read {:positions (:positions run) :open-orders [] :books signal-books}})
+            after (get-in (committed-run state effects) (conj contracts/runs-path (:id run)))]
+        (is (= [:send-refused "exit: Timed out before sending."] ((juxt :runner-health :runner-note) after)))
+        (is (= :closes-refused (:kind (inbox-model/pending-action after))))))
     (testing "nothing sent and nothing read is a plain refusal"
       (let [{:keys [state]} (run-action (base-state {:runs {(:id run) run} :busy #{sleeve-id}})
                                         live-run-actions/exit-pass-applied sleeve-id {:refused :gate/off :intents [] :outcomes []})]
         (is (empty? (get-in state run-actions/busy-path)))
         (is (= :send-refused (get-in state (conj contracts/runs-path (:id run) :runner-health))))))))
+
+(deftest an-exit-that-waits-for-an-answer-raises-no-alarm-test
+  (let [run (assoc (signal-taken-run) :state :exit-submitted :runner-health :send-refused)
+        {:keys [state effects]} (run-action (base-state {:runs {(:id run) run} :busy #{sleeve-id}})
+                                            live-run-actions/exit-pass-applied sleeve-id
+                                            {:refused :run/awaiting-answers :intents [] :outcomes []})
+        after (get-in state (conj contracts/runs-path (:id run)))]
+    (is (= [] (io effects)))
+    (is (empty? (get-in state run-actions/busy-path)) "the next tick looks again")
+    (is (= [:exit-submitted :ok "Some orders were sent without an answer. Waiting until it is certain what they did."]
+           ((juxt :state :runner-health :runner-note) after)))
+    (is (nil? (inbox-model/pending-action after)))))
 
 (deftest unapproved-entry-skips-at-window-end-test
   (let [{:keys [saturday-12-00]} fx/january
@@ -191,7 +214,7 @@
 (deftest flatten-test
   (let [{:keys [saturday-12-00]} fx/january
         run (signal-taken-run)
-        state (base-state {:runs {(:id run) run}})
+        state (assoc-in (base-state {:runs {(:id run) run}}) contracts/dev-clock-path saturday-12-00)
         {:keys [effects] :as pressed} (flatten-ticked state saturday-12-00)
         [[_ op params]] (io effects)]
     (is (true? (:flatten-requested? (:run pressed))) "the request is journaled before anything is sent")
@@ -306,3 +329,28 @@
             {:keys [effects]} (run-action state run-actions/tick late)
             state (committed-run state effects)]
         (is (= :holding (get-in state (conj contracts/runs-path (:id run) :state))))))))
+
+(deftest a-run-without-an-entry-order-is-ended-by-the-actions-test
+  (let [{:keys [saturday-12-00 sunday-20-00]} fx/january
+        run (signal-taken-run)
+        step (fn [id] (some #(when (= id (:id %)) %) (cycle/timed-steps (:schedule fx/document) anchor)))
+        pending (live-cycle/begin-entry fx/document sleeve run (step :entry) saturday-12-00)
+        state-of (fn [run] (base-state {:runs {(:id run) run}}))
+        ended? (fn [effects step-id]
+                 (let [[[_ op params]] (io effects)]
+                   (= [:commit-run step-id :skipped] [op (:step-id params) (get-in params [:run :state])])))]
+    (testing "the approval is marked, so that the adapter can refuse it"
+      (let [[[_ op params]] (io (:effects (run-action (state-of pending) live-run-actions/approve-entry sleeve-id)))]
+        (is (= [:commit-run true :entry-approved] [op (:approval? params) (get-in params [:run :state])]))))
+    (let [held (-> pending (live-cycle/approve-entry saturday-12-00) (assoc :state :holding) (update :steps-done conj :entry :hold))
+          closing (live-cycle/begin-exit held (step :exit) sunday-20-00)]
+      (testing "the tick ends it instead of closing"
+        (doseq [run [held closing (assoc held :held-step {:step-id :exit :since-ms 1 :overdue-ms 1})]]
+          (is (ended? (:effects (run-action (state-of run) run-actions/tick (+ sunday-20-00 1000))) :exit))))
+      (testing "a pass the journal refused for that reason ends it too"
+        (is (ended? (:effects (run-action (state-of closing) live-run-actions/exit-pass-applied sleeve-id
+                                          {:delivery :not-sent :refused :run/nothing-entered :intents [] :outcomes []}))
+                    :exit)))
+      (testing "with attempts that cannot be read the closing pass runs"
+        (is (= :execute-exit (second (first (io (:effects (run-action (state-of (assoc closing :unreadable-attempts 1))
+                                                                      run-actions/tick (+ sunday-20-00 1000))))))))))))

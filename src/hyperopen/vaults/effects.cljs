@@ -1,12 +1,9 @@
 (ns hyperopen.vaults.effects
   (:require [clojure.string :as str]
-            [hyperopen.account.context :as account-context]
             [hyperopen.platform :as platform]
             [hyperopen.api.promise-effects :as promise-effects]
-            [hyperopen.route-modules :as route-modules]
-            [hyperopen.api.trading :as trading-api]
-            [hyperopen.vaults.application.transfer-state :as vault-transfer-state]
             [hyperopen.vaults.domain.identity :as vault-identity]
+            [hyperopen.vaults.effects.transfer :as transfer]
             [hyperopen.vaults.effects.user-equities :as user-equities]
             [hyperopen.vaults.effects.viewer-ledger :as viewer-ledger-effects]
             [hyperopen.vaults.infrastructure.routes :as vault-routes]))
@@ -560,114 +557,4 @@
                    vault-address))))
     (js/Promise.resolve nil)))
 
-(defn- fallback-exchange-response-error
-  [resp]
-  (or (:error resp)
-      (:message resp)
-      (:response resp)
-      "Unknown exchange error"))
-
-(defn- fallback-runtime-error-message
-  [err]
-  (or (some-> err .-message)
-      (str err)))
-
-(defn- update-vault-transfer-error
-  [state error-text]
-  (-> state
-      (assoc-in [:vaults-ui :vault-transfer-modal :submitting?] false)
-      (assoc-in [:vaults-ui :vault-transfer-modal :error] error-text)))
-
-(defn- set-vault-transfer-error!
-  [store show-toast! error-text]
-  (swap! store update-vault-transfer-error error-text)
-  (show-toast! store :error error-text))
-
-(defn- fetch-and-consume-rejection!
-  [fetch! & args]
-  (when (fn? fetch!)
-    (when-let [request (apply fetch! args)]
-      (when (instance? js/Promise request)
-        (.catch request (fn [_] nil))))))
-
-(defn- submit-mode-label
-  [is-deposit?]
-  (if is-deposit?
-    "Deposit"
-    "Withdraw"))
-
-(defn api-submit-vault-transfer!
-  [{:keys [store
-           request
-           dispatch!
-           submit-vault-transfer!
-           fetch-user-vault-equities!
-           exchange-response-error
-           runtime-error-message
-           show-toast!
-           default-vault-transfer-modal-state]
-    :or {submit-vault-transfer! trading-api/submit-vault-transfer!
-         exchange-response-error fallback-exchange-response-error
-         runtime-error-message fallback-runtime-error-message
-         show-toast! (fn [_store _kind _message] nil)
-         default-vault-transfer-modal-state vault-transfer-state/default-vault-transfer-modal-state}}]
-  (let [state @store
-        spectate-mode-message (account-context/mutations-blocked-message state)
-        address (get-in state [:wallet :address])
-        effective-address (account-context/effective-account-address state)
-        agent-status (get-in state [:wallet :agent :status])
-        vault-address (or (vault-identity/normalize-vault-address (:vault-address request))
-                          (vault-identity/normalize-vault-address (get-in request [:action :vaultAddress])))
-        action (:action request)
-        is-deposit? (true? (:isDeposit action))
-        mode-label (submit-mode-label is-deposit?)]
-    (cond
-      (seq spectate-mode-message)
-      (set-vault-transfer-error! store
-                                 show-toast!
-                                 spectate-mode-message)
-
-      (nil? address)
-      (set-vault-transfer-error! store
-                                 show-toast!
-                                 (str "Connect your wallet before submitting a " (str/lower-case mode-label) "."))
-
-      (not= :ready agent-status)
-      (set-vault-transfer-error! store
-                                 show-toast!
-                                 (case agent-status
-                                   :locked (str "Unlock trading before submitting a " (str/lower-case mode-label) ".")
-                                   :unlocking (str "Awaiting passkey before submitting a " (str/lower-case mode-label) ".")
-                                   (str "Enable trading before submitting a " (str/lower-case mode-label) ".")))
-
-      :else
-      (-> (submit-vault-transfer! store address action)
-          (.then (fn [resp]
-                   (if (= "ok" (:status resp))
-                     (do
-                       (swap! store assoc-in [:vaults-ui :vault-transfer-modal]
-                              (default-vault-transfer-modal-state))
-                       (show-toast! store :success (str mode-label " submitted."))
-                       (when (and (fn? dispatch!) (string? vault-address))
-                         (route-modules/dispatch-route-actions-after-load! store dispatch! (str "/vaults/" vault-address)
-                                                                          [[:actions/load-vault-detail vault-address]])
-                         (route-modules/dispatch-route-actions-after-load! store dispatch! "/vaults"
-                                                                          [[:actions/load-vaults]]))
-                       (when (and (not= :unified (get-in @store [:account :mode]))
-                                  (user-equities/requested-account-active? store effective-address))
-                         (fetch-and-consume-rejection! fetch-user-vault-equities!
-                                                       store
-                                                       effective-address
-                                                       {:priority :high
-                                                        :force-refresh? true}))
-                       resp)
-                     (let [error-text (str/trim (str (exchange-response-error resp)))
-                           message (str mode-label " failed: "
-                                        (if (seq error-text) error-text "Unknown exchange error"))]
-                       (set-vault-transfer-error! store show-toast! message)
-                       resp))))
-          (.catch (fn [err]
-                    (let [error-text (str/trim (str (runtime-error-message err)))
-                          message (str mode-label " failed: "
-                                       (if (seq error-text) error-text "Unknown runtime error"))]
-                      (set-vault-transfer-error! store show-toast! message))))))))
+(def api-submit-vault-transfer! transfer/api-submit-vault-transfer!)

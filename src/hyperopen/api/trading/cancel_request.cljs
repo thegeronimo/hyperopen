@@ -167,3 +167,13 @@
       {:action {:type "twapCancel"
                 :a asset-idx
                 :t twap-id}})))
+
+(def ^:private missing-order-patterns
+  ["already canceled" "already cancelled" "never placed" "or filled"])
+
+(defn missing-order-text?
+  "A cancel error that means the order is no longer resting. It is NOT proof
+  of non-placement or of cancellation: the order may have filled."
+  [text]
+  (let [text* (str/lower-case (or text ""))]
+    (boolean (some #(str/includes? text* %) missing-order-patterns))))

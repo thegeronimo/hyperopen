@@ -37,15 +37,21 @@
            :quantity 2680.5 :delta-notional-usd -8.4}]})
 
 (defn- view
-  [modal-overrides]
-  (execution-tab/execution-tab
-   {:portfolio {:optimizer
-                {:last-successful-run {:result {:labels-by-instrument labels}}
-                 :execution-modal (merge {:open? true :plan plan :phase :staged
-                                          :default-order-type :recommended
-                                          :overrides {} :params {}}
-                                         modal-overrides)
-                 :execution {:status :idle :history []}}}}))
+  ([modal-overrides]
+   (view modal-overrides nil))
+  ([modal-overrides spectate-mode]
+   (execution-tab/execution-tab
+    {:account-context {:spectate-mode spectate-mode}
+     :portfolio {:optimizer
+                 {:last-successful-run {:result {:labels-by-instrument labels}}
+                  :execution-modal (merge {:open? true :plan plan :phase :staged
+                                           :default-order-type :recommended
+                                           :overrides {} :params {}}
+                                          modal-overrides)
+                  :execution {:status :idle :history []}}}})))
+
+(def ^:private spectating
+  {:active? true :address "0x1111111111111111111111111111111111111111"})
 
 (deftest strategy-tiles-are-recommended-market-passive-twap-test
   (let [node (view nil)
@@ -102,7 +108,7 @@
          :disabled-message "Spectate Mode is read-only."))
 
 (deftest read-only-view-keeps-strategy-tiles-interactive-test
-  (let [node (view {:plan read-only-plan})
+  (let [node (view {:plan read-only-plan} spectating)
         band (h/find-by-data-role node "portfolio-optimizer-execution-control-band")
         market (h/find-by-data-role band "portfolio-optimizer-execution-mode-market")
         notice (h/find-by-data-role band "portfolio-optimizer-execution-readonly")
@@ -119,7 +125,7 @@
         "Arm stays blocked — nothing can be sent from a read-only view")))
 
 (deftest read-only-view-keeps-high-cost-passive-fix-clickable-test
-  (let [node (view {:plan read-only-plan :default-order-type :market})
+  (let [node (view {:plan read-only-plan :default-order-type :market} spectating)
         fix (h/find-by-data-role node "portfolio-optimizer-execution-rest-high-cost")]
     (is (some? fix))
     (is (= [[:actions/set-portfolio-optimizer-execution-row-order-type "perp:EWZ" :passive]]

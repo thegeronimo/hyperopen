@@ -23,7 +23,7 @@
                            {:execution-resting-carryover
                             [{:oid 111 :asset-id 7 :coin "ZETA"}
                              {:oid 222 :asset-id 8 :coin "ZEN"}]
-                            :execution-modal {:open? true :plan ready-plan}}}}
+                            :execution-modal {:open? true :phase :armed :plan ready-plan}}}}
         effects (actions/confirm-portfolio-optimizer-execution state)
         [effect-key dispatched] (nth effects 2)]
     (is (= :effects/execute-portfolio-optimizer-plan effect-key))
@@ -33,6 +33,7 @@
 (deftest confirm-execution-without-carryover-omits-cancel-orders-test
   (let [state {:wallet {:agent {:status :ready}}
                :portfolio {:optimizer {:execution-modal {:open? true
+                                                         :phase :armed
                                                          :plan ready-plan}}}}
         [_ dispatched] (nth (actions/confirm-portfolio-optimizer-execution state) 2)]
     (is (not (contains? dispatched :cancel-orders)))))

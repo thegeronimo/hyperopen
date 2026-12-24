@@ -4,6 +4,7 @@
             [hyperopen.router :as router]
             [hyperopen.surface-modules :as surface-modules]
             [hyperopen.trade.layout-actions :as trade-layout-actions]
+            [hyperopen.ui.held-key :as held-key]
             [hyperopen.vaults.infrastructure.routes :as vault-routes]
             [hyperopen.views.agent-trading-recovery-modal :as agent-trading-recovery-modal]
             [hyperopen.views.footer-view :as footer-view]
@@ -164,7 +165,9 @@
                            (when trade-route?
                              ["xl:overflow-y-hidden"]))]
     [:div {:class root-classes
-           :data-parity-id "app-root"}
+           :data-parity-id "app-root"
+           :on {:keydown {:replicant.event/handler held-key/press-once!
+                          :replicant.event/capture true}}}
      (header-view/header-view state)
      (spectate-mode-banner state)
      [:main {:class app-main-classes

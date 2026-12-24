@@ -396,7 +396,8 @@
                                                            :private-key "0xpriv"}))
             :runtime-error-message (fn [err] (str err))})
           (.then
-           (fn [_]
+           (fn [unlocked?]
+             (is (true? unlocked?))
              (is (= :ready (get-in @store [:wallet :agent :status])))
              (is (= "0xagent" (get-in @store [:wallet :agent :agent-address])))
              (is (= 42 (get-in @store [:wallet :agent :last-approved-at])))
@@ -427,7 +428,8 @@
                                          (aset "__hyperopenKnownMessage" true))))
             :runtime-error-message (fn [_] "runtime fallback")})
           (.then
-           (fn [_]
+           (fn [unlocked?]
+             (is (false? unlocked?))
              (is (= :locked (get-in @store [:wallet :agent :status])))
              (is (= "0xagent" (get-in @store [:wallet :agent :agent-address])))
              (is (= "bad unlock" (get-in @store [:wallet :agent :error])))

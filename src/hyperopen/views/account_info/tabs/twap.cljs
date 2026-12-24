@@ -176,8 +176,10 @@
       (subtab-label subtab counts)])])
 
 (defn- terminate-button
+  "Keyed, so that the focus never passes to the button of the TWAP that moves up."
   [row]
   [:button {:type "button"
+            :replicant/key (:twap-id row)
             :class ["inline-flex"
                     "w-full"
                     "justify-start"

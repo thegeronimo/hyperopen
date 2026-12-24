@@ -13,15 +13,23 @@ const role = (page, name) => page.locator(`[data-role='${name}']`);
 async function interceptAccountReads(page) {
   await routeHyperCoreAccountStreams(page);
   await page.route("**/info", async (route) => {
-    const body = route.request().postData() || "";
-    const type = (() => {
+    const { type, vaultAddress } = (() => {
       try {
-        return JSON.parse(body).type;
+        return JSON.parse(route.request().postData() || "");
       } catch {
-        return null;
+        return {};
       }
     })();
     const json = {
+      vaultDetails: {
+        name: "Vault",
+        vaultAddress,
+        leader: "0x5555555555555555555555555555555555555555",
+        leaderCommission: 0,
+        allowDeposits: true,
+        followers: [],
+        relationship: { type: "normal" }
+      },
       userVaultEquities: [{ vaultAddress: VB, equity: "6000", lockedUntilTimestamp: 0 }],
       clearinghouseState: {
         withdrawable: "24180",

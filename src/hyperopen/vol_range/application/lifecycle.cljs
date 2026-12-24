@@ -242,6 +242,21 @@
 
 (defn closed? [grid] (contains? closed-statuses (status grid)))
 
+(defn needs-attention?
+  "The ladder waits for an answer of the exchange or for a decision of the user."
+  [grid]
+  (or (boolean (:recovered? grid))
+      (contains? #{:checking :partially-deployed} (status grid))))
+
+(defn listed
+  "Those of `grids` that are not closed, in the order of their cards: the ones that need
+  attention first, then the newest."
+  [grids]
+  (->> grids
+       (remove closed?)
+       (sort-by (juxt #(if (needs-attention? %) 0 1)
+                      (comp - (fnil identity 0) :created-at-ms)))))
+
 (defn repair-candidates
   "Logical members whose CURRENT leg was definitively not placed. Empty while
   anything is unresolved (a possibly-live order can never be repaired) and

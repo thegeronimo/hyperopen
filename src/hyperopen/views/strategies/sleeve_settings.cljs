@@ -21,7 +21,7 @@
     [:div {:class ["hidden"]}]))
 
 (defn- account-field
-  [sleeve-id selected-address options]
+  [sleeve-id selected-address options note]
   (field "Account"
          (into [:select {:class input-classes
                          :data-role "strategies-account-select"
@@ -31,7 +31,10 @@
                                 :selected (= address selected-address)
                                 :replicant/key address}
                        label]))
-               options)))
+               options)
+         (if note
+           [:p {:class ["text-xs" "text-ho-text-secondary"] :data-role "strategies-account-note"} note]
+           [:div {:class ["hidden"]}])))
 
 (defn- mode-field
   [sleeve-id mode mode-error]
@@ -41,6 +44,8 @@
                           :action [[:actions/strategies-set-sleeve-mode sleeve-id :paper]]})
           (shared/button {:label "Live" :active? (= :live mode) :data-role "strategies-mode-live"
                           :action [[:actions/strategies-set-sleeve-mode sleeve-id :live]]})]
+         [:p {:class ["text-xs" "text-ho-text-secondary"] :data-role "strategies-live-note"}
+          "Give a live strategy an account of its own. Its orders add to or reduce positions you already hold in the same markets."]
          (if mode-error
            [:p {:class ["text-xs" "text-ho-sell-hi"] :role "alert" :data-role "strategies-mode-error"} mode-error]
            [:div {:class ["hidden"]}])))
@@ -75,7 +80,7 @@
                    :data-role "strategies-flatten"
                    :action [[:actions/strategies-flatten sleeve-id]]})
    [:p {:class ["text-xs" "text-ho-text-secondary"]}
-    "Cancels every working order on the dex and closes every position reduce-only. Never waits for the execution gate."]])
+    "Cancels every working order on the dex and closes every position in the strategy's markets, your own included. A run that holds nothing only ends. Never waits for the execution gate."]])
 
 (defn- gate-field
   [gate-status]
@@ -144,9 +149,19 @@
      [:div {:class ["text-xs" "text-ho-text-secondary"]} (or (bounds-text min max) "")]
      (error-line error)]))
 
+(defn- remove-field
+  [sleeve-id remove-error]
+  [:div {:class ["space-y-1"]}
+   (shared/button {:label "Remove sleeve"
+                   :data-role "strategies-remove-sleeve"
+                   :action [[:actions/strategies-remove-sleeve sleeve-id]]})
+   (if remove-error
+     [:p {:class ["text-xs" "text-ho-sell-hi"] :role "alert" :data-role "strategies-remove-error"} remove-error]
+     [:div {:class ["hidden"]}])])
+
 (defn settings-panel
-  [{:keys [sleeve account-options parameters allocated-usd allocated-error mode mode-error armed? can-arm?
-           gate-status can-flatten?]}]
+  [{:keys [sleeve account-options account-note parameters allocated-usd allocated-error mode mode-error armed? can-arm?
+           gate-status can-flatten? remove-error]}]
   (let [sleeve-id (:id sleeve)]
     [:aside {:class ["w-full" "shrink-0" "space-y-4" "rounded-lg" "border" "border-ho-surface" "bg-ho-bg" "p-4" "lg:w-[360px]"]
              :data-role "strategies-sleeve-settings"}
@@ -156,7 +171,7 @@
        (shared/button {:label "Close"
                        :data-role "strategies-close-settings"
                        :action [[:actions/strategies-set-settings-open false]]})]]
-     (account-field sleeve-id (get-in sleeve [:account :address]) account-options)
+     (account-field sleeve-id (get-in sleeve [:account :address]) account-options account-note)
      (mode-field sleeve-id mode mode-error)
      (allocated-field sleeve-id allocated-usd allocated-error)
      (gate-field gate-status)
@@ -166,6 +181,4 @@
             (shared/section-header "Parameters")]
            (map #(parameter-row sleeve-id %))
            parameters)
-     (shared/button {:label "Remove sleeve"
-                     :data-role "strategies-remove-sleeve"
-                     :action [[:actions/strategies-remove-sleeve sleeve-id]]})]))
+     (remove-field sleeve-id remove-error)]))

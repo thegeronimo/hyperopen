@@ -5,6 +5,7 @@
             [hyperopen.api.projections :as api-projections]
             [hyperopen.runtime.effect-adapters :as effect-adapters]
             [hyperopen.runtime.effect-adapters.common :as common]
+            [hyperopen.runtime.effect-adapters.order :as order-adapters]
             [hyperopen.runtime.effect-adapters.vaults :as vault-adapters]
             [hyperopen.vaults.effects :as vault-effects]
             [hyperopen.vaults.infrastructure.list-cache :as vault-list-cache]))
@@ -277,7 +278,8 @@
                       (:exchange-response-error default-deps)))
       (is (identical? common/runtime-error-message
                       (:runtime-error-message default-deps)))
-      (is (nil? ((:show-toast! default-deps) store :info "ignored")))
+      (is (identical? order-adapters/show-order-feedback-toast!
+                      (:show-toast! default-deps)))
 
       (is (= store (:store custom-deps)))
       (is (= request (:request custom-deps)))

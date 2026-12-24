@@ -37,6 +37,15 @@
       (js/BigInt text)
       (js/BigInt "0"))))
 
+(defn- units-in-answer
+  "The amount in `value`. Throws when there is none, because a balance taken for 0 makes
+  everything in the wallet look as if it had just arrived."
+  [value]
+  (let [text (some-> value str str/trim str/lower-case)]
+    (if (and text (re-matches #"^0x[0-9a-f]+$" text))
+      (js/BigInt text)
+      (throw (js/Error. "Your wallet did not tell your balance. Try again in a moment.")))))
+
 (defn read-erc20-balance-units!
   [provider-request! provider token-address owner-address]
   (-> (provider-request! provider
@@ -44,7 +53,7 @@
                          [{:to token-address
                            :data (encode-erc20-balance-of-call-data owner-address)}
                           "latest"])
-      (.then bigint-from-hex)))
+      (.then units-in-answer)))
 
 (defn read-erc20-allowance-units!
   [provider-request! provider token-address owner-address spender-address]

@@ -5,6 +5,7 @@
             [hyperopen.funding.domain.availability :as funding-availability]
             [hyperopen.funding.domain.spot-tokens :as spot-tokens]
             [hyperopen.subaccounts.actions :as subaccounts-actions]
+            [hyperopen.subaccounts.submission :as submission]
             [hyperopen.views.subaccounts-view.management :as management]))
 
 (def ^:private usd-formatter
@@ -399,7 +400,7 @@
         connected? (seq owner-address)
         read-only-message (account-context/mutations-blocked-message state)
         read-only? (some? read-only-message)
-        subaccounts (get-in state [:account-context :subaccounts])
+        subaccounts (submission/shown-subaccounts state)
         rows (vec (or (:rows subaccounts) []))
         selected-address (account-context/selected-subaccount-address state)
         selected-master? (nil? selected-address)

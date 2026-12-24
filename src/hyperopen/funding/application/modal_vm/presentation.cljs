@@ -60,12 +60,14 @@
 (defn- show-status-message?
   "The shell's red status line. Transfer renders its message in the form
    (`transfer-message`), above its sticky submit, so the shell never shows
-   one there."
-  [{:keys [legacy? deposit? withdraw? withdraw-step-amount-entry? mode]} status-message]
+   one there. Deposit tells on its button what the form still needs, so only the
+   error of a submit is shown for it."
+  [{:keys [legacy? deposit? withdraw? withdraw-step-amount-entry? mode error]} status-message]
   (boolean
    (and (seq status-message)
         (not legacy?)
-        (not deposit?)
+        (or (not deposit?)
+            (seq error))
         (not= mode :transfer)
         (or (not withdraw?)
             withdraw-step-amount-entry?))))

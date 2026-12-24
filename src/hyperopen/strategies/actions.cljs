@@ -11,13 +11,13 @@
   the strategies execution gate.
 
   Storage is written only after the persisted sleeves were loaded
-  (`[:strategies :ui :persisted?]`). Persisting replaces the stored set, so a
-  write before the load would delete sleeves saved in an earlier session; a
+  (`[:strategies :ui :persisted?]`), and a write names only what changed; a
   sleeve added before the load is persisted when the load is applied."
   (:require [clojure.string :as str]
             [hyperopen.account.context :as account-context]
             [hyperopen.strategies.application.sleeves :as sleeves]
             [hyperopen.strategies.contracts :as contracts]
+            [hyperopen.strategies.domain.settings :as settings]
             [hyperopen.strategies.domain.validate :as validate]))
 
 (def canonical-route "/strategies")
@@ -93,15 +93,15 @@
   (true? (get-in state persisted-path)))
 
 (defn- persist-effects
-  "The io effect persisting `sleeves-map`, or none before the stored sleeves
-  were loaded."
+  "The io effect persisting what `sleeves-map` changes, or none before the
+  stored sleeves were loaded."
   [state sleeves-map]
   (if (persisted? state)
-    [[:effects/strategies-io :persist-sleeves {:sleeves sleeves-map}]]
+    [[:effects/strategies-io :persist-sleeves (settings/changes (sleeves/sleeves state) sleeves-map)]]
     []))
 
 (defn- save-sleeve-effects
-  "Write `sleeve` into the projection and persist every sleeve."
+  "Write `sleeve` into the projection and persist what changed."
   ([state sleeve] (save-sleeve-effects state sleeve []))
   ([state sleeve extra-path-values]
    (let [all (assoc (sleeves/sleeves state) (:id sleeve) sleeve)]
@@ -167,17 +167,33 @@
                                          [settings-open-path true]]))
     []))
 
-(defn remove-sleeve
+(defn- nested-write
+  "A path-value that sets `[sleeve-id k]` inside the map at `map-path`. State
+  paths hold keywords only, so sleeve ids never appear in a path."
+  [state map-path sleeve-id k value]
+  [map-path (assoc-in (get-in state map-path) [sleeve-id k] value)])
+
+(defn- error-write [state sleeve-id k value] (nested-write state errors-path sleeve-id k value))
+
+(defn- forget-sleeve
   [state sleeve-id]
-  (if (sleeves/sleeve state sleeve-id)
-    (let [remaining (dissoc (sleeves/sleeves state) sleeve-id)
-          selected? (= sleeve-id (get-in state selected-sleeve-path))]
-      (into [[:effects/save-many (cond-> [[contracts/sleeves-path remaining]
-                                          [drafts-path (dissoc (get-in state drafts-path) sleeve-id)]
-                                          [errors-path (dissoc (get-in state errors-path) sleeve-id)]]
-                                   selected? (conj [selected-sleeve-path nil]
-                                                   [settings-open-path false]))]]
-            (persist-effects state remaining)))
+  (let [remaining (dissoc (sleeves/sleeves state) sleeve-id)
+        selected? (= sleeve-id (get-in state selected-sleeve-path))]
+    (into [[:effects/save-many (cond-> [[contracts/sleeves-path remaining]
+                                        [drafts-path (dissoc (get-in state drafts-path) sleeve-id)]
+                                        [errors-path (dissoc (get-in state errors-path) sleeve-id)]]
+                                 selected? (conj [selected-sleeve-path nil]
+                                                 [settings-open-path false]))]]
+          (persist-effects state remaining))))
+
+(defn remove-sleeve
+  "Forget the sleeve. While it is armed or has a run in progress it stays, and
+  the reason is recorded under `:remove`."
+  [state sleeve-id]
+  (if-let [sleeve (sleeves/sleeve state sleeve-id)]
+    (if-let [refusal (sleeves/remove-refusal state sleeve)]
+      [[:effects/save-many [(error-write state sleeve-id :remove refusal)]]]
+      (forget-sleeve state sleeve-id))
     []))
 
 (defn- update-sleeve
@@ -207,12 +223,6 @@
     (update-sleeve state sleeve-id #(assoc % :account account))
     []))
 
-(defn- nested-write
-  "A path-value that sets `[sleeve-id k]` inside the map at `map-path`. State
-  paths hold keywords only, so sleeve ids never appear in a path."
-  [state map-path sleeve-id k value]
-  [map-path (assoc-in (get-in state map-path) [sleeve-id k] value)])
-
 (defn- mode-error-write
   [state sleeve-id value]
   (nested-write state errors-path sleeve-id :mode value))
@@ -232,7 +242,6 @@
       (into [[:effects/save-many [(mode-error-write state sleeve-id nil)]]]
             (update-sleeve state sleeve-id #(assoc % :mode mode*))))))
 
-(defn- error-write [state sleeve-id k value] (nested-write state errors-path sleeve-id k value))
 (defn- draft-write [state sleeve-id k value] (nested-write state drafts-path sleeve-id k value))
 (defn- draft-path [sleeve-id k] (conj drafts-path sleeve-id k))
 
@@ -337,6 +346,7 @@
   Unreadable stored records are reported as the load error."
   [state {:keys [sleeves documents runs unreadable]}]
   (let [current (sleeves/sleeves state)
+        stored (or sleeves {})
         stored-documents (into {} (map (fn [[k document]] [k (assoc document :origin :imported)])) documents)
         registry (merge stored-documents (get-in state registry-documents-path))
         all-runs (merge (or runs {}) (get-in state contracts/runs-path))
@@ -344,8 +354,8 @@
         (sleeves/upgrade-sleeves (-> state
                                      (assoc-in registry-documents-path registry)
                                      (assoc-in contracts/runs-path all-runs))
-                                 (merge (or sleeves {}) current))
-        unsaved? (or (seq (remove #(contains? (or sleeves {}) %) (keys current)))
+                                 (merge stored current))
+        unsaved? (or (seq (remove #(contains? stored %) (keys current)))
                      (seq upgraded))]
     (cond-> [[:effects/save-many
               [[registry-documents-path registry]
@@ -354,7 +364,7 @@
                [persisted-path true]
                [load-error-path (when (seq unreadable)
                                   (str (count unreadable) " stored Strategies record(s) could not be read."))]]]]
-      unsaved? (conj [:effects/strategies-io :persist-sleeves {:sleeves merged}]))))
+      unsaved? (conj [:effects/strategies-io :persist-sleeves (settings/changes stored merged)]))))
 
 (defn apply-persisted-error
   "Record why stored sleeves could not be loaded. Storage stays unwritten so

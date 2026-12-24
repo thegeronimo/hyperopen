@@ -4,7 +4,9 @@
   click never waits on the lazy :funding_modal module."
   (:require [clojure.string :as str]
             [hyperopen.account.context :as account-context]
-            [hyperopen.api.trading :as trading-api]))
+            [hyperopen.account.requests :as account-requests]
+            [hyperopen.api.trading :as trading-api]
+            [hyperopen.funding.submit-outcome :as submit-outcome]))
 
 (defn submit-funding-repay
   "Repays a Hyperliquid spot/portfolio-margin borrow for `token` (the spot token
@@ -28,7 +30,8 @@
 (defn api-submit-funding-repay!
   "Submits a `borrowLend` repay L1 action. The action map is pre-built by the
    `submit-funding-repay` action; here we resolve the signing owner and, when a
-   subaccount is selected, route the action to it via `:vault-address`."
+   subaccount is selected, route the action to it via `:vault-address`. An error while
+   the outcome is shown is not taken for a failed repayment."
   [{:keys [store
            request
            dispatch!
@@ -53,20 +56,25 @@
       (show-toast! store :error "Connect your wallet before repaying.")
 
       :else
-      (-> (submit-borrow-lend! store address action options)
-          (.then (fn [resp]
-                   (if (= "ok" (:status resp))
-                     (do
-                       (show-toast! store :success "Repay submitted.")
-                       (refresh-after-funding-submit! store dispatch! refresh-address)
-                       resp)
-                     (let [error-text (str/trim (str (exchange-response-error resp)))
-                           message (str "Repay failed: "
-                                        (if (seq error-text) error-text "Unknown exchange error"))]
-                       (show-toast! store :error message)
-                       resp))))
-          (.catch (fn [err]
-                    (let [error-text (str/trim (str (runtime-error-message err)))
-                          message (str "Repay failed: "
-                                       (if (seq error-text) error-text "Unknown runtime error"))]
-                      (show-toast! store :error message))))))))
+      (.then (submit-borrow-lend! store address action options)
+             (fn [resp]
+               (if (= "ok" (:status resp))
+                 (do
+                   (show-toast! store :success "Repay submitted.")
+                   (refresh-after-funding-submit! store dispatch! refresh-address)
+                   account-requests/carried-out)
+                 (let [error-text (str/trim (str (exchange-response-error resp)))
+                       message (str "Repay failed: "
+                                    (if (seq error-text) error-text "Unknown exchange error"))]
+                   (show-toast! store :error (submit-outcome/lasting-toast message))
+                   nil)))
+             (fn [err]
+               (show-toast! store
+                            :error
+                            (submit-outcome/lasting-toast
+                             (submit-outcome/error-sentence "Repay failed: "
+                                                            (runtime-error-message err)
+                                                            err)))
+               (when (account-requests/outcome-unknown? err)
+                 (refresh-after-funding-submit! store dispatch! refresh-address)
+                 account-requests/carried-out))))))

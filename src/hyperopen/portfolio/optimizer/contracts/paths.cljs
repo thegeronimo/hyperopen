@@ -72,6 +72,8 @@
 (def execution-abort-requested-path (conj execution-path :abort-requested?))
 (def execution-persistence-error-path (conj execution-path :persistence-error))
 (def execution-resting-carryover-path (conj optimizer-path :execution-resting-carryover))
+(def execution-sent-path (conj optimizer-path :execution-sent))
+(def execution-working-twaps-path (conj optimizer-path :execution-working-twaps))
 (def tracking-path (conj optimizer-path :tracking))
 (def tracking-error-path (conj tracking-path :error))
 (def optimizer-ui-path [:portfolio-ui :optimizer])
@@ -203,6 +205,8 @@
    :optimizer/execution-abort-requested execution-abort-requested-path
    :optimizer/execution-persistence-error execution-persistence-error-path
    :optimizer/execution-resting-carryover execution-resting-carryover-path
+   :optimizer/execution-sent execution-sent-path
+   :optimizer/execution-working-twaps execution-working-twaps-path
    :optimizer/tracking tracking-path
    :optimizer/tracking-error tracking-error-path
    :optimizer-ui/root optimizer-ui-path

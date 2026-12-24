@@ -95,11 +95,23 @@
 
 (deftest send-needs-a-sendable-plan-test
   (let [blocked (actions/portfolio-optimizer-vault-funding-command
-                 (assoc-in (with-amount (base-state) "100") [:vaults :user-equities-for-address] nil) :confirm now)]
+                 (assoc-in (with-amount (base-state) "100") [:vaults :user-equities-for-address] nil) :confirm now)
+        cash-only (assoc-in (with-amount (base-state) "100") (conj contracts/ui-vault-funding-path :include-existing?) false)]
     (is (= [[:effects/save (conj contracts/ui-vault-funding-path :error) "Loading your vault holdings…"]] blocked)
-        "holdings must be known before existing deposits can count"))
+        "holdings must be known before existing deposits can count")
+    (is (= blocked (actions/portfolio-optimizer-vault-funding-command
+                    (assoc-in cash-only [:vaults :user-equities-for-address] nil) :confirm now))
+        "and before a plan that leaves them alone, so that a second one can be told from the first")
+    (is (= [:effects/run-portfolio-optimizer-vault-funding]
+           (last (actions/portfolio-optimizer-vault-funding-command cash-only :confirm now))))
+    (is (= [:effects/run-portfolio-optimizer-vault-funding]
+           (last (actions/portfolio-optimizer-vault-funding-command
+                  (assoc-in cash-only [:vaults :loading :user-equities?] true) :confirm now)))
+        "the holdings on hand do while they are read again, which happens every minute"))
   (is (= [] (actions/portfolio-optimizer-vault-funding-command (with-amount (base-state) "100") :review now))
-      "there is no review step any more"))
+      "there is no review step any more")
+  (is (= [] (actions/portfolio-optimizer-vault-funding-command (with-amount (base-state) "100") :retry now))
+      "a retry that waited for the passkey while the user left its run"))
 
 (deftest equal-split-gives-each-picked-vault-the-same-share-test
   (let [state (with-amount (base-state) "4000")
@@ -185,7 +197,7 @@
     (testing "a locked agent unlocks with confirm as the replay"
       (let [effects (actions/portfolio-optimizer-vault-funding-command (assoc-in state [:wallet :agent :status] :locked) :confirm now)]
         (is (some #(= [:effects/unlock-agent-trading
-                       {:after-success-actions [[:actions/portfolio-optimizer-vault-funding-command :confirm]]}] %)
+                       {:after-success-actions [[:actions/portfolio-optimizer-vault-funding-command :confirm-reviewed]]}] %)
                   effects))
         (is (not-any? #(= :effects/run-portfolio-optimizer-vault-funding (first %)) effects))))
     (testing "trading not enabled opens the recovery prompt"
@@ -230,6 +242,118 @@
              (actions/portfolio-optimizer-vault-funding-command failed "Escape" now))
           "Escape closes the sheet"))))
 
+(deftest only-the-plan-that-was-pressed-goes-out-after-the-unlocking-test
+  (let [state (assoc-in (with-amount (base-state) "4000") [:wallet :agent :status] :locked)
+        unlocking (apply-saves state (actions/portfolio-optimizer-vault-funding-command state :confirm now))
+        unlocked (fn [s] (assoc-in s [:wallet :agent :status] :ready))
+        replayed (fn [s] (actions/portfolio-optimizer-vault-funding-command s :confirm-reviewed now))
+        sends? (fn [effects] (= [:effects/run-portfolio-optimizer-vault-funding] (last effects)))
+        error-of (fn [s] (get-in s (conj contracts/ui-vault-funding-path :error)))
+        changed "The plan changed while trading was unlocking. Check the amounts and send again."]
+    (is (sends? (replayed (unlocked unlocking))))
+    (testing "an amount typed meanwhile was not pressed"
+      (let [edited (unlocked (with-amount unlocking "1"))
+            after (apply-saves edited (replayed edited))]
+        (is (not (sends? (replayed edited))))
+        (is (= changed (error-of after)))
+        (is (sends? (actions/portfolio-optimizer-vault-funding-command after :confirm now)))))
+    (testing "nor one that is still locked"
+      (let [edited (assoc-in (with-amount unlocking "1") [:wallet :agent :status] :locked)]
+        (is (= changed (error-of (apply-saves edited (replayed edited)))))
+        (is (not-any? #(= :effects/unlock-agent-trading (first %)) (replayed edited)))))
+    (testing "leaving the amount box as it is changes nothing"
+      (let [formatted (apply-saves state (actions/set-portfolio-optimizer-vault-funding-field state :amount-format "4000"))]
+        (is (= "4,000.00" (:amount-input (model/options formatted))))
+        (is (= [] (actions/set-portfolio-optimizer-vault-funding-field formatted :amount-format "4,000.00")))))
+    (testing "a run that has begun is left alone"
+      (let [running (apply-saves (unlocked unlocking) (replayed (unlocked unlocking)))]
+        (is (= [] (replayed running)))))))
+
+(defn- held-in
+  "`equities` is a map from vault address to USD."
+  [state equities]
+  (update state :vaults assoc
+          :user-equity-by-address (into {} (map (fn [[address usd]] [address {:vault-address address :equity usd}])) equities)))
+
+(deftest a-new-plan-goes-on-with-the-cash-that-is-left-test
+  (let [ready (with-amount (base-state) "4000")
+        running (apply-saves ready (actions/portfolio-optimizer-vault-funding-command ready :confirm now))
+        ended (fn [f] (update-in running contracts/ui-vault-funding-run-path #(run/finish (f %) now)))
+        [take-out into-a into-c] (mapv :row-id (:rows (model/run-state running)))
+        plan-again (fn [state command equities]
+                     (-> state
+                         (apply-saves (actions/portfolio-optimizer-vault-funding-command state command now))
+                         (held-in equities)))
+        plan-of (fn [state]
+                  (let [funding (model/funding-model state (get-in state contracts/last-successful-run-result-path) now)]
+                    {:amount (:amount-input (:options funding))
+                     :steps (mapv (juxt :kind :address :usd) (:steps (:plan funding)))
+                     :unclear (mapv :row-id (:unclear (:last-plan funding)))}))]
+    (is (= [4000 {vb {:equity 6000 :locked-until-ms nil}}]
+           ((juxt :cash :held-before) (model/run-state running)))
+        "the run remembers what it was planned with")
+    (doseq [[label f equities expected]
+            [["the withdrawal went through, its answer was lost"
+              #(-> % (run/mark-unknown take-out "No answer.") (run/mark-skipped into-a :unconfirmed) (run/mark-skipped into-c :unconfirmed))
+              {vb 3000}
+              {:amount "7,000.00" :steps [[:deposit va 5000] [:deposit vc 2000]]}]
+             ["it did not go through"
+              #(-> % (run/mark-unknown take-out "No answer.") (run/mark-skipped into-a :unconfirmed) (run/mark-skipped into-c :unconfirmed))
+              {vb 6000}
+              {:amount "4,000.00" :steps [[:withdraw vb 3000] [:deposit va 5000] [:deposit vc 2000]]}]
+             ["a deposit was refused"
+              #(-> % (run/mark-done take-out) (run/mark-failed into-a "Refused.") (run/mark-done into-c))
+              {vb 3000 vc 2000}
+              {:amount "5,000.00" :steps [[:deposit va 5000]]}]
+             ["a deposit without an answer went through"
+              #(-> % (run/mark-done take-out) (run/mark-unknown into-a "No answer.") (run/mark-failed into-c "Refused."))
+              {va 5000 vb 3000}
+              {:amount "2,000.00" :steps [[:deposit vc 2000]]}]
+             ["all of it went through"
+              (fn [r] (reduce run/mark-done r (map :row-id (:rows r))))
+              {va 5000 vb 3000 vc 2000}
+              {:amount "" :steps []}]
+             ["nothing did"
+              (fn [r] (reduce #(run/mark-failed %1 %2 "Refused.") r (map :row-id (:rows r))))
+              {vb 6000}
+              {:amount "4,000.00" :steps [[:withdraw vb 3000] [:deposit va 5000] [:deposit vc 2000]]}]
+             ["nothing did here, but another tab carried it out"
+              (fn [r] (reduce #(run/mark-failed %1 %2 "Refused.") r (map :row-id (:rows r))))
+              {va 5000 vb 3000 vc 2000}
+              {:amount "" :steps []}]]]
+      (testing label
+        (let [again (plan-again (ended f) :replan equities)
+              reopened (reduce (fn [s command] (apply-saves s (actions/portfolio-optimizer-vault-funding-command s command now)))
+                               again [:close :open])]
+          (is (= (assoc expected :unclear []) (plan-of again)))
+          (is (= :plan (:screen (model/options again))))
+          (is (= (plan-of again) (plan-of reopened)) "also after closing and opening the sheet"))
+        (is (= (:amount expected)
+               (:amount (plan-of (plan-again (assoc-in (ended f) (conj contracts/last-successful-run-path :computed-at-ms) 42)
+                                             :open equities))))
+            "and when the sheet is opened for another allocation")))
+    (testing "Done starts over"
+      (let [again (plan-again (ended #(run/mark-done % take-out)) :replan {vb 3000})
+            second-run (apply-saves again (actions/portfolio-optimizer-vault-funding-command again :confirm now))
+            second-ended (update-in second-run contracts/ui-vault-funding-run-path
+                                    #(run/finish (reduce run/mark-done % (map :row-id (:rows %))) now))]
+        (doseq [[label state] [["after the first plan" (ended #(run/mark-done % take-out))]
+                               ["after a plan that went on from it" second-ended]]
+                :let [done (plan-again state :done {vb 3000})]]
+          (testing label
+            (is (= "" (:amount (plan-of done))))
+            (is (nil? (model/last-plan done)))))))
+    (testing "the cash of another wallet's plan is not this one's"
+      (let [again (plan-again (ended #(run/mark-done % take-out)) :replan {vb 3000})]
+        (is (some? (model/last-plan again)))
+        (is (nil? (model/last-plan (assoc-in again [:wallet :address] vc))))))
+    (testing "a plan that was not sent after all leaves the one before it as it is"
+      (let [again (plan-again (ended #(run/mark-done % take-out)) :replan {vb 3000})
+            sent (apply-saves again (actions/portfolio-optimizer-vault-funding-command again :confirm now))
+            stopped (update-in sent contracts/ui-vault-funding-path run/plan-again)]
+        (is (= 7000 (:cash (model/run-state sent))))
+        (is (= (plan-of again) (plan-of stopped)))))))
+
 (deftest run-transitions-test
   (let [rows [{:row-id "withdraw:b" :kind :withdraw :status :queued}
               {:row-id "deposit:a" :kind :deposit :status :queued}]
@@ -238,6 +362,10 @@
     (testing "a failed withdrawal holds the deposits back"
       (let [r* (run/mark-failed r "withdraw:b" "x")]
         (is (= :skip-halted (run/next-action r* (second (:rows r*)))))))
+    (testing "so does one that is not confirmed, and it is not offered for a retry"
+      (let [r* (run/mark-unknown r "withdraw:b" "x")]
+        (is (= :skip-unconfirmed (run/next-action r* (second (:rows r*)))))
+        (is (= [] (run/retryable-rows r*)))))
     (is (= :skip-aborted (run/next-action (assoc r :abort-requested? true) (first rows))))
     (is (= :failed (run/final-status [{:status :failed} {:status :skipped}])))
     (is (= :done (run/final-status [{:status :done} {:status :done}])))

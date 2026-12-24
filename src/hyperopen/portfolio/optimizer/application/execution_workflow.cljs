@@ -2,6 +2,8 @@
   (:require [clojure.string :as str]
             [hyperopen.portfolio.optimizer.application.execution :as execution]
             [hyperopen.portfolio.optimizer.application.execution-carryover :as carryover]
+            [hyperopen.portfolio.optimizer.application.execution-recovery :as execution-recovery]
+            [hyperopen.portfolio.optimizer.application.execution-sent :as execution-sent]
             [hyperopen.portfolio.optimizer.application.scenario-records :as scenario-records]
             [hyperopen.portfolio.optimizer.application.scenario-workflow :as scenario-workflow]
             [hyperopen.portfolio.optimizer.contracts :as contracts]))
@@ -57,13 +59,61 @@
                      (or rows [])))))
 
 (defn execution-ledger
+  "What became of `attempt`. It notes which recommendation the orders came from, what
+  kind of run it was when it was not a new one, and the assets whose open orders it left
+  alone."
   [attempt started-at-ms completed-at-ms rows]
-  {:attempt-id (str "exec_" started-at-ms)
-   :scenario-id (:scenario-id attempt)
-   :status (execution/final-ledger-status rows)
-   :started-at-ms started-at-ms
-   :completed-at-ms completed-at-ms
-   :rows rows})
+  (merge {:attempt-id (str "exec_" started-at-ms)
+          :scenario-id (:scenario-id attempt)
+          :status (execution/final-ledger-status rows)
+          :started-at-ms started-at-ms
+          :completed-at-ms completed-at-ms
+          :rows rows}
+         (select-keys attempt [:computed-at-ms :kind :kept-coins])))
+
+(defn interrupted-rows
+  "The rows of a run that broke off. An order that was on its way may have been placed.
+  One that still waited was not sent."
+  [rows]
+  (mapv (fn [row]
+          (case (:status row)
+            :working (execution-recovery/sent-order-failure
+                      row nil "The run broke off while this order was sent. It may have been placed.")
+            :ready (execution-recovery/not-sent row "The run broke off before this order was sent.")
+            row))
+        rows))
+
+(defn failure-message
+  "What to say about a run in which no order is known to have been placed, or nil when the
+  exchange refused some, because each of those carries its own reason."
+  [{:keys [status message rows]}]
+  (cond
+    (some? message) message
+    (not= :failed status) nil
+    (some execution-recovery/unconfirmed? rows)
+    "The exchange did not confirm these orders. Some may have been placed, so check your positions and open orders."
+    (some #(= :rejected (:submit-outcome %)) rows) nil
+    :else "Execution failed before any rows submitted."))
+
+(defn finished-run-state
+  "What the Execution tab shows after the runs in `history`, oldest first."
+  [history]
+  (let [{:keys [status] :as ledger} (last history)]
+    {:status status
+     :attempt nil
+     :history history
+     :error (when (= :failed status)
+              {:message (failure-message ledger)})}))
+
+(defn- shown-scenario-id
+  [state]
+  (get-in state contracts/active-scenario-loaded-id-path))
+
+(defn- another-scenario-shown?
+  "True when the trader went on to another saved scenario while the run was under way."
+  [state {:keys [scenario-id]}]
+  (let [shown (shown-scenario-id state)]
+    (and (some? shown) (some? scenario-id) (not= shown scenario-id))))
 
 (defn apply-execution-ledger
   [state ledger]
@@ -71,20 +121,15 @@
                       ledger)
         scenario-status (:status ledger)]
     (cond-> (-> state
-                (assoc-in contracts/execution-path
-                          {:status scenario-status
-                           :attempt nil
-                           :history history
-                           :error (when (= :failed scenario-status)
-                                    {:message "Execution failed before any rows submitted."})})
+                (assoc-in contracts/execution-path (finished-run-state history))
                 (update-in contracts/execution-resting-carryover-path
                            carryover/record-resting-carryover
                            ledger)
+                (update-in contracts/execution-sent-path execution-sent/remember ledger)
                 (assoc-in contracts/execution-modal-submitting-path false)
-                (assoc-in contracts/execution-modal-error-path
-                          (when (= :failed scenario-status)
-                            "Execution failed before any rows submitted.")))
-      (contains? #{:executed :partially-executed} scenario-status)
+                (assoc-in contracts/execution-modal-error-path (failure-message ledger)))
+      (and (contains? #{:executed :partially-executed} scenario-status)
+           (not (another-scenario-shown? state ledger)))
       (assoc-in contracts/active-scenario-status-path scenario-status))))
 
 (defn- load-scenario-command
@@ -149,13 +194,21 @@
      :commands [(save-scenario-command scenario-id updated-record)
                 (save-scenario-index-command address scenario-id scenario-index)]}))
 
+(defn- show-saved-status
+  "Shows on the page what the run changed about its scenario. What the trader has edited
+  since stays."
+  [state {:keys [status config]}]
+  (-> state
+      (assoc-in (conj contracts/draft-path :status) (:status config))
+      (assoc-in (conj contracts/draft-path :metadata :updated-at-ms)
+                (get-in config [:metadata :updated-at-ms]))
+      (assoc-in contracts/active-scenario-status-path status)))
+
 (defn complete-ledger-persistence
   [{:keys [state scenario-index scenario-record]}]
-  {:state (-> state
-              (assoc-in contracts/scenario-index-path scenario-index)
-              (assoc-in contracts/draft-path (:config scenario-record))
-              (assoc-in contracts/active-scenario-status-path
-                        (:status scenario-record)))
+  {:state (cond-> (assoc-in state contracts/scenario-index-path scenario-index)
+            (= (:id scenario-record) (shown-scenario-id state))
+            (show-saved-status scenario-record))
    :commands []})
 
 (defn fail-ledger-persistence

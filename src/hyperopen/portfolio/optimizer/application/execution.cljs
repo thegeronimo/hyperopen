@@ -1,20 +1,19 @@
 (ns hyperopen.portfolio.optimizer.application.execution
-  (:require [clojure.string :as str]
-            [hyperopen.api.gateway.orders.commands :as order-commands]
+  (:require [hyperopen.api.gateway.orders.commands :as order-commands]
             [hyperopen.asset-selector.markets :as markets]
             [hyperopen.domain.trading :as trading-domain]
+            [hyperopen.portfolio.optimizer.application.execution-follow-up :as follow-up]
             [hyperopen.portfolio.optimizer.application.execution-order-type :as execution-order-type]
             [hyperopen.portfolio.optimizer.application.execution-recovery :as execution-recovery]
             [hyperopen.portfolio.optimizer.application.execution-sizing :as execution-sizing]
             [hyperopen.portfolio.optimizer.application.orderbook-loader :as orderbook-loader]
             [hyperopen.portfolio.optimizer.coercion :as coercion]
-            [hyperopen.portfolio.optimizer.domain.rebalance :as rebalance]))
+            [hyperopen.portfolio.optimizer.domain.rebalance :as rebalance]
+            [hyperopen.portfolio.optimizer.ids :as ids]))
 
 (def ^:private finite-positive? coercion/positive-number?)
 
-(def min-order-notional-usd
-  "Smallest order notional the venue accepts, in USD."
-  10)
+(def min-order-notional-usd execution-sizing/min-order-notional-usd)
 
 (defn- parse-int-value
   [value]
@@ -110,15 +109,6 @@
              :status :blocked
              :reason :unsupported-row-status))))
 
-(defn- plan-status
-  [ready-count blocked-count]
-  (cond
-    (and (pos? ready-count)
-         (pos? blocked-count)) :partially-blocked
-    (pos? ready-count) :ready
-    (pos? blocked-count) :blocked
-    :else :no-op))
-
 (defn build-execution-plan
   [{:keys [scenario-id
            rebalance-preview
@@ -131,7 +121,7 @@
         skipped-rows (filter #(= :skipped (:status %)) rows)
         disabled-message (non-blank-text mutations-blocked-message)]
     {:scenario-id scenario-id
-     :status (plan-status (count ready-rows) (count blocked-rows))
+     :status (follow-up/plan-status (count ready-rows) (count blocked-rows))
      :execution-disabled? (boolean disabled-message)
      :disabled-reason (when disabled-message :read-only)
      :disabled-message disabled-message
@@ -173,29 +163,24 @@
                         row))
                     (or rows []))))))
 
-(defn coin-for-row
-  "Bare coin token for a plan/ledger row (strips the perp:/spot: prefix), used to match a row
-  against the live order/fill feeds, which key on the coin token."
-  [row]
-  (or (non-blank-text (:coin row))
-      (when-let [instrument-id (non-blank-text (:instrument-id row))]
-        (cond
-          (str/starts-with? instrument-id "perp:")
-          (subs instrument-id 5)
-
-          (str/starts-with? instrument-id "spot:")
-          (subs instrument-id 5)
-
-          :else instrument-id))))
+(def coin-for-row ids/exchange-coin)
 
 (defn row-market
-  "Catalog market entry for a row (instrument-id key, then coin fallback). Public for
-  the amend flow, which re-resolves szDecimals + the live native mark at amend time."
+  "Catalog market entry for a row (instrument-id key, then coin fallback). A token never
+  gets the market of the perp with the same name. Public for the amend flow, which
+  re-resolves szDecimals + the live native mark at amend time."
   [market-by-key row]
-  (let [instrument-id (:instrument-id row)
-        coin (coin-for-row row)]
-    (or (get market-by-key instrument-id)
-        (markets/resolve-or-infer-market-by-coin market-by-key coin))))
+  (let [coin (coin-for-row row)]
+    (or (get market-by-key (:instrument-id row))
+        (if (= :spot (:instrument-type row))
+          (markets/resolve-spot-market-by-coin market-by-key coin)
+          (markets/resolve-or-infer-market-by-coin market-by-key coin)))))
+
+(defn traded-coin
+  "What the exchange calls the asset that an order for `row` trades on `market`."
+  [market row]
+  (or (non-blank-text (:coin market))
+      (coin-for-row row)))
 
 (defn market-asset-idx
   "Wire asset index of a catalog market entry, or nil."
@@ -301,7 +286,7 @@
 (defn- order-request-for-row
   [{:keys [market-by-key orderbooks cloid-fn]} row]
   (let [market (row-market market-by-key row)
-        coin (coin-for-row row)
+        coin (traded-coin market row)
         asset-idx (market-asset-idx market)]
     (cond
       (nil? market)
@@ -369,7 +354,7 @@
         blocked-count (count (filter #(= :blocked (:status %)) rows))
         skipped-count (count (filter #(= :skipped (:status %)) rows))]
     (assoc plan
-           :status (plan-status ready-count blocked-count)
+           :status (follow-up/plan-status ready-count blocked-count)
            :summary (assoc (:summary plan)
                            :ready-count ready-count
                            :blocked-count blocked-count
@@ -477,16 +462,16 @@
    ([:orders :open-orders] / [:orders :fills]) use, so it links a frozen ledger row to its live
    fate."
   [row]
-  (when (= :resting (:status row))
+  (when (= :resting (execution-recovery/run-status row))
     (get-in (first (response-statuses (:response row))) [:resting :oid])))
 
 (defn final-ledger-status
   [rows]
-  (let [filled-count (count (filter #(= :submitted (:status %)) rows))
-        resting-count (count (filter #(= :resting (:status %)) rows))
-        failed-count (count (filter #(= :failed (:status %)) rows))
-        blocked-count (count (filter #(= :blocked (:status %)) rows))
-        paused-count (count (filter #(= :aborted (:reason %)) rows))
+  (let [{filled-count :filled
+         resting-count :resting
+         failed-count :failed
+         blocked-count :blocked
+         paused-count :paused} (execution-recovery/fill-counts rows)
         accepted-count (+ filled-count resting-count)]
     (cond
       (and (pos? (+ failed-count paused-count)) (pos? accepted-count)) :partially-executed
@@ -497,142 +482,6 @@
       (pos? blocked-count) :blocked
       :else :no-op)))
 
-(defn- recoverable-row
-  "Maps one ledger-attempt row into a fresh row for a Resume attempt. Failed rows go
-  through execution-recovery/recover-failed-row (re-armed, or skipped when the order
-  may have been placed), already-submitted rows
-  become :skipped :already-filled and already-resting rows become :skipped
-  :already-resting — both already live on the exchange, so they can NEVER be
-  re-submitted. Rows a pause held back (:skipped :aborted) were never sent and are
-  re-armed :ready; everything else passes through unchanged."
-  [row]
-  (case (:status row)
-    :failed (execution-recovery/recover-failed-row row)
-    :skipped (if (= :aborted (:reason row))
-               (-> row (assoc :status :ready) (dissoc :reason :request :response :error :pre-action-responses))
-               row)
-    :submitted (-> row
-                   (assoc :status :skipped :reason :already-filled)
-                   (dissoc :intent :request :response :error :pre-action-responses))
-    :resting (-> row
-                 (assoc :status :skipped :reason :already-resting)
-                 (dissoc :intent :request :response :error :pre-action-responses))
-    row))
-
-(defn build-resume-plan
-  "Builds a retry plan from the original plan + the latest execution ledger. Only
-  still-recoverable rows (previously :failed, or held back by a pause) are armed :ready; already-:submitted rows
-  are demoted to :skipped :already-filled so a Resume can never double-submit a filled
-  order. Summary counts and gross-ready notional are recomputed from the recovered set."
-  [plan ledger]
-  (let [rows (mapv recoverable-row (:rows ledger))
-        ready-rows (filter #(= :ready (:status %)) rows)
-        blocked-rows (filter #(= :blocked (:status %)) rows)
-        skipped-rows (filter #(= :skipped (:status %)) rows)]
-    (assoc plan
-           :status (plan-status (count ready-rows) (count blocked-rows))
-           :summary (assoc (:summary plan)
-                           :ready-count (count ready-rows)
-                           :blocked-count (count blocked-rows)
-                           :skipped-count (count skipped-rows)
-                           :gross-ready-notional-usd
-                           (reduce + 0 (map #(js/Math.abs (or (:delta-notional-usd %) 0))
-                                            ready-rows)))
-           :rows rows)))
-
-(defn- opposite-side
-  [side]
-  (case side :buy :sell :sell :buy side))
-
-(defn- reversing-row
-  "Turns one filled (:submitted) ledger row into a fresh :ready row that unwinds it:
-  opposite side, sized to what actually filled (notional scaled to match), reduce-only
-  only when the original leg provably increased a perp position. Reverts always cross
-  immediately (:market)."
-  [row filled]
-  (let [side (opposite-side (:side row))
-        perp? (= :perp (:instrument-type row))
-        planned (:quantity row)
-        fill-ratio (if (finite-positive? planned) (/ filled planned) 1)]
-    (-> (select-keys row [:row-id :instrument-id :instrument-type :coin :price])
-        (assoc :side side
-               :quantity filled
-               :delta-notional-usd (- (* fill-ratio (or (:delta-notional-usd row) 0)))
-               :status :ready
-               :order-type :market
-               :intent {:kind (if perp? :perp-order :spot-order)
-                        :instrument-id (:instrument-id row)
-                        :side side
-                        :quantity filled
-                        :order-type :market
-                        :reduce-only? (execution-recovery/revert-reduce-only? row)}))))
-
-(defn build-revert-plan
-  "Builds a plan that unwinds every filled order from the latest ledger by the size the
-  venue reports as filled, reusing the same execute path. A :submitted row with no
-  reported fill size is left alone. The ledger is tagged :kind :revert so the
-  persisted scenario history is distinguishable from a normal run."
-  [plan ledger]
-  (let [rows (->> (:rows ledger)
-                  (filter #(= :submitted (:status %)))
-                  (keep #(when-let [filled (execution-recovery/filled-size %)]
-                           (reversing-row % filled)))
-                  vec)]
-    (assoc plan
-           :kind :revert
-           :status (plan-status (count rows) 0)
-           :summary (assoc (:summary plan)
-                           :ready-count (count rows)
-                           :blocked-count 0
-                           :skipped-count 0
-                           :gross-ready-notional-usd
-                           (reduce + 0 (map #(js/Math.abs (or (:delta-notional-usd %) 0))
-                                            rows)))
-           :rows rows)))
-
-(defn- scale-row
-  [factor row]
-  (if (= :ready (:status row))
-    (let [scaled (-> row
-                     (update :quantity #(when (number? %) (* % factor)))
-                     (update :delta-notional-usd #(when (number? %) (* % factor)))
-                     (update :cost #(some-> % (execution-sizing/scale-cost factor)))
-                     (update :intent (fn [intent]
-                                       (some-> intent
-                                               (update :quantity #(when (number? %) (* % factor)))))))]
-      (if (< (js/Math.abs (or (:delta-notional-usd scaled) 0)) min-order-notional-usd)
-        (-> scaled
-            (assoc :status :blocked :reason :below-min-notional)
-            (dissoc :intent))
-        scaled))
-    row))
-
-(defn build-restaged-plan
-  "Rebuilds the staged plan at a smaller clip: rows already live in the latest ledger —
-  filled OR resting on the book — are dropped (re-staging one would duplicate a working
-  order), and each remaining ready row's quantity + notional are scaled by `factor`
-  (e.g. 0.5). Summary counts are recomputed; the result replaces the modal plan and the
-  surface returns to :staged for re-review."
-  [plan ledger factor]
-  (let [live-ids (->> (:rows ledger)
-                      (filter #(contains? #{:submitted :resting} (:status %)))
-                      (map :row-id)
-                      set)
-        rows (->> (:rows plan)
-                  (remove #(contains? live-ids (:row-id %)))
-                  (mapv #(scale-row factor %)))
-        ready-rows (filter #(= :ready (:status %)) rows)
-        blocked-rows (filter #(= :blocked (:status %)) rows)
-        skipped-rows (filter #(= :skipped (:status %)) rows)]
-    (assoc plan
-           :status (plan-status (count ready-rows) (count blocked-rows))
-           :summary (assoc (:summary plan)
-                           :ready-count (count ready-rows)
-                           :blocked-count (count blocked-rows)
-                           :skipped-count (count skipped-rows)
-                           :gross-ready-notional-usd
-                           (reduce + 0 (map #(js/Math.abs (or (:delta-notional-usd %) 0))
-                                            ready-rows))
-                           :estimated-fees-usd (execution-sizing/cost-total ready-rows :estimated-fee-usd)
-                           :estimated-slippage-usd (execution-sizing/cost-total ready-rows :estimated-slippage-usd))
-           :rows rows)))
+(def build-resume-plan follow-up/build-resume-plan)
+(def build-revert-plan follow-up/build-revert-plan)
+(def build-restaged-plan follow-up/build-restaged-plan)

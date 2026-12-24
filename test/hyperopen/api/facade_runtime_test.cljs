@@ -122,11 +122,10 @@
             (.then (fn [results]
                      (is (= [["dex-a"] ["dex-a"]]
                             (js->clj results)))
-                     (is (= 1 @calls))
-                     (done)))
+                     (is (= 1 @calls))))
             (.catch (fn [err]
-                      (is false (str "Unexpected error: " err))
-                      (done)))
+                      (is false (str "Unexpected error: " err))))
             (.finally
               (fn []
-                (set! hyperopen.api.default/post-info! original-post-info))))))))
+                (set! hyperopen.api.default/post-info! original-post-info)))
+            (.then (fn [_] (done))))))))

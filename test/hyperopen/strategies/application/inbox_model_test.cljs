@@ -14,6 +14,8 @@
         state (at/apply-effects state (actions/add-sleeve state :weekend-reversal saturday-11))]
     (assoc-in state [:strategies :sleeves (sleeve-id state) :armed?] true)))
 
+(def entry-order {:cloid "c" :coin "xyz:A" :side :buy :size 1 :kind :entry :status :unknown :filled-size 0})
+
 (defn- run [state attrs]
   (merge {:id "r1" :sleeve-id (sleeve-id state) :strategy-id :weekend-reversal :strategy-version 1
           :provenance :paper :state :holding :cycle-start-ms 1}
@@ -84,8 +86,32 @@
             entry (first (:entries (inbox/inbox-model state)))]
         (is (= [:paused-open "Flatten" [[:actions/strategies-flatten (sleeve-id state)]]]
                [(:kind entry) (:action-label entry) (:action entry)]))
-        (is (false? (:lit? (inbox/inbox-model (assoc-in state [:strategies :sleeves (sleeve-id state) :armed?] true)))))))
+        (is (false? (:lit? (inbox/inbox-model (assoc-in state [:strategies :sleeves (sleeve-id state) :armed?] true)))))
+        (is (not (re-find #"Flatten closes" (:message entry))) "a paper run closes nothing on the account")))
+    (testing "a paused live run counts only while it may hold something"
+      (let [shown (fn [attrs]
+                    (-> (assoc-in state [:strategies :runs "r1"] (run state (merge {:provenance :live :orders {"c" entry-order}} attrs)))
+                        (assoc-in [:strategies :sleeves (sleeve-id state) :armed?] false)
+                        inbox/inbox-model :entries first))]
+        (is (= :paused-open (:kind (shown {}))))
+        (is (re-find #"Flatten closes every position in the strategy's markets and cancels every working order on the dex\." (:message (shown {}))))
+        (is (= :paused-open (:kind (shown {:state :entering}))) "also while the entry is under way")
+        (is (nil? (shown {:orders {}})) "nothing was sent")
+        (is (nil? (shown {:orders {"c" (assoc entry-order :status :rejected)}})) "nothing was filled")
+        (is (nil? (shown {:state :flat})))
+        (is (nil? (shown {:state :aborted})))))
     (testing "replay runs never write here"
       (let [state (assoc-in state [:strategies :runs "r1"]
                             (run state {:provenance :replay :attention [{:id "x" :kind :late-exit :at-ms 1 :message "m"}]}))]
         (is (false? (:lit? (inbox/inbox-model state))))))))
+
+(deftest entries-name-the-account-of-their-run-test
+  (let [account {:address at/sub-address :kind :subaccount :vault-address at/sub-address}
+        state (with-sleeve)
+        state (-> state
+                  (assoc-in [:strategies :runs "r1"]
+                            (run state {:account account :provenance :live :orders {"c" entry-order}
+                                        :attention [{:id "r1/late-exit/5" :kind :late-exit :at-ms 5 :message "late"}]}))
+                  (assoc-in [:strategies :sleeves (sleeve-id state) :armed?] false))]
+    (is (= #{"Weekend · paper"} (set (map :sleeve-label (:entries (inbox/inbox-model state)))))
+        "the stored entry and the one derived for a paused sleeve")))

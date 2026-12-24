@@ -339,7 +339,7 @@
               :amount-input ""
               :withdraw-all? false
               :submitting? false
-              :error nil}]]
+              :error nil :charged-account {:owner leader-address :vault nil}}]]
            (actions/open-vault-transfer-modal base-state vault-address :deposit)))
     (is (= [[:effects/save [:vaults-ui :vault-transfer-modal]
              {:open? false

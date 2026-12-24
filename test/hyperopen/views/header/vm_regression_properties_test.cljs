@@ -38,7 +38,7 @@
   (gen/hash-map :storage-mode (gen/elements [:local :session nil])
                 :passkey-supported? (gen/elements [true false nil])
                 :local-protection-mode (gen/elements [:plain :passkey])
-                :status (gen/elements [nil :ready :locked :unlocking :error])))
+                :status (gen/elements [nil :ready :locked :unlocking :approving :error])))
 
 (def ^:private settings-state-gen
   (gen/let [settings trading-settings-gen
@@ -148,6 +148,7 @@
     (cond
       (not remember?) "Available when Remember session is on."
       (not (true? passkey-supported?)) "This browser does not support passkey-locked trading."
+      (= :approving status) "Finish enabling trading before changing passkey protection."
       (and passkey? (= :locked status)) "Unlock trading before turning off passkey protection."
       (and passkey? (= :unlocking status)) "Finish unlocking before turning off passkey protection."
       :else nil)))

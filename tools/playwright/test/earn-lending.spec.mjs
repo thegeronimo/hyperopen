@@ -273,7 +273,24 @@ test("an exchange refusal keeps the modal open with the reason @regression", asy
   await role(page, "earn-modal-submit").click();
   await expect(role(page, "earn-modal-error")).toContainText("Withdraw failed: Insufficient liquidity");
   await expect(role(page, "earn-modal")).toBeVisible();
+  await expect(role(page, "earn-modal-amount")).toHaveValue("100");
   await expect(role(page, "earn-modal-submit")).toBeEnabled();
+  expect(await signedBorrowLendActions(page)).toHaveLength(1);
+});
+
+test("a lost answer is not called a failure and is not ready to be sent again @regression", async ({ page }) => {
+  test.setTimeout(60_000);
+  const lost = { rejectMessage: "Failed to fetch" };
+  await setupAccount(page, { exchange: Array.from({ length: 8 }, () => lost) });
+  await openModal(page, "withdraw", USDC);
+
+  await role(page, "earn-modal-amount").fill("100");
+  await role(page, "earn-modal-submit").click();
+  const error = role(page, "earn-modal-error");
+  await expect(error).toContainText("This may have gone through", { timeout: 30_000 });
+  await expect(error).not.toContainText("failed");
+  await expect(role(page, "earn-modal-amount")).toHaveValue("");
+  await expect(role(page, "earn-modal-submit")).toBeDisabled();
 });
 
 test("portfolio margin accounts cannot manual-borrow @regression", async ({ page }) => {

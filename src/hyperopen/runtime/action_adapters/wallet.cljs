@@ -1,6 +1,7 @@
 (ns hyperopen.runtime.action-adapters.wallet
   (:require [clojure.string :as str]
             [nexus.registry :as nxr]
+            [hyperopen.account.context :as account-context]
             [hyperopen.api.trading :as trading-api]
             [hyperopen.platform :as platform]
             [hyperopen.portfolio.routes :as portfolio-routes]
@@ -84,9 +85,14 @@
               :exchange-response-error agent-runtime/exchange-response-error}))]
     (if-let [crypto (trading-crypto-modules/resolved-trading-crypto)]
       (enable-with-crypto! crypto)
-      (-> (trading-crypto-modules/load-trading-crypto-module!)
-          (.then enable-with-crypto!)
-          (.catch set-agent-load-error!)))))
+      (let [owner-address (account-context/owner-address @store)
+            for-the-same-wallet (fn [f]
+                                  (fn [value]
+                                    (when (= owner-address (account-context/owner-address @store))
+                                      (f value))))]
+        (-> (trading-crypto-modules/load-trading-crypto-module!)
+            (.then (for-the-same-wallet enable-with-crypto!))
+            (.catch (for-the-same-wallet set-agent-load-error!)))))))
 
 (defn enable-agent-trading-action
   [state]

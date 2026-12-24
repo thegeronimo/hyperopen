@@ -1,5 +1,8 @@
 (ns hyperopen.funding.infrastructure.route-clients
-  (:require [clojure.string :as str]))
+  (:require [clojure.string :as str]
+            [hyperopen.platform.time-limit :as time-limit]))
+
+(def ^:private longest-answer-ms 20000)
 
 (defn- normalize-address
   [value]
@@ -49,7 +52,9 @@
                                                            "): "
                                                            (or text "Unknown response")))))))))]
                            (.then request-promise handle-response))]
-    (.then response-promise
+    (.then (time-limit/within longest-answer-ms
+                              "LiFi did not answer the quote request"
+                              response-promise)
            (fn [payload]
              (js->clj payload :keywordize-keys true)))))
 
@@ -82,7 +87,9 @@
                                                            "): "
                                                            (or text "Unknown response")))))))))]
                            (.then request-promise handle-response))]
-    (.then response-promise
+    (.then (time-limit/within longest-answer-ms
+                              "Across did not answer the approval request"
+                              response-promise)
            (fn [payload]
              (js->clj payload :keywordize-keys true)))))
 

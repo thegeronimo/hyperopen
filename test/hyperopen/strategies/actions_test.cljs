@@ -187,7 +187,31 @@
         {:keys [effects state]} (run-action state actions/remove-sleeve sleeve-id)]
     (is (= {} (get-in state [:strategies :sleeves])))
     (is (nil? (get-in state [:strategies :ui :selected-sleeve-id])))
-    (is (= [:effects/strategies-io :persist-sleeves {:sleeves {}}] (last effects)))))
+    (is (= [:effects/strategies-io :persist-sleeves {:sleeves {} :removed [sleeve-id]}] (last effects)))))
+
+(deftest remove-sleeve-is-refused-while-a-run-is-open-test
+  (let [{:keys [state sleeve-id]} (with-sleeve)
+        sleeve-path (conj contracts/sleeves-path sleeve-id)
+        with-run (fn [state run-state]
+                   (assoc-in state (conj contracts/runs-path "r1")
+                             {:id "r1" :sleeve-id sleeve-id :state run-state :provenance :live :cycle-start-ms 1}))
+        error-of #(get-in % [:strategies :ui :parameter-errors sleeve-id :remove])]
+    (doseq [run-state (remove contracts/terminal-run-state? contracts/run-states)]
+      (testing (name run-state)
+        (let [{:keys [effects state]} (run-action (with-run state run-state) actions/remove-sleeve sleeve-id)]
+          (is (some? (get-in state sleeve-path)) "the sleeve stays, so its positions can still be closed")
+          (is (empty? (io-effects effects)) "nothing is written to storage")
+          (is (string? (error-of state))))))
+    (testing "an armed sleeve is paused first"
+      (let [{:keys [effects state]} (run-action (assoc-in state (conj sleeve-path :armed?) true) actions/remove-sleeve sleeve-id)]
+        (is (some? (get-in state sleeve-path)))
+        (is (empty? (io-effects effects)))
+        (is (= "Pause the sleeve before you remove it." (error-of state)))))
+    (testing "after the run has ended the sleeve goes, and the message with it"
+      (let [refused (:state (run-action (with-run state :holding) actions/remove-sleeve sleeve-id))
+            {:keys [state]} (run-action (with-run refused :aborted) actions/remove-sleeve sleeve-id)]
+        (is (nil? (get-in state sleeve-path)))
+        (is (nil? (error-of state)))))))
 
 (deftest set-dev-clock-test
   (is (= [[:effects/save [:strategies :dev :clock-ms] 42]] (actions/set-dev-clock* true (base-state) 42)))

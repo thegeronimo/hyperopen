@@ -77,6 +77,8 @@
 (def execution-abort-requested-path paths/execution-abort-requested-path)
 (def execution-persistence-error-path paths/execution-persistence-error-path)
 (def execution-resting-carryover-path paths/execution-resting-carryover-path)
+(def execution-sent-path paths/execution-sent-path)
+(def execution-working-twaps-path paths/execution-working-twaps-path)
 (def tracking-path paths/tracking-path)
 (def tracking-error-path paths/tracking-error-path)
 (def optimizer-ui-path paths/optimizer-ui-path)

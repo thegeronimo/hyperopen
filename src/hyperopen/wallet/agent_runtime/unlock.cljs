@@ -78,6 +78,8 @@
                    operation-key))))
 
 (defn unlock-agent-trading!
+  "Resolves to true when this very unlock made trading ready. One that failed, or that
+  something newer has replaced, resolves to false."
   [{:keys [store
            normalize-storage-mode
            normalize-local-protection-mode
@@ -112,15 +114,17 @@
                                        :wallet-address owner-address})
               (.then
                (fn [session]
-                 (when (current-operation?)
-                   (cache-unlocked-session! owner-address session)
-                   (state/apply-ready-agent-session!
-                    store
-                    (assoc (state/metadata->ready-session metadata
-                                                          storage-mode
-                                                          local-protection-mode)
-                           :status :ready)
-                    :active-unlock-token))))
+                 (let [current? (current-operation?)]
+                   (when current?
+                     (cache-unlocked-session! owner-address session)
+                     (state/apply-ready-agent-session!
+                      store
+                      (assoc (state/metadata->ready-session metadata
+                                                            storage-mode
+                                                            local-protection-mode)
+                             :status :ready)
+                      :active-unlock-token))
+                   current?)))
               (.catch
                (fn [err]
                  (when (current-operation?)
@@ -131,7 +135,8 @@
                                         (errors/known-or-runtime-error-message
                                          runtime-error-message
                                          err)
-                                        :active-unlock-token))))))))))
+                                        :active-unlock-token))
+                 false))))))))
 
 (defn lock-agent-trading!
   [{:keys [store

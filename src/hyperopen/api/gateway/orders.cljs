@@ -42,6 +42,10 @@
   ([deps store address dex opts]
    (fetch-frontend-open-orders! deps store address (with-dex opts dex))))
 
+(defn request-twap-history!
+  [{:keys [post-info!]} address opts]
+  (order-endpoints/request-twap-history! post-info! address opts))
+
 (defn request-user-fills!
   [{:keys [post-info!]} address opts]
   (order-endpoints/request-user-fills! post-info! address opts))

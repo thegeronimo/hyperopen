@@ -1,9 +1,11 @@
 (ns hyperopen.vaults.detail.transfer
   (:require [clojure.string :as str]
+            [hyperopen.account.requests :as account-requests]
             [hyperopen.funding.domain.availability :as funding-availability]
             [hyperopen.i18n.locale :as i18n-locale]
             [hyperopen.utils.formatting :as fmt]
             [hyperopen.vaults.application.transfer-state :as transfer-state]
+            [hyperopen.vaults.application.transfer-submission :as submission]
             [hyperopen.vaults.domain.identity :as vault-identity]
             [hyperopen.vaults.domain.transfer-policy :as vault-transfer-policy]))
 
@@ -75,16 +77,18 @@
                                 (assoc vault-transfer-modal*
                                        :vault-address vault-transfer-vault-address
                                        :mode vault-transfer-mode))
-        vault-transfer-submitting? (true? (:submitting? vault-transfer-modal*))
+        sent-before? (submission/sent-before? state vault-transfer-vault-address)
+        vault-transfer-submitting? (or sent-before?
+                                       (true? (:submitting? vault-transfer-modal*)))
         vault-transfer-submit-disabled? (or vault-transfer-submitting?
                                             (not (:ok? vault-transfer-preview)))
-        vault-transfer-confirm-label (if vault-transfer-submitting?
-                                      (if (= vault-transfer-mode :deposit)
-                                        "Depositing..."
-                                        "Withdrawing...")
-                                      (if (= vault-transfer-mode :deposit)
-                                        "Deposit"
-                                        "Withdraw"))
+        deposit? (= vault-transfer-mode :deposit)
+        vault-transfer-confirm-label (cond
+                                       sent-before? "Sending..."
+                                       vault-transfer-submitting? (if deposit?
+                                                                    "Depositing..."
+                                                                    "Withdrawing...")
+                                       :else (if deposit? "Deposit" "Withdraw"))
         deposit-allowed? (vault-transfer-policy/vault-transfer-deposit-allowed? state vault-address)]
     {:can-open-deposit? deposit-allowed?
      :can-open-withdraw? true
@@ -107,10 +111,11 @@
      :withdraw-all? (true? (:withdraw-all? vault-transfer-modal*))
      :submitting? vault-transfer-submitting?
      :error (:error vault-transfer-modal*)
-     :preview-ok? (:ok? vault-transfer-preview)
-     :preview-message (:display-message vault-transfer-preview)
-     :title (if (= vault-transfer-mode :deposit)
-              "Deposit"
-              "Withdraw")
+     :preview-ok? (and (not sent-before?)
+                       (:ok? vault-transfer-preview))
+     :preview-message (if sent-before?
+                        account-requests/under-way-message
+                        (:display-message vault-transfer-preview))
+     :title (if deposit? "Deposit" "Withdraw")
      :confirm-label vault-transfer-confirm-label
      :submit-disabled? vault-transfer-submit-disabled?}))

@@ -158,7 +158,7 @@
   ([_ store request]
    (api-submit-vault-transfer-effect nil store request {}))
   ([_ store request {:keys [show-toast!]
-                     :or {show-toast! (fn [_store _kind _message] nil)}}]
+                     :or {show-toast! order-adapters/show-order-feedback-toast!}}]
    (let [result (vault-effects/api-submit-vault-transfer!
                  {:store store
                   :request request
@@ -174,7 +174,8 @@
                   :show-toast! show-toast!})]
      (if (instance? js/Promise result)
        (.then result (fn [resp]
-                       (when (= "ok" (:status resp))
+                       (when (or (= "ok" (:status resp))
+                                 (= :unknown (:delivery resp)))
                          (swap! store vault-attribution-state/mark-stale))
                        resp))
        result))))

@@ -1,5 +1,6 @@
 (ns hyperopen.strategies.domain.attention-test
   (:require [cljs.test :refer-macros [deftest is testing]]
+            [hyperopen.strategies.application.inbox-model :as inbox-model]
             [hyperopen.strategies.domain.attention :as attention]))
 
 (def hour 3600000)
@@ -25,6 +26,7 @@
     (is (not (attention/needs-hold? run exit-step :live past-ttl)) "a live step is never held")
     (is (not (attention/needs-hold? run (assoc exit-step :kind :reconcile :id :reconcile) :missed past-ttl)) "only the exit holds")
     (is (not (attention/needs-hold? (assoc run :confirmed-steps #{:exit}) exit-step :missed past-ttl)) "a confirmed exit is not held again")
+    (is (not (attention/needs-hold? (assoc run :runner-health :fills-lost) exit-step :missed past-ttl)) "one that was given up has nothing to confirm")
     (testing "hold then confirm"
       (let [held (attention/hold-for-confirmation run exit-step past-ttl)
             confirmed (attention/confirm-resume held (+ past-ttl 1))]
@@ -41,3 +43,16 @@
 (deftest late-exit-note-test
   (is (= run (attention/note-late-exit run exit-step 1500000)) "inside the window nothing is noted")
   (is (re-find #"ran 2h 0m late" (:message (first (:attention (attention/note-late-exit run exit-step (+ 1600000 (* 2 hour)))))))))
+
+(deftest an-interrupted-flatten-waits-for-another-press-test
+  (let [pressed (assoc run :flatten-requested? true :flatten-requested-at-ms 1000 :flatten-active-at-ms 5000 :flatten-passes 0)
+        lapsed? (fn [run after-ms] (attention/flatten-lapsed? run (+ after-ms attention/flatten-lapses-after-ms)))]
+    (is (= [false true] (map #(lapsed? pressed %) [5000 5001])))
+    (is (= [false true] (map #(lapsed? (dissoc pressed :flatten-active-at-ms) %) [1000 1001]))
+        "one that an earlier version stored counts from its press")
+    (let [ended (attention/end-lapsed-flatten pressed 9000000)]
+      (is (false? (:flatten-requested? ended)))
+      (is (= {:kind :flatten-exhausted :label "Flatten again" :action [[:actions/strategies-flatten "s1"]]}
+             (inbox-model/pending-action ended))
+          "it is offered again, also when no pass was made")
+      (is (= [:flatten :lapsed] ((juxt :step-id :outcome) (last (:step-log ended))))))))

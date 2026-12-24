@@ -140,9 +140,15 @@
                            "Select an API wallet row to remove."
 
                            :else nil)]
-    (if (seq validation-error)
+    (cond
+      (seq validation-error)
       [[:effects/save-many [[[:api-wallets-ui :modal :error] validation-error]
                             [[:api-wallets-ui :modal :submitting?] false]]]]
+
+      (true? (:submitting? modal))
+      []
+
+      :else
       (case modal-type
         :authorize
         [[:effects/save-many [[[:api-wallets-ui :modal :error] nil]

@@ -4,6 +4,7 @@
    whether that balance is one dex's clearinghouse or a unified account's
    spot balance shared by several dexes."
   (:require [cljs.test :refer-macros [deftest is testing]]
+            [hyperopen.account.requests :as account-requests]
             [hyperopen.margin-rec.actions :as actions]
             [hyperopen.margin-rec.state :as state]))
 
@@ -41,7 +42,7 @@
 (defn- with-intent
   [s fields]
   (assoc-in s (conj state/intents-path (:position-key fields))
-            (state/make-intent fields now)))
+            (state/make-intent (account-requests/for-this-account s fields) now)))
 
 (defn- submitted-ntlis
   [effects]
@@ -54,7 +55,8 @@
   (let [grown (base-state [] [(isolated "xyz:TSM" "4" "428" "36.40")] "500")
         stale-sig [200000000 1499]
         fresh-sig [400000000 3640]
-        intent {:position-key "xyz:TSM|xyz" :coin "xyz:TSM" :dex "xyz" :expected-size 4
+        intent {:position-key "xyz:TSM|xyz" :coin "xyz:TSM" :dex "xyz"
+                :size-before 2 :expected-size 4
                 :target-equity nil :max-add 214 :source :trade}
         stale (-> grown
                   (with-rec "xyz:TSM|xyz" stale-sig {:recommended {:equity 26.21}})
@@ -94,9 +96,11 @@
                               (isolated "xyz:NVDA" "4" "180" "72")]
                           "100")
               (with-intent {:position-key "xyz:TSM|xyz" :coin "xyz:TSM" :dex "xyz"
-                            :expected-size 2 :target-equity 220 :max-add 440 :source :optimizer})
+                            :size-before 0 :expected-size 2 :target-equity 220
+                            :max-add 440 :source :optimizer})
               (with-intent {:position-key "xyz:NVDA|xyz" :coin "xyz:NVDA" :dex "xyz"
-                            :expected-size 4 :target-equity 180 :max-add 360 :source :optimizer}))
+                            :size-before 0 :expected-size 4 :target-equity 180
+                            :max-add 360 :source :optimizer}))
         effects (actions/margin-rec-process-intents s (+ now 5000))
         saved (nth (first effects) 2)]
     (is (= [100000000] (submitted-ntlis effects)))

@@ -84,6 +84,12 @@
   [state address]
   (assoc-in state [:account-context :spectate-mode] {:active? true :address address}))
 
+(defn- confirm
+  "What confirming the armed plan does."
+  [state]
+  (execution-actions/confirm-portfolio-optimizer-execution
+   (assoc-in state (conj contracts/execution-modal-path :phase) :armed)))
+
 (defn- sent-rows
   "The orders `effects` send, or nil."
   [effects]
@@ -156,8 +162,7 @@
           "but not before their holdings are there"))))
 
 (deftest a-plan-is-only-sent-for-the-account-it-was-made-for-test
-  (let [confirm execution-actions/confirm-portfolio-optimizer-execution
-        open execution-actions/open-portfolio-optimizer-execution
+  (let [open execution-actions/open-portfolio-optimizer-execution
         shown-other (showing own-plan-staged other-account)]
     (is (= [["perp:BTC" :buy]] (sent-rows (confirm own-plan-staged))))
     (testing "staged before the account changed"
@@ -298,7 +303,7 @@
             (assoc-in (trading-subaccount halted-run) [:account-context :subaccounts :rows] [])]]]
     (testing where
       (doseq [[label act] (assoc follow-ups
-                                 "confirm" execution-actions/confirm-portfolio-optimizer-execution
+                                 "confirm" confirm
                                  "arm" #(execution-actions/set-portfolio-optimizer-execution-phase
                                          % :armed)
                                  "smaller"
@@ -310,8 +315,7 @@
           (is (= #{:effects/save} (set (map first effects)))))))))
 
 (deftest a-subaccount-does-not-send-what-was-planned-for-its-wallet-test
-  (let [confirm execution-actions/confirm-portfolio-optimizer-execution
-        locked (assoc-in own-plan-staged [:wallet :agent :status] :locked)
+  (let [locked (assoc-in own-plan-staged [:wallet :agent :status] :locked)
         selected (trading-subaccount own-plan-staged)]
     (is (nil? (sent-rows (confirm selected))))
     (testing "a passkey asked for before the subaccount was selected"

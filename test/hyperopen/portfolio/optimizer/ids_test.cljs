@@ -50,3 +50,12 @@
            :market-type :perp
            :coin "ETH"
            :optimizer-history/instrument-id "hl:perp:ETH"}))))
+
+(deftest the-exchange-calls-a-token-by-its-pair-test
+  (is (= {"@107" "@107" "PURR/USDC" "PURR/USDC" "BTC" "BTC" "xyz:NVDA" "xyz:NVDA"}
+         {"@107" (ids/exchange-coin {:instrument-id "spot:@107" :coin "HYPE"})
+          "PURR/USDC" (ids/exchange-coin {:instrument-id "spot:PURR/USDC" :coin "PURR"})
+          "BTC" (ids/exchange-coin {:instrument-id "perp:BTC" :coin "BTC"})
+          "xyz:NVDA" (ids/exchange-coin {:instrument-id "perp:xyz:NVDA"})}))
+  (is (= "BTC" (ids/exchange-coin {:coin "BTC"})))
+  (is (nil? (ids/exchange-coin {}))))

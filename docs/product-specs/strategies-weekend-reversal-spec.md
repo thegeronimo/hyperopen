@@ -127,7 +127,7 @@ The snapshot price is the midpoint of best bid and best ask. If a snapshot was m
 
 Previous-weekend volume is the sum of hourly candle volume times close, in USD, from Friday 16:00 to Sunday 20:00 ET of the weekend before, read at the Friday reference step.
 
-**Read budget.** Every Strategies `/info` read must take its weight from a shared token bucket (capacity 200, refill 800 per minute, so at most 1,000 weight in any minute) in `hyperopen.strategies.infrastructure.info_budget`, so the sleeve never starves the rest of the app of the shared 1,200 per minute limit. The weights are 2 for `l2Book`, 20 for `recentTrades` and 20 plus 1 per 60 candles for `candleSnapshot`. A live snapshot reads all books first, then trades. Executor and paper exit reads are books only. Replay reads categories and selects the universe by filter, and reads two extra weeks of candles so the oldest replayed week has its previous weekend; a replay of about 100 markets takes several minutes.
+**Read budget.** Every Strategies `/info` read must take its weight from a shared token bucket (capacity 200, refill 800 per minute, so at most 1,000 weight in any minute) in `hyperopen.strategies.infrastructure.info_budget`, so the sleeve never starves the rest of the app of the shared 1,200 per minute limit. The weights are 2 for `l2Book`, 20 for `recentTrades` and 20 plus 1 per 60 candles for `candleSnapshot`. A live snapshot reads all books first, then trades. Executor and paper exit reads are books only, and the books that an order waits for are read before everything else in the queue. Replay reads categories and selects the universe by filter, and reads two extra weeks of candles so the oldest replayed week has its previous weekend; a replay of about 100 markets takes several minutes.
 
 ## 4 Eligibility
 
@@ -154,9 +154,11 @@ Contracts are the dollar target divided by the entry mid, rounded down to `szDec
 
 **Entry.** At Saturday 12:00 ET send one IOC limit per market priced no further than the slippage cap (default 10 basis points) from the mid. Where the order exceeds the size cap (default 25% of visible depth within 10 basis points), split it into child orders spread across the entry window (default 10 minutes). Cancel anything unfilled at the end of the window and keep the smaller position. If longs and shorts differ by more than the imbalance tolerance (default 5% of gross), trim the larger side with reduce-only orders.
 
-**Exit.** At Sunday 20:00 ET close every position with reduce-only IOC limits using the same cap and child logic. If anything remains at the end of the window, widen the cap in steps of 10 basis points and keep closing until flat. Flat before Monday pre-market takes priority over price.
+**Account.** A run keeps the account on which its entry was approved. Every later send and read uses that one, also when the sleeve is set to another account in between. A live strategy should have an account of its own: its orders add to or reduce positions that the user already holds in the same markets, and the backstop (section 7) closes everything in its coin list.
 
-**Reconcile.** At Sunday 20:30 ET read positions, fills and funding, confirm the account is flat in the universe, and write the weekend result.
+**Exit.** At Sunday 20:00 ET close what the run opened, in each market at most the position that is there, with reduce-only IOC limits using the same cap and child logic. What an entry order without an answer did is read from the account's fills first (section 8). A run that never sent an entry order closes nothing. If anything of the run remains at the end of the window, widen the cap in steps of 10 basis points and keep closing until flat. Flat before Monday pre-market takes priority over price.
+
+**Reconcile.** At Sunday 20:30 ET read positions, fills and funding, confirm that nothing the run opened is left, and write the weekend result.
 
 **In-hold controls.** Weekend loss limit (close all), margin ceiling (reduce all proportionally), net-exposure tolerance (alert, optional rebalance to neutral), price-bound flag at exit, fee check at the signal (skip the weekend if the expected round-trip cost exceeds the cost ceiling), drawdown stop (halt new entries), and a manual kill switch that cancels all orders and closes all positions reduce-only. Each control changes behaviour relative to the backtested rule and the Settings screen says so.
 
@@ -194,7 +196,9 @@ The primary screen is **This weekend** (generically, the current run). Opened on
 | Sleeve settings | Every parameter in section 9, the account, mode, isolated-margin inclusion, the execution gate state, arm and pause, and the flatten (kill switch) control. |
 | Portfolio Strategies tab | Every sleeve beside the rest of the account: allocated equity, gross and net exposure, run profit, link to the active run; the evaluation views of section 12. |
 
-A run finishes only after fresh exchange data confirms zero positions in the universe and no working orders for the sleeve's account. A partially filled close leaves the residual visible and raises an alert.
+A run finishes only after fresh exchange data confirms that nothing it opened is held any more and none of its orders is working. Other positions and orders of the account in these markets stay as they are. An order that was sent without an answer is waited for until its 30 seconds have passed; then the account's fills, by client order id, say what it did, and only then does the exit close what is left. When these fills cannot be read nothing is closed and the mailbox says why. A partially filled close leaves the residual visible and raises an alert. Flatten closes everything in the strategy's markets and repeats until nothing is left, five passes at most. When more than ten minutes have passed since its press or its last pass, because the page was closed or the computer slept, it does not go on by itself; the mailbox offers it again.
+
+Nothing is sent by old numbers. A closing pass, of the exit or of Flatten, that was due more than five minutes ago when it is about to send, because the computer slept in between, sends nothing; the next one reads the account anew. An entry sends nothing at prices that it read more than five minutes ago and is not tried again; when none of its orders left, the run ends as skipped. When the account has had so many fills since an unanswered order that the exchange no longer keeps them all, the exit closes nothing and stops, and the mailbox offers Flatten.
 
 Alerts: missed or failed snapshot, breach of any risk limit, unfilled size at the end of a window, a position still open after the exit window, a change in fees or market settings, and the agent session locked within 15 minutes of a scheduled step.
 

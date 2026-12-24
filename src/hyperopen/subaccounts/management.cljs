@@ -1,6 +1,7 @@
 (ns hyperopen.subaccounts.management
   (:require [clojure.string :as str]
             [hyperopen.account.context :as account-context]
+            [hyperopen.subaccounts.submission :as submission]
             [hyperopen.subaccounts.transfer-amount :as transfer-amount]))
 
 (def missing-owner-message
@@ -202,6 +203,7 @@
             name* (normalize-subaccount-name
                    (get-in state [:account-context :subaccounts :create-name]))]
         (cond
+          (submission/creating? state) []
           (not (seq owner-address)) (invalid-owner-effect)
           (not (valid-subaccount-name? name*)) (invalid-create-name-effect)
           :else
@@ -248,6 +250,19 @@
            [:effects/api-rename-subaccount {:sub-account-user address*
                                             :name name*}]]))))
 
+(defn- transfer-dialog-effect
+  [state address]
+  [[:effects/save-many
+    (into [[[:account-context :subaccounts :transferring-address] address]
+           [[:account-context :subaccounts :transfer-amount] ""]
+           [[:account-context :subaccounts :transfer-direction] :deposit]
+           [[:account-context :subaccounts :transfer-account] :trading]
+           [[:account-context :subaccounts :transfer-account-menu-open?] false]
+           [[:account-context :subaccounts :transfer-token] "USDC"]
+           [[:account-context :subaccounts :transfer-token-menu-open?] false]
+           [[:account-context :subaccounts :error] nil]]
+          (submission/let-go-of-transfer-writes state))]])
+
 (defn start-transfer-subaccount
   [state address]
   (or (spectate-read-only-effect state)
@@ -257,25 +272,11 @@
           (not (seq owner-address)) (invalid-owner-effect)
           (not (owned-subaccount-row state owner-address address*)) (invalid-row-effect)
           :else
-          [[:effects/save-many [[[:account-context :subaccounts :transferring-address] address*]
-                                [[:account-context :subaccounts :transfer-amount] ""]
-                                [[:account-context :subaccounts :transfer-direction] :deposit]
-                                [[:account-context :subaccounts :transfer-account] :trading]
-                                [[:account-context :subaccounts :transfer-account-menu-open?] false]
-                                [[:account-context :subaccounts :transfer-token] "USDC"]
-                                [[:account-context :subaccounts :transfer-token-menu-open?] false]
-                                [[:account-context :subaccounts :error] nil]]]]))))
+          (transfer-dialog-effect state address*)))))
 
 (defn cancel-transfer-subaccount
-  [_state]
-  [[:effects/save-many [[[:account-context :subaccounts :transferring-address] nil]
-                        [[:account-context :subaccounts :transfer-amount] ""]
-                        [[:account-context :subaccounts :transfer-direction] :deposit]
-                        [[:account-context :subaccounts :transfer-account] :trading]
-                        [[:account-context :subaccounts :transfer-account-menu-open?] false]
-                        [[:account-context :subaccounts :transfer-token] "USDC"]
-                        [[:account-context :subaccounts :transfer-token-menu-open?] false]
-                        [[:account-context :subaccounts :error] nil]]]])
+  [state]
+  (transfer-dialog-effect state nil))
 
 (defn- normalize-transfer-token
   [value]
@@ -304,6 +305,7 @@
                             :token transfer-token
                             :amount-text amount-text})]
         (cond
+          (submission/transferring? state address*) []
           (not (seq owner-address)) (invalid-owner-effect)
           (not row) (invalid-row-effect)
           (not (:ok? amount-result))
@@ -313,6 +315,7 @@
 
           :else
           [[:effects/save-many [[[:account-context :subaccounts :transferring-address] address*]
+                                [[:account-context :subaccounts :transfer-submitting?] true]
                                 [[:account-context :subaccounts :error] nil]]]
            [:effects/api-transfer-subaccount
             (assoc (:payload amount-result)

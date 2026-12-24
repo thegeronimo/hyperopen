@@ -8,6 +8,7 @@
             [hyperopen.api-wallets.application.ui-state :as ui-state]
             [hyperopen.api-wallets.domain.policy :as policy]
             [hyperopen.wallet.agent-lockbox :as agent-lockbox]
+            [hyperopen.wallet.agent-runtime.state-projection :as agent-state]
             [hyperopen.wallet.agent-session :as agent-session]))
 
 (defn- parse-ms
@@ -57,34 +58,41 @@
   [store message]
   (swap! store assoc-in [:api-wallets-ui :form-error] message))
 
-(defn- set-modal-error!
-  [store message]
-  (swap! store
-         (fn [state]
-           (-> state
-               (assoc-in [:api-wallets-ui :modal :submitting?] false)
-               (assoc-in [:api-wallets-ui :modal :error] message)))))
+(defn- dialog
+  [state]
+  (get-in state [:api-wallets-ui :modal]))
 
-(defn- close-modal-and-clear-generated!
-  [store]
+(defn- answer-in-dialog!
+  "Changes the state with `f` and `args` while the dialog that asked is still the one on
+  screen. One that was closed, or opened for something else since, is left alone."
+  [store asked-by f & args]
   (swap! store
          (fn [state]
-           (-> state
-               (assoc-in [:api-wallets-ui :modal]
-                         (ui-state/default-modal-state))
-               (assoc-in [:api-wallets-ui :generated]
-                         (ui-state/default-generated-state))
-               (assoc-in [:api-wallets-ui :form :days-valid] "")
-               (assoc-in [:api-wallets-ui :form-error] nil)))))
+           (if (identical? asked-by (dialog state))
+             (apply f state args)
+             state))))
 
-(defn- reset-form-after-authorize!
-  [store]
-  (swap! store
-         (fn [state]
-           (-> state
-               (assoc-in [:api-wallets-ui :form]
-                         (ui-state/default-form))
-               (assoc-in [:api-wallets-ui :form-error] nil)))))
+(defn- with-dialog-error
+  [state message]
+  (-> state
+      (assoc-in [:api-wallets-ui :modal :submitting?] false)
+      (assoc-in [:api-wallets-ui :modal :error] message)))
+
+(defn- with-dialog-closed
+  [state]
+  (-> state
+      (assoc-in [:api-wallets-ui :modal]
+                (ui-state/default-modal-state))
+      (assoc-in [:api-wallets-ui :generated]
+                (ui-state/default-generated-state))
+      (assoc-in [:api-wallets-ui :form :days-valid] "")
+      (assoc-in [:api-wallets-ui :form-error] nil)))
+
+(defn- after-authorizing
+  [state]
+  (-> (with-dialog-closed state)
+      (assoc-in [:api-wallets-ui :form]
+                (ui-state/default-form))))
 
 (defn- clear-default-agent-session!
   [{:keys [store owner-address clear-agent-session-by-mode! default-agent-state]}]
@@ -94,13 +102,14 @@
     (agent-session/clear-passkey-session-metadata! owner-address)
     (agent-lockbox/delete-locked-session! owner-address)
     (agent-lockbox/clear-unlocked-session! owner-address)
-    (let [storage-mode (get-in @store [:wallet :agent :storage-mode])
-          local-protection-mode (get-in @store [:wallet :agent :local-protection-mode])]
-      (swap! store assoc-in [:wallet :agent]
-             (assoc (default-agent-state :storage-mode storage-mode
-                                         :local-protection-mode local-protection-mode
-                                         :passkey-supported? (true? (get-in @store [:wallet :agent :passkey-supported?])))
-                    :error nil)))))
+    (when (= owner-address (account-context/owner-address @store))
+      (swap! store update-in [:wallet :agent]
+             (fn [{:keys [storage-mode local-protection-mode passkey-supported?] :as agent-state}]
+               (-> (default-agent-state :storage-mode storage-mode
+                                        :local-protection-mode local-protection-mode
+                                        :passkey-supported? (true? passkey-supported?))
+                   (assoc :error nil)
+                   (agent-state/in-place-of agent-state)))))))
 
 (defn load-api-wallets!
   [{:keys [store
@@ -189,6 +198,7 @@
            runtime-error-message]
     :as deps}]
   (let [state @store
+        asked-by (dialog state)
         owner-address (account-context/owner-address state)
         form (get-in state [:api-wallets-ui :form])
         {:keys [name address days-valid]} form
@@ -198,7 +208,7 @@
                                address)
         server-time-ms (get-in state [:api-wallets :server-time-ms])]
     (if (seq validation-error)
-      (set-modal-error! store validation-error)
+      (answer-in-dialog! store asked-by with-dialog-error validation-error)
       (-> (approve-agent-request!
            (merge deps
                   {:store store
@@ -212,12 +222,11 @@
                    :missing-owner-error "Connect your wallet before authorizing an API wallet."}))
           (.then
            (fn [_result]
-             (reset-form-after-authorize! store)
-             (close-modal-and-clear-generated! store)
+             (answer-in-dialog! store asked-by after-authorizing)
              (load-api-wallets! (assoc deps :force-refresh? true))))
           (.catch
            (fn [err]
-             (set-modal-error! store (runtime-error-message err))))))))
+             (answer-in-dialog! store asked-by with-dialog-error (runtime-error-message err))))))))
 
 (defn api-remove-api-wallet!
   [{:keys [store
@@ -228,12 +237,12 @@
            runtime-error-message]
     :as deps}]
   (let [state @store
+        {:keys [row] :as asked-by} (dialog state)
         owner-address (account-context/owner-address state)
-        row (get-in state [:api-wallets-ui :modal :row])
         default-row? (= :default (:row-kind row))
         approval-name (policy/approval-name-for-row row)]
     (if-not (map? row)
-      (set-modal-error! store "Select an API wallet row to remove.")
+      (answer-in-dialog! store asked-by with-dialog-error "Select an API wallet row to remove.")
       (-> (approve-agent-request!
            (merge deps
                   {:store store
@@ -250,8 +259,8 @@
                  :owner-address owner-address
                  :clear-agent-session-by-mode! clear-agent-session-by-mode!
                  :default-agent-state default-agent-state}))
-             (close-modal-and-clear-generated! store)
+             (answer-in-dialog! store asked-by with-dialog-closed)
              (load-api-wallets! (assoc deps :force-refresh? true))))
           (.catch
            (fn [err]
-             (set-modal-error! store (runtime-error-message err))))))))
+             (answer-in-dialog! store asked-by with-dialog-error (runtime-error-message err))))))))

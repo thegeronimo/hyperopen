@@ -56,6 +56,13 @@
                       (in-tab-exclusive! lock-name #(f :in-tab-only)))))))
     (in-tab-exclusive! lock-name #(f :in-tab-only))))
 
+(defn- in-tab-if-available!
+  [lock-name f]
+  (if (pos? (get @in-tab-outstanding lock-name 0))
+    (js/Promise.resolve {:acquired? false})
+    (-> (in-tab-exclusive! lock-name f)
+        (.then (fn [v] {:acquired? true :value v})))))
+
 (defn with-exclusive-lock-if-available!
   "Run `f` only if `lock-name` is free right now, never waiting. Resolves to
   {:acquired? true :value v} or {:acquired? false}."
@@ -68,10 +75,25 @@
                   (-> (js/Promise.resolve nil)
                       (.then (fn [_] (f)))
                       (.then (fn [v] {:acquired? true :value v}))))))
-    (if (pos? (get @in-tab-outstanding lock-name 0))
-      (js/Promise.resolve {:acquired? false})
-      (-> (in-tab-exclusive! lock-name f)
-          (.then (fn [v] {:acquired? true :value v}))))))
+    (in-tab-if-available! lock-name f)))
+
+(defn alone-as-far-as-known!
+  "`with-exclusive-lock-if-available!` for work that has a safeguard of its own against
+  other tabs. When the browser refuses the request itself (opaque origin, inactive
+  document), it goes by this tab alone, as it does without Web Locks. A rejection from
+  `f` itself is never retried."
+  [lock-name f]
+  (let [started? (atom false)]
+    (-> (js/Promise. (fn [resolve _]
+                       (resolve (with-exclusive-lock-if-available!
+                                 lock-name
+                                 (fn []
+                                   (reset! started? true)
+                                   (f))))))
+        (.catch (fn [e]
+                  (if @started?
+                    (throw e)
+                    (in-tab-if-available! lock-name f)))))))
 
 (defn reset-in-tab-state!
   "Test helper: forget in-tab queues."

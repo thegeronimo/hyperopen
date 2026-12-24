@@ -153,15 +153,14 @@
 
 (defn merge-model
   "Merge ticket: a Yes and a No of one contract go back to $1.00 each."
-  [{:keys [merge-spec labels sides holdings venue rates outcome-id]}]
+  [{:keys [merge-spec labels sides holdings venue rates outcome-id submitting?]}]
   (let [held (mapv #(get-in holdings [(:coin %) :shares] 0) sides)
         max-pairs (js/Math.floor (apply min held))
         typed (parse (:pairs merge-spec))
         pairs (min (if (and (number? typed) (pos? typed)) (js/Math.floor typed) 0) max-pairs)
         result (fees/merge-pairs {:pairs pairs :venue venue :rates rates})
         [label-a label-b] labels
-        subject (str pairs (if (= 1 pairs) " pair" " pairs"))
-        submitting? (true? (:submitting? merge-spec))]
+        subject (str pairs (if (= 1 pairs) " pair" " pairs"))]
     {:held-text [(str (js/Math.floor (first held)) " " label-a)
                  (str (js/Math.floor (second held)) " " label-b)]
      :sentence (str "One " label-a " and one " label-b " together pay $1.00 whoever wins.")

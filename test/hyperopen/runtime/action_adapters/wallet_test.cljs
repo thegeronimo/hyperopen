@@ -90,12 +90,11 @@
       (-> (wallet-adapters/enable-agent-trading nil (atom {:wallet {:address "0xabc"}}) {})
           (.then (fn [result]
                    (is (= :enabled result))
-                   (is (= expected-creds @captured-creds))
-                   (done)))
+                   (is (= expected-creds @captured-creds))))
           (.catch (fn [err]
-                    (is false (str "Unexpected error: " err))
-                    (done)))
+                    (is false (str "Unexpected error: " err))))
           (.finally (fn []
                       (set! trading-crypto-modules/resolved-trading-crypto original-resolved)
                       (set! trading-crypto-modules/load-trading-crypto-module! original-load)
-                      (set! agent-runtime/enable-agent-trading! original-enable)))))))
+                      (set! agent-runtime/enable-agent-trading! original-enable)))
+          (.then (fn [_] (done)))))))

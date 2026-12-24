@@ -8,6 +8,7 @@
             [hyperopen.funding.infrastructure.hyperunit-client :as hyperunit-client]
             [hyperopen.funding.infrastructure.route-clients :as route-clients]
             [hyperopen.funding.infrastructure.wallet-rpc :as wallet-rpc]
+            [hyperopen.platform :as platform]
             [hyperopen.wallet.core :as wallet]))
 
 (def encode-erc20-transfer-call-data
@@ -18,6 +19,9 @@
 
 (def provider-request!
   wallet-rpc/provider-request!)
+
+(def ^:private read-from-wallet!
+  wallet-rpc/read-from-wallet!)
 
 (def ensure-wallet-chain!
   wallet-rpc/ensure-wallet-chain!)
@@ -40,7 +44,7 @@
 (defn read-erc20-balance-units!
   [provider token-address owner-address]
   (erc20-rpc/read-erc20-balance-units!
-   provider-request!
+   read-from-wallet!
    provider
    token-address
    owner-address))
@@ -48,7 +52,7 @@
 (defn read-erc20-allowance-units!
   [provider token-address owner-address spender-address]
   (erc20-rpc/read-erc20-allowance-units!
-   provider-request!
+   read-from-wallet!
    provider
    token-address
    owner-address
@@ -181,6 +185,7 @@
     :submit-usdc-bridge2-deposit! submit-usdc-bridge2-deposit-tx!
     :usdc-units->amount-text common/usdc-units->amount-text
     :bridge-chain-id common/arbitrum-mainnet-chain-id
+    :set-timeout-fn platform/set-timeout!
     :wallet-error-message common/wallet-error-message}
    store
    owner-address

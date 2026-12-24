@@ -65,7 +65,8 @@
 
 (deftest open-modal-test
   (is (= [[:effects/save [:borrow-lend-ui :modal]
-           {:open? true :kind :supply :token 0 :amount "" :max? false :submitting? false :error nil}]]
+           {:open? true :kind :supply :token 0 :amount "" :max? false :submitting? false :error nil
+            :charged-account {:owner owner :vault nil}}]]
          (actions/open-borrow-lend-modal (base-state) :supply 0)))
   (testing "portfolio margin turns a borrow into repay"
     (is (= :repay
@@ -91,7 +92,10 @@
     (is (= [[:effects/save-many [[[:borrow-lend-ui :modal :amount] "5000"]
                                  [[:borrow-lend-ui :modal :max?] false]
                                  [[:borrow-lend-ui :modal :error] nil]]]]
-           (actions/set-borrow-lend-amount-fraction (with-modal (base-state) {:kind :supply :token 0}) 0.5))))
+           (actions/set-borrow-lend-amount-fraction
+            (with-modal (base-state) {:kind :supply :token 0
+                                      :charged-account {:owner owner :vault nil}})
+            0.5))))
   (testing "full repay marks max? so the action sends a null amount"
     (is (true? (get-in (actions/set-borrow-lend-amount-fraction
                         (with-modal (base-state) {:kind :repay :token 0}) 1)

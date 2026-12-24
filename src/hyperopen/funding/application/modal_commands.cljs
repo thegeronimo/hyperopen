@@ -188,6 +188,12 @@
       (assoc :hyperunit-lifecycle (default-hyperunit-lifecycle-state))
       (assoc :withdraw-generated-address nil)))
 
+(defn- with-another-form
+  "`modal` with an empty form. The answer to a request that was sent from the form before
+  no longer touches the dialog."
+  [modal]
+  (assoc (dissoc modal :request-id) :submitting? false :amount-input ""))
+
 (defn- apply-funding-modal-field-side-effects
   [modal
    {:keys [default-hyperunit-withdrawal-queue-state
@@ -197,25 +203,21 @@
    value]
   (case path
     [:withdraw-selected-asset-key]
-    (-> modal
-        (assoc :hyperunit-withdrawal-queue
-               (default-hyperunit-withdrawal-queue-state))
-        (assoc :withdraw-step :amount-entry
-               :amount-input ""
-               :destination-input (or (wallet-address state) "")))
+    (assoc (with-another-form modal)
+           :hyperunit-withdrawal-queue (default-hyperunit-withdrawal-queue-state)
+           :withdraw-step :amount-entry
+           :destination-input (or (wallet-address state) ""))
 
     [:deposit-selected-asset-key]
-    (assoc modal
+    (assoc (with-another-form modal)
            :deposit-step :amount-entry
-           :amount-input ""
            :deposit-generated-address nil
            :deposit-generated-signatures nil
            :deposit-generated-asset-key nil)
 
     [:deposit-step]
     (if (= value :asset-select)
-      (assoc modal
-             :amount-input ""
+      (assoc (with-another-form modal)
              :deposit-generated-address nil
              :deposit-generated-signatures nil
              :deposit-generated-asset-key nil)
@@ -223,9 +225,7 @@
 
     [:withdraw-step]
     (if (= value :asset-select)
-      (assoc modal
-             :amount-input ""
-             :error nil)
+      (assoc (with-another-form modal) :error nil)
       modal)
 
     modal))

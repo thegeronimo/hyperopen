@@ -16,21 +16,24 @@
       (assoc-in [:metadata :updated-at-ms] saved-at-ms)))
 
 (defn build-saved-scenario-record
-  [{:keys [address scenario-id draft last-successful-run saved-at-ms]}]
+  "`execution-ledger` is the run that sent the orders of `last-successful-run` before it
+  was saved, or nil."
+  [{:keys [address scenario-id draft last-successful-run execution-ledger saved-at-ms]}]
   (let [config (-> (with-saved-metadata draft saved-at-ms)
                    (assoc :id scenario-id
                           :status :saved))
         created-at-ms (or (get-in draft [:metadata :created-at-ms])
                           saved-at-ms)]
-    {:schema-version contracts/scenario-record-schema-version
-     :id scenario-id
-     :name (or (:name draft) "Untitled Optimization")
-     :address address
-     :status :saved
-     :config config
-     :saved-run last-successful-run
-     :created-at-ms created-at-ms
-     :updated-at-ms saved-at-ms}))
+    (cond-> {:schema-version contracts/scenario-record-schema-version
+             :id scenario-id
+             :name (or (:name draft) "Untitled Optimization")
+             :address address
+             :status :saved
+             :config config
+             :saved-run last-successful-run
+             :created-at-ms created-at-ms
+             :updated-at-ms saved-at-ms}
+      (some? execution-ledger) (assoc :execution-ledger [execution-ledger]))))
 
 (defn scenario-summary
   [scenario-record]

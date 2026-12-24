@@ -35,14 +35,28 @@
           [:request-signature :request :current-portfolio :address]
           (account-context/effective-account-address state)))
 
+(defn- disabled-message
+  "Why nothing of `plan` must be sent, whatever is shown. That it was made in a
+  read-only view is no such reason: the view may have been left since."
+  [plan]
+  (when (and (:execution-disabled? plan)
+             (not= :read-only (:disabled-reason plan)))
+    (or (:disabled-message plan)
+        "Execution is disabled for this scenario.")))
+
+(defn disabled?
+  "True when `plan` was made as one that must not be sent, and that still holds."
+  [state plan]
+  (boolean (and (:execution-disabled? plan)
+                (or (disabled-message plan)
+                    (account-context/mutations-blocked-message state)))))
+
 (defn send-refusal
   "Why nothing of `plan` must be sent now, nor of `ledger`, the run it goes on
   from. Nil when it may be. `stale-message` says that the recommendation is out of
   date, where that matters."
   [state {:keys [plan ledger stale-message]}]
-  (or (when (:execution-disabled? plan)
-        (or (:disabled-message plan)
-            "Execution is disabled for this scenario."))
+  (or (disabled-message plan)
       (account-context/mutations-blocked-message state)
       (when (not-traded? state ledger)
         other-accounts-orders-message)

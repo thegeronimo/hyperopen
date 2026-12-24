@@ -186,6 +186,19 @@
       (is (nil? (:on (attrs try-again))))
       (is (some? (:on (attrs (by-role failed "funding-transfer-back-to-edit"))))))))
 
+(deftest a-run-that-may-have-been-sent-is-not-called-failed-test
+  (let [run {:phase :failed :error "Transfer rejected in wallet."
+             :steps (assoc-in usdc-steps [2 :status] :failed)}
+        shown (fn [run*]
+                (by-role (shell (usdc-state (usdc-run run*))) "funding-transfer-failed"))
+        certain (shown run)
+        unclear (shown (assoc run :maybe-sent? true :error "The transfer may still have been sent."))]
+    (is (= "Transfer didn't finish" (text (by-role certain "funding-transfer-failed-heading"))))
+    (is (str/includes? (text (by-role certain "funding-transfer-step-deposit")) "Failed"))
+    (is (= "Transfer not confirmed" (text (by-role unclear "funding-transfer-failed-heading"))))
+    (is (str/includes? (text (by-role unclear "funding-transfer-step-deposit")) "Not confirmed"))
+    (is (not (str/includes? (str/lower-case (text unclear)) "failed")))))
+
 (deftest returning-to-the-form-focuses-its-amount-test
   (let [timeouts (atom [])
         focused (atom 0)

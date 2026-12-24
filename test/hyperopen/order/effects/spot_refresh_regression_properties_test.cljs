@@ -277,7 +277,7 @@
                                             :data {:statuses (mapv (fn [{:keys [succeeded?]}]
                                                                      (if succeeded?
                                                                        "success"
-                                                                       {:error "Order was never placed, already canceled, or filled."}))
+                                                                       {:error "Cannot cancel now."}))
                                                                    attempts)}}})
                         (effects/api-cancel-order (effect-deps (atom [])) nil store request)
                         (= (if (and any-succeeded?

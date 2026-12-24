@@ -21,13 +21,19 @@
                       (get-in state [:wallet :agent :storage-mode]))
         local-protection-mode (normalize-local-protection-mode
                                (get-in state [:wallet :agent :local-protection-mode]))]
-    (if (and connected? (seq wallet-address))
+    (cond
+      (not (and connected? (seq wallet-address)))
+      [[:effects/save-many [[[:wallet :agent :status] :error]
+                            [[:wallet :agent :error] "Connect your wallet before enabling trading."]]]]
+
+      (= :approving (get-in state [:wallet :agent :status]))
+      []
+
+      :else
       [[:effects/save-many [[[:wallet :agent :status] :approving]
                             [[:wallet :agent :error] nil]]]
        [:effects/enable-agent-trading {:storage-mode storage-mode
-                                       :local-protection-mode local-protection-mode}]]
-      [[:effects/save-many [[[:wallet :agent :status] :error]
-                            [[:wallet :agent :error] "Connect your wallet before enabling trading."]]]])))
+                                       :local-protection-mode local-protection-mode}]])))
 
 (defn set-agent-storage-mode-action
   [state storage-mode normalize-storage-mode]
@@ -44,13 +50,20 @@
   ([state payload]
    (let [wallet-address (get-in state [:wallet :address])
          connected? (boolean (get-in state [:wallet :connected?]))]
-     (if (and connected? (seq wallet-address))
+     (cond
+       (not (and connected? (seq wallet-address)))
+       [[:effects/save-many [[[:wallet :agent :status] :locked]
+                             [[:wallet :agent :error] "Connect your wallet before unlocking trading."]]]]
+
+       (and (nil? payload)
+            (= :unlocking (get-in state [:wallet :agent :status])))
+       []
+
+       :else
        [[:effects/save-many [[[:wallet :agent :status] :unlocking]
                              [[:wallet :agent :error] nil]]]
         (cond-> [:effects/unlock-agent-trading]
-          (map? payload) (conj payload))]
-       [[:effects/save-many [[[:wallet :agent :status] :locked]
-                             [[:wallet :agent :error] "Connect your wallet before unlocking trading."]]]]))))
+          (map? payload) (conj payload))]))))
 
 (defn set-agent-local-protection-mode-action
   [state local-protection-mode normalize-local-protection-mode]

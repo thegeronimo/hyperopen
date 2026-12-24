@@ -53,6 +53,11 @@
     (is (:attention? row))
     (is (every? #(= "Checking" (:status-label %)) (:legs row)))))
 
+(deftest a-ladder-that-needs-attention-says-so-test
+  (is (true? (:needs-attention? (dm/grid-row {} (placed #{(c 1)})))))
+  (is (true? (:needs-attention? (dm/grid-row {} (assoc (placed #{}) :recovered? true)))))
+  (is (false? (:needs-attention? (dm/grid-row {} (placed #{}))))))
+
 (def owner "0x1234567890abcdef1234567890abcdef12345678")
 
 (def live-monitoring

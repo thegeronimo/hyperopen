@@ -3,6 +3,7 @@
             [hyperopen.account.context :as account-context]
             [hyperopen.domain.trading :as trading-domain]
             [hyperopen.staking.account-scope :as account-scope]
+            [hyperopen.staking.submission :as submission]
             [hyperopen.utils.formatting :as formatting]
             [hyperopen.utils.parse :as parse-utils]))
 
@@ -386,15 +387,9 @@
         (when (seq normalized)
           normalized)))))
 
-(defn- start-submit-effects
-  [submitting-key]
-  [[:effects/save [:staking-ui :form-error] nil]
-   [:effects/save [:staking-ui :submitting submitting-key] true]])
+(def ^:private start-submit-effects submission/start-effects)
 
-(defn- submit-guard-error
-  [submitting-key message]
-  [[:effects/save [:staking-ui :form-error] message]
-   [:effects/save [:staking-ui :submitting submitting-key] false]])
+(def ^:private submit-guard-error submission/refusal-effects)
 
 (defn load-staking
   [state]
@@ -478,15 +473,14 @@
   ([state kind trigger-bounds]
    (if-let [kind* (normalize-staking-action-popover-kind kind)]
      [[:effects/save-many
-       [[[:staking-ui :action-popover]
-         {:open? true
-          :kind kind*
-          :anchor (normalize-anchor trigger-bounds)}]
-        [[:staking-ui :transfer-direction]
-         (normalize-staking-transfer-direction (get-in state [:staking-ui :transfer-direction]))]
-        [[:staking-ui :validator-search-query] ""]
-        [[:staking-ui :validator-dropdown-open?] false]
-        [[:staking-ui :form-error] nil]]]]
+       (into [[[:staking-ui :action-popover]
+               (submission/opened-popover state kind* (normalize-anchor trigger-bounds))]
+              [[:staking-ui :transfer-direction]
+               (normalize-staking-transfer-direction (get-in state [:staking-ui :transfer-direction]))]
+              [[:staking-ui :validator-search-query] ""]
+              [[:staking-ui :validator-dropdown-open?] false]
+              [[:staking-ui :form-error] nil]]
+             (submission/reopened-form-writes state kind*))]]
      [])))
 
 (defn close-staking-action-popover
@@ -551,13 +545,14 @@
 
 (defn submit-staking-deposit
   [state]
-  (let [blocked-message (account-scope/mutations-blocked-message state)
+  (let [blocked-message (submission/blocked-message state)
         owner-address (account-context/owner-address state)
         amount-input (get-in state [:staking-ui :deposit-amount])
         amount (parse-amount-number state amount-input)
         wei (parse-hype-input->wei state amount-input)
         available (spot-hype-available state)]
     (cond
+      (submission/waiting? state :deposit?) []
       (seq blocked-message)
       (submit-guard-error :deposit? blocked-message)
 
@@ -584,13 +579,14 @@
 
 (defn submit-staking-withdraw
   [state]
-  (let [blocked-message (account-scope/mutations-blocked-message state)
+  (let [blocked-message (submission/blocked-message state)
         owner-address (account-context/owner-address state)
         amount-input (get-in state [:staking-ui :withdraw-amount])
         amount (parse-amount-number state amount-input)
         wei (parse-hype-input->wei state amount-input)
         available (undelegated-hype-available state)]
     (cond
+      (submission/waiting? state :withdraw?) []
       (seq blocked-message)
       (submit-guard-error :withdraw? blocked-message)
 
@@ -616,7 +612,7 @@
 
 (defn submit-staking-delegate
   [state]
-  (let [blocked-message (account-scope/mutations-blocked-message state)
+  (let [blocked-message (submission/blocked-message state)
         owner-address (account-context/owner-address state)
         validator (selected-validator state)
         amount-input (get-in state [:staking-ui :delegate-amount])
@@ -624,6 +620,7 @@
         wei (parse-hype-input->wei state amount-input)
         available (undelegated-hype-available state)]
     (cond
+      (submission/waiting? state :delegate?) []
       (seq blocked-message)
       (submit-guard-error :delegate? blocked-message)
 
@@ -656,7 +653,7 @@
   ([state]
    (submit-staking-undelegate state (.now js/Date)))
   ([state now-ms]
-   (let [blocked-message (account-scope/mutations-blocked-message state)
+   (let [blocked-message (submission/blocked-message state)
          owner-address (account-context/owner-address state)
          validator (selected-validator state)
          amount-input (get-in state [:staking-ui :undelegate-amount])
@@ -665,7 +662,7 @@
          delegation (account-scope/delegation-row-by-validator state validator)
          delegated-amount (or (some-> delegation :amount optional-number) 0)]
      (cond
-       (true? (get-in state [:staking-ui :submitting :undelegate?])) []
+       (submission/waiting? state :undelegate?) []
        (seq blocked-message)
        (submit-guard-error :undelegate? blocked-message)
 

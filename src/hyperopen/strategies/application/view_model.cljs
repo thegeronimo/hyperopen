@@ -15,6 +15,7 @@
             [hyperopen.strategies.application.replay :as replay]
             [hyperopen.strategies.application.sleeves :as sleeves]
             [hyperopen.strategies.contracts :as contracts]
+            [hyperopen.strategies.domain.holdings :as holdings]
             [hyperopen.strategies.run-actions :as run-actions]
             [hyperopen.strategies.domain.schedule :as schedule]))
 
@@ -92,25 +93,16 @@
      :result-usd (:result-usd run)
      :href (actions/run-path (:strategy-id run) (:id run))}))
 
-(defn- removable-sleeve?
-  "A sleeve can be removed from the list while it is paused and holds no
-  run in progress; a sleeve mid-run is removed from its settings only after
-  it is flattened."
-  [state sleeve]
-  (let [run-state (:state (sleeves/current-run state (:id sleeve)))]
-    (and (not (:armed? sleeve))
-         (or (nil? run-state) (contracts/terminal-run-state? run-state)))))
-
 (defn- home-sleeve
   [state document now-ms sleeve]
   {:id (:id sleeve)
    :mode (:mode sleeve)
    :armed? (:armed? sleeve)
    :allocated-usd (:allocated-usd sleeve)
-   :account-label (sleeves/account-label state sleeve)
+   :account-label (sleeves/open-account-label state sleeve)
    :last-run-summary (last-run-summary state (:id sleeve))
    :run-state (:state (sleeves/current-run state (:id sleeve)))
-   :removable? (removable-sleeve? state sleeve)
+   :removable? (sleeves/removable? state sleeve)
    :needs-action? (inbox-model/run-needs-action? (sleeves/current-run state (:id sleeve)))
    :next-step (next-step (or (sleeves/document-for-sleeve state sleeve) document) now-ms)})
 
@@ -189,6 +181,7 @@
       (empty? orders) nil
       (contains? statuses :rejected) :rejected
       (contains? statuses :unknown) :unknown
+      (contains? statuses :not-sent) :not-sent
       (contains? statuses :resting) :resting
       :else :filled)))
 
@@ -221,9 +214,10 @@
 (def ^:private answered-statuses #{:filled :resting :rejected})
 
 (defn- approval-model
-  [document run header]
+  [document run gate-status header]
   (when (and (= :live (:provenance run)) (contains? approval-states (:state run)))
     {:state (if (= :entry-pending (:state run)) :pending :approved)
+     :refusal (when (not= :on gate-status) "Placing orders is switched off. This entry cannot be approved.")
      :orders-count (count (get-in run [:intents :entry]))
      :long-usd (:long-usd header)
      :short-usd (:short-usd header)
@@ -234,15 +228,11 @@
      :total (count (get-in run [:intents :entry]))}))
 
 (defn- residual-count
+  "How many positions of the run its closing passes have left open."
   [run]
   (when (= :exit-submitted (:state run))
-    (let [markets (:markets run)
-          held (count (filter (fn [[coin size]]
-                                (and (number? size) (not (zero? size))
-                                     (or (nil? markets) (contains? markets coin))))
-                              (:venue-positions run)))
-          unpriced (count (:unpriced run))
-          total (max held unpriced)]
+    (let [held (count (holdings/to-close run (:venue-positions run) nil))
+          total (max held (count (:unpriced run)))]
       (when (pos? total) total))))
 
 (defn- sum-by [f rows]
@@ -360,10 +350,11 @@
        :step-log (step-log-rows document run)
        :result (result-model run)
        :show-orders? (boolean (seq (:orders run)))
-       :approval (approval-model document run {:long-usd (sum-by #(when (pos? %) %) targets)
-                                               :short-usd (sum-by #(when (neg? %) (- %)) targets)
-                                               :projected-margin-usd (or (:projected-margin-usd run)
-                                                                         (when (seq margins) (reduce + 0 margins)))})
+       :approval (approval-model document run gate-status
+                                 {:long-usd (sum-by #(when (pos? %) %) targets)
+                                  :short-usd (sum-by #(when (neg? %) (- %)) targets)
+                                  :projected-margin-usd (or (:projected-margin-usd run)
+                                                            (when (seq margins) (reduce + 0 margins)))})
        :residual-count (residual-count run)
        :pending-action (when-let [pending (and run (not (contracts/terminal-run-state? (:state run))) (inbox-model/pending-action run))]
                          (assoc pending :message (or (:message (last (filter #(= (:kind pending) (:kind %)) (:attention run))))
@@ -375,7 +366,7 @@
                    :clock-ms clock-ms
                    :label (if clock-ms (format-zone-clock (:schedule document) clock-ms) "system")
                    :next-at-ms (:at-ms step)}
-       :header (merge {:account-label (sleeves/account-label state sleeve)
+       :header (merge {:account-label (sleeves/open-account-label state sleeve)
                        :mode (:mode sleeve)
                        :armed? (:armed? sleeve)
                        :allocated-usd (:allocated-usd sleeve)
@@ -419,6 +410,9 @@
        :document document
        :account-label (sleeves/account-label state sleeve)
        :account-options (sleeves/sleeve-account-options state)
+       :account-note (when-let [account (:account (sleeves/current-run state sleeve-id))]
+                       (str "The open run stays on " (sleeves/account-label state {:account account})
+                            ". A change here applies to the next run."))
        :parameters (mapv (fn [k]
                            (let [p (get-in document [:parameters k])
                                  value (sleeves/sleeve-parameter-value document sleeve k)
@@ -443,4 +437,5 @@
        :gate {:placement-built? (not= :off-in-build gate-status)
               :placement-armed? (= :on gate-status)}
        :gate-status gate-status
-       :can-flatten? (boolean (sleeves/current-run state sleeve-id))}))))
+       :can-flatten? (boolean (sleeves/current-run state sleeve-id))
+       :remove-error (when (get errors :remove) (sleeves/remove-refusal state sleeve))}))))

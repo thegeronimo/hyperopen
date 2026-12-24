@@ -5,6 +5,7 @@
   For the same reason a Resume must never place a leg the venue may already hold."
   (:require [cljs.test :refer-macros [async deftest is]]
             [hyperopen.portfolio.optimizer.application.execution :as execution]
+            [hyperopen.portfolio.optimizer.fixtures :as fixtures]
             [hyperopen.runtime.effect-adapters.portfolio-optimizer :as portfolio-optimizer-adapters]
             [hyperopen.runtime.effect-adapters.portfolio-optimizer.execution :as execution-adapter]
             [hyperopen.test-support.async :as async-support]))
@@ -62,6 +63,7 @@
                       (let [t (first @ticks)]
                         (swap! ticks rest)
                         t))
+                    portfolio-optimizer-adapters/*request-open-orders!* fixtures/nothing-open!
                     portfolio-optimizer-adapters/*submit-order!*
                     (fn [_store _address action]
                       (swap! submitted conj action)
@@ -98,6 +100,7 @@
                       (let [t (first @ticks)]
                         (swap! ticks rest)
                         t))
+                    portfolio-optimizer-adapters/*request-open-orders!* fixtures/nothing-open!
                     portfolio-optimizer-adapters/*submit-order!*
                     (fn [_store _address action]
                       (swap! submitted conj action)
@@ -161,6 +164,7 @@
                                                       :plan feed-recognized-plan}}}})]
       (with-redefs [portfolio-optimizer-adapters/*now-ms*
                     (fn [] (let [t (first @ticks)] (swap! ticks rest) t))
+                    portfolio-optimizer-adapters/*request-open-orders!* fixtures/nothing-open!
                     portfolio-optimizer-adapters/*submit-order!*
                     (fn [_store _address action]
                       (swap! submitted conj action)
@@ -186,6 +190,7 @@
       (swap! store assoc-in [:portfolio :optimizer :execution-resting-carryover] [twap-entry])
       (with-redefs [portfolio-optimizer-adapters/*now-ms*
                     (fn [] (let [t (first @ticks)] (swap! ticks rest) t))
+                    portfolio-optimizer-adapters/*request-open-orders!* fixtures/nothing-open!
                     portfolio-optimizer-adapters/*submit-order!*
                     (fn [_store _address action]
                       (swap! submitted conj action)
@@ -210,6 +215,7 @@
   [submit-order!]
   {:now-ms (let [t (atom 1000)] (fn [] (swap! t + 10)))
    :submit-order! submit-order!
+   :request-open-orders! fixtures/nothing-open!
    :dispatch! (fn [_ _ _] nil)
    :refresh-open-orders! (fn [_] nil)
    :load-scenario! (fn [_] (js/Promise.resolve nil))

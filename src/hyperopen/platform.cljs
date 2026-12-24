@@ -21,6 +21,12 @@
 (defn clear-interval! [timer-id]
   (js/clearInterval timer-id))
 
+(defn offline?
+  "True when the browser itself reports that there is no network."
+  []
+  (and (exists? js/navigator)
+       (false? (.-onLine js/navigator))))
+
 (defn local-storage-set! [key value]
   (when (exists? js/localStorage)
     (js/localStorage.setItem key value)))

@@ -4,8 +4,11 @@
   injected so these functions stay testable without a network."
   (:require [clojure.string :as str]
             [hyperopen.account.context :as account-context]
+            [hyperopen.account.requests :as account-requests]
             [hyperopen.api.promise-effects :as promise-effects]
-            [hyperopen.borrow-lend.account :as bl-account]))
+            [hyperopen.borrow-lend.account :as bl-account]
+            [hyperopen.funding.dialog-claim :as dialog-claim]
+            [hyperopen.funding.submit-outcome :as submit-outcome]))
 
 (def ^:private max-pages 20)
 
@@ -118,17 +121,17 @@
    :borrow "Borrow"
    :repay "Repay"})
 
-(defn- finish-submit!
-  [store error]
-  (swap! store
-         (fn [state]
-           (cond-> (assoc-in state [:borrow-lend-ui :modal :submitting?] false)
-             error (assoc-in [:borrow-lend-ui :modal :error] error)
-             (nil? error) (assoc-in [:borrow-lend-ui :modal :open?] false)))))
+(def ^:private modal-path
+  [:borrow-lend-ui :modal])
+
+(def ^:private emptied
+  {:amount "" :max? false})
 
 (defn api-submit-borrow-lend!
-  "Signs and posts a `borrowLend` action through the agent session. On success
-  closes the modal, toasts, and reloads Earn and the account's balances."
+  "Signs and posts a `borrowLend` action through the agent session. On success closes
+  the dialog it was sent from, toasts, and reloads Earn and the account's balances. A
+  request that may have gone through reloads them too, and empties the form, because
+  the next press would be signed anew and carried out as well."
   [{:keys [store request dispatch! submit-borrow-lend!
            exchange-response-error runtime-error-message show-toast!]
     :or {show-toast! (fn [_store _kind _message] nil)}}]
@@ -139,28 +142,42 @@
         refresh-address (or (account-context/effective-account-address state) owner)
         {:keys [kind action]} request
         label (get operation-labels kind "Request")
-        fail! (fn [text fallback]
-                (let [text* (str/trim (str text))
-                      message (str label " failed: " (if (seq text*) text* fallback))]
-                  (finish-submit! store message)
-                  (show-toast! store :error message)))]
+        failure-prefix (str label " failed: ")
+        request-id (dialog-claim/claim! store modal-path)
+        finish! (fn [changes]
+                  (dialog-claim/settle! store modal-path request-id
+                                        (assoc changes :submitting? false)))
+        fail! (fn [message changes]
+                (let [own-dialog? (dialog-claim/holds? @store modal-path request-id)]
+                  (finish! (assoc changes :error message))
+                  (show-toast! store :error (if own-dialog?
+                                              message
+                                              (submit-outcome/lasting-toast message)))))
+        refresh! #(dispatch! store nil [[:actions/load-borrow-lend]
+                                        [:actions/load-user-data refresh-address]])]
     (cond
-      (seq blocked) (do (finish-submit! store blocked) (js/Promise.resolve nil))
-      (nil? owner) (do (finish-submit! store "Connect your wallet first.") (js/Promise.resolve nil))
-      (not (map? action)) (do (finish-submit! store "Nothing to submit.") (js/Promise.resolve nil))
+      (seq blocked) (do (finish! {:error blocked}) (js/Promise.resolve nil))
+      (nil? owner) (do (finish! {:error "Connect your wallet first."}) (js/Promise.resolve nil))
+      (not (map? action)) (do (finish! {:error "Nothing to submit."}) (js/Promise.resolve nil))
       :else
-      (-> (submit-borrow-lend! store owner action
-                               (cond-> {} vault-address (assoc :vault-address vault-address)))
-          (.then (fn [resp]
-                   (if (= "ok" (:status resp))
-                     (do
-                       (finish-submit! store nil)
-                       (show-toast! store :success (str label " submitted."))
-                       (dispatch! store nil [[:actions/load-borrow-lend]
-                                             [:actions/load-user-data refresh-address]])
-                       resp)
-                     (do (fail! (exchange-response-error resp) "Unknown exchange error")
-                         resp))))
-          (.catch (fn [err]
-                    (fail! (runtime-error-message err) "Unknown runtime error")
-                    nil))))))
+      (.then (submit-borrow-lend! store owner action
+                                  (cond-> {} vault-address (assoc :vault-address vault-address)))
+             (fn [resp]
+               (if (= "ok" (:status resp))
+                 (do
+                   (finish! {:open? false})
+                   (show-toast! store :success (str label " submitted."))
+                   (refresh!))
+                 (let [text (str/trim (str (exchange-response-error resp)))]
+                   (fail! (str failure-prefix (if (seq text) text "Unknown exchange error"))
+                          nil)))
+               resp)
+             (fn [err]
+               (let [unknown? (account-requests/outcome-unknown? err)]
+                 (fail! (submit-outcome/error-sentence failure-prefix
+                                                       (runtime-error-message err)
+                                                       err)
+                        (when unknown? emptied))
+                 (when unknown?
+                   (refresh!)))
+               nil)))))

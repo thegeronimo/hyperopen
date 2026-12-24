@@ -12,6 +12,7 @@
    missing timer only skips the delayed steps (the \"slow\" flip and spot
    re-reads)."
   (:require [hyperopen.funding.domain.transfer-run :as transfer-run]
+            [hyperopen.funding.submit-guard :as submit-guard]
             [hyperopen.hyperevm.domain.transfer-state :as transfer-state]))
 
 (def run-path
@@ -64,10 +65,11 @@
              (if (and (true? (:open? modal))
                       (transfer-mode? modal)
                       (nil? (:transfer-evm modal)))
-               (update-in state [:funding-ui :modal] assoc
-                          :transfer-evm run
-                          :submitting? true
-                          :error nil)
+               (assoc-in state [:funding-ui :modal]
+                         (assoc (submit-guard/of-its-account state modal)
+                                :transfer-evm run
+                                :submitting? true
+                                :error nil))
                state)))))
 
 (defn update-run!

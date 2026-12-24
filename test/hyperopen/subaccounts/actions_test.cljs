@@ -450,8 +450,8 @@
                                 [[:account-context :subaccounts :transfer-token-menu-open?] false]
                                 [[:account-context :subaccounts :error] nil]]]]
          (actions/cancel-transfer-subaccount {})))
-  (is (= [[:effects/save-many [[[:account-context :subaccounts :transferring-address]
-                                 subaccount-address]
+  (is (= [[:effects/save-many [[[:account-context :subaccounts :transferring-address] subaccount-address]
+                                [[:account-context :subaccounts :transfer-submitting?] true]
                                 [[:account-context :subaccounts :error] nil]]]
           [:effects/api-transfer-subaccount {:sub-account-user subaccount-address
                                              :is-deposit true
@@ -467,8 +467,8 @@
               (assoc-in [:account-context :subaccounts :transfer-amount] "1.23")
               (assoc-in [:account-context :subaccounts :transfer-direction] :deposit))
           subaccount-address)))
-  (is (= [[:effects/save-many [[[:account-context :subaccounts :transferring-address]
-                                 subaccount-address]
+  (is (= [[:effects/save-many [[[:account-context :subaccounts :transferring-address] subaccount-address]
+                                [[:account-context :subaccounts :transfer-submitting?] true]
                                 [[:account-context :subaccounts :error] nil]]]
           [:effects/api-transfer-subaccount {:sub-account-user subaccount-address
                                              :is-deposit false
@@ -484,8 +484,8 @@
               (assoc-in [:account-context :subaccounts :transfer-amount] "0.000001")
               (assoc-in [:account-context :subaccounts :transfer-direction] :withdraw))
           subaccount-address)))
-  (is (= [[:effects/save-many [[[:account-context :subaccounts :transferring-address]
-                                 subaccount-address]
+  (is (= [[:effects/save-many [[[:account-context :subaccounts :transferring-address] subaccount-address]
+                                [[:account-context :subaccounts :transfer-submitting?] true]
                                 [[:account-context :subaccounts :error] nil]]]
           [:effects/api-transfer-subaccount {:sub-account-user subaccount-address
                                              :is-deposit true

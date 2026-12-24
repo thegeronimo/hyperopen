@@ -13,10 +13,13 @@
      :computing nil | {:key position-key :started-at ms}
      :panel nil | position-key
      :candle-requests {coin requested-at-ms}
-     :intents {position-key intent}}"
+     :intents {position-key intent}
+     :sent-topups see hyperopen.margin-rec.sent-topups}"
   (:require [clojure.string :as str]
             [hyperopen.account.history.position-identity :as position-identity]
             [hyperopen.account.history.position-margin :as position-margin]
+            [hyperopen.account.requests :as account-requests]
+            [hyperopen.margin-rec.sent-topups :as sent-topups]
             [hyperopen.trading-settings :as trading-settings]))
 
 (def root-path [:margin-rec])
@@ -313,7 +316,9 @@
            (sort-by key (get-in state recs-path)))
      (mapv (fn [[k intent]] [k (:status intent)])
            (sort-by key (get-in state intents-path)))
-     (get-in state panel-path)]))
+     (get-in state panel-path)
+     (sent-topups/held-keys state entries)
+     (:account-requests state)]))
 
 (defn apply-fills
   [state address rows fetched-at]
@@ -375,20 +380,35 @@
   [coin]
   (str coin "|" (or (dex-for-coin coin) "default")))
 
+(defn size-before
+  "The signed size of the isolated position in `coin` now, 0 without one, nil while the
+  exchange has told nothing about its dex."
+  [state coin]
+  (let [position-key (position-key-for-coin coin)]
+    (or (some #(when (= position-key (:position-key %)) (:szi %))
+              (isolated-positions state))
+        (when (sent-topups/account-data state (dex-for-coin coin))
+          0))))
+
 (defn make-intent-draft
   "Auto top-up intent created by a pure action (no clock access). The first
-  intent-processing pass stamps :created-at/:expires-at."
-  [{:keys [position-key coin dex expected-size target-equity max-add source]}]
-  {:position-key position-key
-   :coin coin
-   :dex dex
-   :expected-size expected-size
-   :target-equity target-equity
-   :max-add max-add
-   :source source
-   :status :pending
-   :created-at nil
-   :expires-at nil})
+  intent-processing pass stamps :created-at/:expires-at. `size-before` is the
+  signed size of the position when its order is sent, `charged-account` comes
+  from `account.requests/for-this-account`. Without both no top-up follows."
+  [{:keys [position-key coin dex size-before expected-size target-equity max-add source
+           charged-account]}]
+  (cond-> {:position-key position-key
+           :coin coin
+           :dex dex
+           :size-before size-before
+           :expected-size expected-size
+           :target-equity target-equity
+           :max-add max-add
+           :source source
+           :status :pending
+           :created-at nil
+           :expires-at nil}
+    charged-account (assoc :charged-account charged-account)))
 
 (defn make-intent
   [draft-fields now-ms]
@@ -435,6 +455,9 @@
                          {:position-key position-key
                           :coin coin
                           :dex dex
+                          :size-before (when (or (contains? current-by-key position-key)
+                                                 (sent-topups/account-data state dex))
+                                         current)
                           :expected-size expected-size
                           :max-add (when (number? delta-notional-usd)
                                      (js/Math.abs delta-notional-usd))}))))))
@@ -447,6 +470,12 @@
        (<= (/ (js/Math.abs (- (js/Math.abs szi) expected-size))
               expected-size)
            intent-size-tolerance)))
+
+(defn grown-since-order?
+  "True once the position is larger than it was when the intent's order was sent."
+  [{:keys [size-before]} {:keys [szi]}]
+  (and (number? size-before)
+       (> (js/Math.abs szi) (js/Math.abs size-before))))
 
 (defn select-risk-mode
   "Project a recommendation result onto one risk mode: the alpha-dependent
@@ -510,9 +539,11 @@
 (defn batch-candidates
   "Isolated positions currently facing high/elevated modeled liquidation risk
   with an actionable recommended top-up under `mode`, sorted most-at-risk
-  (highest p-now) first."
+  (highest p-now) first. Positions with a top-up that the account data may not
+  include yet are left out."
   [state mode]
   (->> (isolated-positions state)
+       (remove #(sent-topups/held? state %))
        (keep (fn [{:keys [position-key] :as entry}]
                (let [{:keys [result] :as rec} (current-rec state entry)
                      selected (select-risk-mode result mode)
@@ -526,6 +557,7 @@
                     :dex (:dex entry)
                     :pool-key (collateral-pool-key state (:dex entry) (:position-data entry))
                     :position-data (:position-data entry)
+                    :szi (:szi entry)
                     :equity (:equity entry)
                     :additional additional
                     :target-equity (get-in selected [:recommended :equity])
@@ -547,9 +579,12 @@
        count))
 
 (defn batch-ui
+  "The batch panel. One that was opened for another account counts as closed."
   [state]
-  (merge {:open? false :anchor nil :deselected #{}}
-         (get-in state batch-path)))
+  (let [batch (get-in state batch-path)]
+    (merge {:open? false :anchor nil :deselected #{}}
+           (when-not (account-requests/account-changed? state batch)
+             batch))))
 
 (defn batch-available-pools
   "Available collateral per real balance for the given candidates, keyed by
@@ -568,7 +603,9 @@
 (defn ui-slice
   "The margin-rec slice the positions view model consumes."
   [state]
-  {:recs (get-in state recs-path {})
+  {:recs (cond->> (get-in state recs-path {})
+           (get-in state sent-topups/path)
+           (sent-topups/mark-recs state (isolated-positions state)))
    :panel (get-in state panel-path)
    :panel-anchor (get-in state panel-anchor-path)
    :computing (get-in state computing-path)
@@ -584,7 +621,8 @@
   [recs position-key mode]
   (let [rec (get recs position-key)
         result (select-risk-mode (:result rec) mode)]
-    (when (= :ok (mode-status rec mode))
+    (when (and (= :ok (mode-status rec mode))
+               (not (:topup-sent? rec)))
       (let [additional (get-in result [:recommended :additional])]
         (when (and (number? additional)
                    (>= additional 0.01))

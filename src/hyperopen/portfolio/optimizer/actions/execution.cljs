@@ -1,53 +1,39 @@
 (ns hyperopen.portfolio.optimizer.actions.execution
-  (:require [hyperopen.account.context :as account-context]
+  (:require [hyperopen.account.guarded-effects :as guarded-effects]
+            [hyperopen.account.requests :as account-requests]
             [hyperopen.margin-rec.state :as margin-rec-state]
-            [hyperopen.portfolio.optimizer.actions.common :as common]
+            [hyperopen.platform :as platform]
+            [hyperopen.portfolio.optimizer.actions.execution-staging :as staging]
             [hyperopen.portfolio.optimizer.application.execution :as execution]
             [hyperopen.portfolio.optimizer.application.execution-account :as execution-account]
             [hyperopen.portfolio.optimizer.application.execution-amend :as execution-amend]
-            [hyperopen.portfolio.optimizer.application.execution-carryover :as carryover]
-            [hyperopen.portfolio.optimizer.application.execution-cloid :as cloid]
-            [hyperopen.portfolio.optimizer.application.rebalance-preview :as rebalance-preview]
-            [hyperopen.portfolio.optimizer.application.run-identity :as run-identity]
-            [hyperopen.portfolio.optimizer.application.setup-readiness :as setup-readiness]
-            [hyperopen.portfolio.optimizer.coercion :as coercion]
+            [hyperopen.portfolio.optimizer.application.execution-open-orders :as open-orders]
+            [hyperopen.portfolio.optimizer.application.execution-refusal :as execution-refusal]
+            [hyperopen.portfolio.optimizer.application.execution-sent :as execution-sent]
+            [hyperopen.portfolio.optimizer.application.execution-workflow :as execution-workflow]
             [hyperopen.portfolio.optimizer.contracts :as contracts]
             [hyperopen.portfolio.optimizer.defaults :as optimizer-defaults]
             [hyperopen.trading-settings :as trading-settings]))
 
-(def stale-recommendation-message
-  "Inputs changed since this recommendation was computed — re-run the optimizer before executing.")
-
-(defn- optimizer-running?
-  [state]
-  (or (= :running (get-in state contracts/run-state-status-path))
-      (= :running (get-in state contracts/optimization-progress-status-path))))
-
-(defn stale-recommendation?
-  "True when there IS a solved run but the current draft/readiness no longer matches it
-  (universe / constraints / objective / model edited since the solve), so the staged plan
-  is computed from inputs the trader has since moved off. Mirrors the Recommendation tab's
-  `:stale?` signal but enforced in the execution gates, where a stale plan would otherwise
-  release live orders. Short-circuits on `solved-run?` so a hand-built plan with no retained
-  run (and the cheap pre-submit toggles) never pays for `build-readiness`."
-  [state]
-  (let [last-successful-run (get-in state contracts/last-successful-run-path)]
-    (and (run-identity/solved-run? last-successful-run)
-         (run-identity/stale-run?
-          {:draft (get-in state contracts/draft-path)
-           :readiness (setup-readiness/build-readiness state)
-           :run-state (get-in state contracts/run-state-path)
-           :running? (optimizer-running? state)
-           :last-successful-run last-successful-run}))))
+(def stale-recommendation-message staging/stale-recommendation-message)
+(def stale-recommendation? staging/stale-recommendation?)
 
 (defn- new-plan-refusal
   "Why the staged `plan` is not sent now, or nil. Its recommendation must hold."
   [state plan]
-  (execution-account/send-refusal
+  (execution-refusal/new-orders
    state
    {:plan plan
     :stale-message (when (stale-recommendation? state)
                      stale-recommendation-message)}))
+
+(defn- run-status
+  [state]
+  (or (get-in state (conj contracts/execution-path :status)) :idle))
+
+(defn- run-under-way?
+  [state]
+  (= :submitting (run-status state)))
 
 (defn- refuse
   [message]
@@ -61,90 +47,29 @@
 (def ^:private open-row-path (conj contracts/execution-modal-path :open-row))
 (def ^:private order-filter-path (conj contracts/execution-modal-path :order-filter))
 
-(defn- staged-plan
-  "Builds the execution plan from the last successful run, or nil when there is no
-  solved run with a rebalance preview to stage.
+(def ^:private show-tab
+  [[:effects/save contracts/ui-results-tab-path :execution]
+   [:effects/replace-shareable-route-query]])
 
-  The entry gates on currency, not merely `solved?`: a stale recommendation (inputs edited
-  since the solve) stages a plan flagged `:execution-disabled? :stale-recommendation`, so the
-  trader sees what WOULD trade but can't arm or commit until the optimizer is re-run. A
-  read-only (spectate) block takes precedence — it is the harder restriction and its message
-  wins.
-
-  `exit-instrument-ids` (a set, usually the modal's) are the trader's per-staging
-  \"sell this held-out asset to zero\" marks: when the set is PROVIDED (even empty —
-  the toggle-off path must return the plan to the run's own preview) the preview is
-  re-derived from the STORED run request (the source the stored preview was built
-  from, cost contexts included) with those instruments treated as explicit exits —
-  never from the live draft, whose divergence is the stale gate's concern, and never
-  by mutating the request, so the input-signature stays untouched."
-  ([state]
-   (staged-plan state nil))
-  ([state exit-instrument-ids]
-   (let [readiness (setup-readiness/build-readiness state)
-         last-successful-run
-         (rebalance-preview/last-successful-run-with-rebalance-preview
-          (:request readiness)
-          (get-in state contracts/last-successful-run-path))
-         last-successful-run
-         (if (and (map? last-successful-run) (some? exit-instrument-ids))
-           (update last-successful-run
-                   :result
-                   #(rebalance-preview/result-with-refreshed-rebalance-preview
-                     (get-in last-successful-run [:request-signature :request])
-                     %
-                     {:exit-instrument-ids exit-instrument-ids}))
-           last-successful-run)
-         result (:result last-successful-run)
-         preview (:rebalance-preview result)]
-     (when (and (= :solved (:status result))
-                (map? preview))
-       (let [plan (assoc (execution/build-execution-plan
-                          {:scenario-id (common/current-scenario-id state)
-                           :rebalance-preview preview
-                           :execution-assumptions (get-in state
-                                                          contracts/draft-execution-assumptions-path)
-                           :mutations-blocked-message
-                           (account-context/mutations-blocked-message state)})
-                         :account-address (execution-account/sized-for state last-successful-run))]
-         (if (and (not (:execution-disabled? plan))
-                  (stale-recommendation? state))
-           (assoc plan
-                  :execution-disabled? true
-                  :disabled-reason :stale-recommendation
-                  :disabled-message stale-recommendation-message)
-           plan))))))
-
-(defn- requested-universe-ids
-  [last-successful-run]
-  (into #{}
-        (keep #(coercion/non-blank-text (:instrument-id %)))
-        (get-in last-successful-run [:request-signature :request :requested-universe])))
-
-(defn- auto-exit-candidate-ids
-  "Held PERP positions the trader REMOVED from the allocation — the rows the auto-exit
-  preference stages closing orders for (a long sells, a short buys back, both via the
-  target-0 path). Two excluded groups are never auto-closed and stay held-by-default:
-  spot holdings (an excluded asset class), and assets the trader REQUESTED but the
-  engine dropped (present in the stored request's :requested-universe with no result
-  target — missing history, calendar exclusion, ...): the trader wanted those
-  allocated, so closing them on a data failure would trade against intent. Both remain
-  manually closable per row."
-  [last-successful-run plan]
-  (let [requested (requested-universe-ids last-successful-run)]
-    (into #{}
-          (comp (filter #(= :skipped (:status %)))
-                (filter #(= :excluded-from-optimization (:reason %)))
-                (filter #(= :perp (:instrument-type %)))
-                (keep #(coercion/non-blank-text (:instrument-id %)))
-                (remove requested))
-          (:rows plan))))
+(defn- opened-modal
+  [{:keys [exits plan]} error]
+  [:effects/save
+   contracts/execution-modal-path
+   (assoc (optimizer-defaults/default-execution-modal-state)
+          :open? true
+          :exit-instrument-ids exits
+          :plan plan
+          :error error)])
 
 (defn open-portfolio-optimizer-execution
   "Stages the current rebalance into an execution plan and switches the scenario
   surface to the Execution tab. Always switches the tab (so the entry point is
   discoverable even with no solved run, which renders an empty state); the plan is
   rebuilt as a fresh snapshot on every entry.
+
+  The orders of a recommendation are planned only until they were sent. After that the
+  tab shows the run that sent them, with what can still be done about it, and new orders
+  need a new recommendation. A run that is under way stays on screen as it is.
 
   When the persisted auto-exit preference is on (the default), held perp positions the
   trader removed from the allocation are pre-staged as closing orders: the modal's
@@ -158,42 +83,44 @@
   fix, e.g. the worker preview that charged no maker fee — is re-costed on entry
   instead of quoting a stale estimate."
   [state]
-  (let [base-plan (staged-plan state #{})
-        exits (if (and (map? base-plan)
-                       (trading-settings/optimizer-auto-exit-excluded? state))
-                (auto-exit-candidate-ids
-                 (get-in state contracts/last-successful-run-path)
-                 base-plan)
-                #{})
-        plan (if (seq exits)
-               (staged-plan state exits)
-               base-plan)]
-    [[:effects/save
-      contracts/execution-modal-path
-      (assoc (optimizer-defaults/default-execution-modal-state)
-             :open? true
-             :exit-instrument-ids exits
-             :plan plan)]
-     [:effects/save contracts/execution-path (optimizer-defaults/default-execution-state)]
-     [:effects/refresh-portfolio-optimizer-open-orders]
-     [:effects/refresh-portfolio-optimizer-rebalance-slippage-snapshots]
-     [:effects/save contracts/ui-results-tab-path :execution]
-     [:effects/replace-shareable-route-query]]))
+  (let [auto-exit? (trading-settings/optimizer-auto-exit-excluded? state)
+        ledger (staging/sent-ledger state)]
+    (cond
+      (run-under-way? state)
+      show-tab
+
+      (some? ledger)
+      (into [(opened-modal (staging/sent-staging state auto-exit?)
+                           (execution-workflow/failure-message ledger))
+             [:effects/save contracts/execution-path
+              (execution-workflow/finished-run-state [ledger])]
+             [:effects/refresh-portfolio-optimizer-open-orders]]
+            show-tab)
+
+      :else
+      (into [(opened-modal (staging/staging state auto-exit?) nil)
+             [:effects/save contracts/execution-path (optimizer-defaults/default-execution-state)]
+             [:effects/refresh-portfolio-optimizer-open-orders]
+             [:effects/refresh-portfolio-optimizer-rebalance-slippage-snapshots]]
+            show-tab))))
 
 (defn set-portfolio-optimizer-execution-phase
   "Pre-submit phase toggle: :armed asks for a second confirm, :staged returns to the
   default order-type selector. Clears any stale confirm-time error. Arming a stale
   recommendation is refused (the surface stays :staged with a re-run prompt) so a plan
   computed from since-edited inputs can never reach the live-commit button. So is
-  arming whatever else confirm would refuse to send."
+  arming whatever else confirm would refuse to send. A plan that was sent can't be
+  armed again."
   [state phase]
   (let [arm? (= :armed (keyword phase))
         refusal (when arm?
                   (new-plan-refusal
                    state
                    (get-in state (conj contracts/execution-modal-path :plan))))]
-    [[:effects/save phase-path (if (and arm? (nil? refusal)) :armed :staged)]
-     [:effects/save contracts/execution-modal-error-path refusal]]))
+    (if (and arm? (not= :idle (run-status state)))
+      []
+      [[:effects/save phase-path (if (and arm? (nil? refusal)) :armed :staged)]
+       [:effects/save contracts/execution-modal-error-path refusal]])))
 
 (defn set-portfolio-optimizer-execution-default-order-type
   [_state order-type]
@@ -243,19 +170,20 @@
   one the app has.
 
   No-ops unless the surface is still pre-commit and idle: an armed, submitting, or
-  post-run plan must never change under the trader's hands. The choices made for
-  another account's plan never pass to a plan for the account shown."
+  post-run plan must never change under the trader's hands, nor does one come back
+  whose orders were sent. The choices made for another account's plan never pass to a
+  plan for the account shown."
   [state]
-  (let [modal (get-in state contracts/execution-modal-path)
-        run-status (or (get-in state (conj contracts/execution-path :status)) :idle)]
+  (let [modal (get-in state contracts/execution-modal-path)]
     (if (or (not (:open? modal))
             (not (map? (:plan modal)))
             (:submitting? modal)
-            (not= :idle run-status)
+            (not= :idle (run-status state))
             (not= :staged (:phase modal))
+            (some? (staging/sent-ledger state))
             (execution-account/not-shown? state (:plan modal)))
       []
-      (if-let [plan (staged-plan state (or (get-in state exit-instrument-ids-path) #{}))]
+      (if-let [plan (staging/staged-plan state (or (get-in state exit-instrument-ids-path) #{}))]
         [[:effects/save (conj contracts/execution-modal-path :plan) plan]]
         []))))
 
@@ -274,23 +202,28 @@
   a fresh staging starts from tab re-entry), and for another account's plan."
   [state instrument-ids exit?]
   (let [modal (get-in state contracts/execution-modal-path)
-        run-status (or (get-in state (conj contracts/execution-path :status)) :idle)
         ids (into #{}
                   (keep #(when (and (string? %) (seq %)) %))
                   instrument-ids)]
-    (if (or (not (map? (:plan modal)))
-            (:submitting? modal)
-            (not= :idle run-status)
-            (empty? ids)
-            (execution-account/not-shown? state (:plan modal)))
+    (cond
+      (or (not (map? (:plan modal)))
+          (:submitting? modal)
+          (not= :idle (run-status state))
+          (empty? ids)
+          (execution-account/not-shown? state (:plan modal)))
       []
+
+      (execution-refusal/replaced? state (:plan modal))
+      (refuse execution-refusal/replaced-plan-message)
+
+      :else
       (let [exits (or (get-in state exit-instrument-ids-path) #{})
             exits* (if exit?
                      (into exits ids)
                      (reduce disj exits ids))]
         [[:effects/save exit-instrument-ids-path exits*]
          [:effects/save (conj contracts/execution-modal-path :plan)
-          (staged-plan state exits*)]
+          (staging/staged-plan state exits*)]
          [:effects/save phase-path :staged]
          [:effects/save contracts/execution-modal-error-path nil]]))))
 
@@ -312,10 +245,10 @@
         persist [[:effects/save [:trading-settings] settings]
                  [:effects/local-storage-set-json trading-settings/storage-key settings]]
         modal (get-in state contracts/execution-modal-path)
-        run-status (or (get-in state (conj contracts/execution-path :status)) :idle)
         restage? (and (map? (:plan modal))
                       (not (:submitting? modal))
-                      (= :idle run-status))]
+                      (= :idle (run-status state))
+                      (not (execution-refusal/replaced? state (:plan modal))))]
     (cond
       (execution-account/not-shown? state (:plan modal))
       []
@@ -324,15 +257,7 @@
       persist
 
       :else
-      (let [base-plan (staged-plan state #{})
-            exits (if (and enabled?* (map? base-plan))
-                    (auto-exit-candidate-ids
-                     (get-in state contracts/last-successful-run-path)
-                     base-plan)
-                    #{})
-            plan (if (seq exits)
-                   (staged-plan state exits)
-                   base-plan)]
+      (let [{:keys [exits plan]} (staging/staging state enabled?*)]
         (into persist
               [[:effects/save exit-instrument-ids-path exits]
                [:effects/save (conj contracts/execution-modal-path :plan) plan]
@@ -342,47 +267,14 @@
 (def ^:private overlap-cancels-path
   (conj contracts/execution-modal-path :overlap-cancels))
 
-(defn- dedup-by-oid
-  [entries]
-  (:out (reduce (fn [{:keys [seen out]} e]
-                  (let [k (str (carryover/entry-key e))]
-                    (if (contains? seen k)
-                      {:seen seen :out out}
-                      {:seen (conj seen k) :out (conj out e)})))
-                {:seen #{} :out []}
-                entries)))
-
-(defn- attach-carryover-cancels
-  "Stamps every open order this run should cancel BEFORE releasing new orders onto the
-  plan as :cancel-orders. Three sources, deduped by oid (first wins):
-
-    1. In-memory carryover — resting orders from previous runs THIS session (they carry
-       a frozen wire asset index).
-    2. Live-book recognition — orders on the frontendOpenOrders snapshot bearing the
-       optimizer cloid tag, so a run AFTER A PAGE RELOAD still cleans up its own resting
-       orders automatically (no user action).
-    3. User-selected overlaps — untagged orders on a traded instrument the user ticked to
-       cancel on the decision surface (manual orders / pre-tag optimizer orders).
-
-  Read fresh at confirm time so anything that filled in between is not needlessly
-  cancelled. Without this a stale order fills on top of the new run and over-allocates."
+(defn- with-cancels
   [state plan]
-  (let [carryover (carryover/live-resting-carryover
-                   state
-                   (get-in state contracts/execution-resting-carryover-path))
-        snapshot (cloid/live-open-orders state)
-        ready-rows (filter #(= :ready (:status %)) (:rows plan))
-        {:keys [optimizer-owned untagged-overlap]} (cloid/classify-overlap snapshot ready-rows)
-        selections (get-in state overlap-cancels-path)
-        chosen-untagged (filter #(get selections (str (:oid %))) untagged-overlap)
-        merged (dedup-by-oid (concat carryover optimizer-owned chosen-untagged))]
-    (cond-> plan
-      (seq merged) (assoc :cancel-orders merged))))
+  (open-orders/with-cancels state plan (get-in state overlap-cancels-path)))
 
 (defn set-portfolio-optimizer-execution-overlap-cancel
-  "Records the user's cancel/keep choice for one untagged overlapping open order (keyed
-  by oid string) on the decision surface. Checked oids are merged into :cancel-orders at
-  confirm by attach-carryover-cancels."
+  "Records the user's cancel/keep choice for one overlapping order or TWAP that nothing
+  shows the optimizer placed (keyed by its oid or \"twap:<id>\" as a string) on the
+  decision surface. Confirm merges the checked ones into :cancel-orders."
   [state oid cancel?]
   (let [selections (or (get-in state overlap-cancels-path) {})
         oid-key (str oid)]
@@ -405,14 +297,60 @@
          (reduce (fn [intents leg]
                    (assoc intents
                           (:position-key leg)
-                          (margin-rec-state/make-intent-draft
-                           (assoc leg
-                                  :target-equity nil
-                                  :source :optimizer))))
+                          (account-requests/for-this-account
+                           state
+                           (margin-rec-state/make-intent-draft
+                            (assoc leg
+                                   :target-equity nil
+                                   :source :optimizer)))))
                  (get-in state margin-rec-state/intents-path)
                  legs)]))))
 
+(defn- agent-gate
+  "The effects that get trading ready before anything is sent, or nil when it is. A locked
+  wallet is unlocked first, and `action` is carried out after that."
+  [state action {:keys [awaiting enable]}]
+  (case (get-in state [:wallet :agent :status])
+    :ready
+    nil
+
+    :locked
+    [[:effects/save contracts/execution-modal-error-path nil]
+     [:effects/save-many [[[:wallet :agent :status] :unlocking]
+                          [[:wallet :agent :error] nil]]]
+     [:effects/unlock-agent-trading {:after-success-actions [action]}]]
+
+    :unlocking
+    (refuse awaiting)
+
+    [[:effects/save [:wallet :agent :recovery-modal-open?] true]
+     [:effects/save contracts/execution-modal-error-path enable]]))
+
+(def ^:private before-executing
+  {:awaiting "Awaiting passkey before executing."
+   :enable "Enable trading before executing."})
+
+(def ^:private before-updating
+  {:awaiting "Awaiting passkey before updating the order."
+   :enable "Enable trading before updating orders."})
+
+(defn- held-back
+  "The effects of a press that must not send `plan`, because the last run has no answer
+  yet. The tab says that it is sending only when it does."
+  [state plan]
+  (guarded-effects/held-back state :effects/execute-portfolio-optimizer-plan plan
+                             {:error-path contracts/execution-modal-error-path
+                              :now-ms (platform/now-ms)}))
+
+(defn- send-plan
+  [plan]
+  [[:effects/save contracts/execution-modal-submitting-path true]
+   [:effects/save contracts/execution-modal-error-path nil]
+   [:effects/execute-portfolio-optimizer-plan plan]])
+
 (defn confirm-portfolio-optimizer-execution
+  "Sends the armed plan, once: a plan that a run was made of is never sent again, and
+  neither is one that was put back to :staged while the passkey was asked for."
   [state]
   (let [modal (get-in state contracts/execution-modal-path)
         base-plan (:plan modal)
@@ -423,8 +361,7 @@
                  :overrides (:overrides modal)
                  :params (:params modal)}))
         ready-count (get-in plan [:summary :ready-count])
-        refusal (new-plan-refusal state plan)
-        agent-status (get-in state [:wallet :agent :status])]
+        refusal (new-plan-refusal state plan)]
     (cond
       (not (map? plan))
       []
@@ -432,39 +369,22 @@
       (:submitting? modal)
       []
 
+      (or (not= :armed (:phase modal))
+          (not= :idle (run-status state)))
+      []
+
       (some? refusal)
       (refuse refusal)
 
       (not (pos? (or ready-count 0)))
-      [[:effects/save
-        contracts/execution-modal-error-path
-        "No executable rows are ready."]]
-
-      (= :locked agent-status)
-      [[:effects/save contracts/execution-modal-error-path nil]
-       [:effects/save-many [[[:wallet :agent :status] :unlocking]
-                            [[:wallet :agent :error] nil]]]
-       [:effects/unlock-agent-trading
-        {:after-success-actions [[:actions/confirm-portfolio-optimizer-execution]]}]]
-
-      (= :unlocking agent-status)
-      [[:effects/save
-        contracts/execution-modal-error-path
-        "Awaiting passkey before executing."]]
-
-      (not= :ready agent-status)
-      [[:effects/save [:wallet :agent :recovery-modal-open?] true]
-       [:effects/save
-        contracts/execution-modal-error-path
-        "Enable trading before executing."]]
+      (refuse "No executable rows are ready.")
 
       :else
-      (let [intent-save (margin-rec-execution-intent-save state plan)]
-        (into (if intent-save [intent-save] [])
-              [[:effects/save contracts/execution-modal-submitting-path true]
-               [:effects/save contracts/execution-modal-error-path nil]
-               [:effects/execute-portfolio-optimizer-plan
-                (attach-carryover-cancels state plan)]])))))
+      (or (agent-gate state [:actions/confirm-portfolio-optimizer-execution] before-executing)
+          (held-back state plan)
+          (let [intent-save (margin-rec-execution-intent-save state plan)]
+            (into (if intent-save [intent-save] [])
+                  (send-plan (with-cancels state plan))))))))
 
 (defn- amend-refusal-message
   [error]
@@ -496,8 +416,7 @@
   (let [modal (get-in state contracts/execution-modal-path)
         plan (:plan modal)
         ledger (last (get-in state contracts/execution-history-path))
-        refusal (execution-account/send-refusal state {:plan plan :ledger ledger})
-        agent-status (get-in state [:wallet :agent :status])]
+        refusal (execution-account/send-refusal state {:plan plan :ledger ledger})]
     (cond
       (not (map? plan))
       []
@@ -526,34 +445,13 @@
               :selections {:overrides (:overrides modal)
                            :params (:params modal)}
               :target target})]
-        (cond
-          (some? error)
-          [[:effects/save contracts/execution-modal-error-path
-            (amend-refusal-message error)]]
-
-          (= :locked agent-status)
-          [[:effects/save contracts/execution-modal-error-path nil]
-           [:effects/save-many [[[:wallet :agent :status] :unlocking]
-                                [[:wallet :agent :error] nil]]]
-           [:effects/unlock-agent-trading
-            {:after-success-actions
-             [[:actions/amend-portfolio-optimizer-execution-order row-id]]}]]
-
-          (= :unlocking agent-status)
-          [[:effects/save
-            contracts/execution-modal-error-path
-            "Awaiting passkey before updating the order."]]
-
-          (not= :ready agent-status)
-          [[:effects/save [:wallet :agent :recovery-modal-open?] true]
-           [:effects/save
-            contracts/execution-modal-error-path
-            "Enable trading before updating orders."]]
-
-          :else
-          [[:effects/save contracts/execution-modal-submitting-path true]
-           [:effects/save contracts/execution-modal-error-path nil]
-           [:effects/execute-portfolio-optimizer-plan amend-plan]])))))
+        (if (some? error)
+          (refuse (amend-refusal-message error))
+          (or (agent-gate state
+                          [:actions/amend-portfolio-optimizer-execution-order row-id]
+                          before-updating)
+              (held-back state amend-plan)
+              (send-plan amend-plan)))))))
 
 (defn resume-portfolio-optimizer-execution
   "Resumes a halted run by retrying ONLY the still-recoverable rows. Unlike a plain
@@ -584,13 +482,12 @@
       (let [resume-plan (execution/build-resume-plan plan ledger)
             ready-count (get-in resume-plan [:summary :ready-count])]
         (if-not (pos? (or ready-count 0))
-          [[:effects/save
-            contracts/execution-modal-error-path
-            "No orders are eligible to resume."]]
-          [[:effects/save contracts/execution-modal-submitting-path true]
-           [:effects/save contracts/execution-modal-error-path nil]
-           [:effects/execute-portfolio-optimizer-plan
-            (attach-carryover-cancels state resume-plan)]])))))
+          (refuse "No orders are eligible to resume.")
+          (or (agent-gate state
+                          [:actions/resume-portfolio-optimizer-execution]
+                          before-executing)
+              (held-back state resume-plan)
+              (send-plan (with-cancels state resume-plan))))))))
 
 (defn revert-portfolio-optimizer-execution-filled
   "Unwinds the filled orders from the latest execution attempt by submitting reversing
@@ -614,15 +511,18 @@
       (some? refusal)
       (refuse refusal)
 
+      (= :revert (:kind ledger))
+      (refuse "These orders were already reverted.")
+
       :else
       (let [revert-plan (execution/build-revert-plan plan ledger)]
         (if-not (pos? (or (get-in revert-plan [:summary :ready-count]) 0))
-          [[:effects/save
-            contracts/execution-modal-error-path
-            "No filled orders to revert."]]
-          [[:effects/save contracts/execution-modal-submitting-path true]
-           [:effects/save contracts/execution-modal-error-path nil]
-           [:effects/execute-portfolio-optimizer-plan revert-plan]])))))
+          (refuse "No filled orders to revert.")
+          (or (agent-gate state
+                          [:actions/revert-portfolio-optimizer-execution-filled]
+                          before-executing)
+              (held-back state revert-plan)
+              (send-plan revert-plan)))))))
 
 (defn restage-portfolio-optimizer-execution-smaller
   "Re-stages the unfilled rows at half size and returns the surface to :staged for a
@@ -661,8 +561,8 @@
 
 (defn discard-portfolio-optimizer-execution
   "Abort & discard: clears the staged plan and run state and returns to the
-  Recommendation tab. No-op while a run is in flight (mirrors confirm's submitting
-  guard)."
+  Recommendation tab, where the recommendation can then be planned again. No-op while a
+  run is in flight (mirrors confirm's submitting guard)."
   [state]
   (if (:submitting? (get-in state contracts/execution-modal-path))
     []
@@ -671,7 +571,11 @@
      [:effects/save contracts/execution-path
       (optimizer-defaults/default-execution-state)]
      [:effects/save contracts/ui-results-tab-path :recommendation]
-     [:effects/replace-shareable-route-query]]))
+     [:effects/replace-shareable-route-query]
+     [:effects/save contracts/execution-sent-path
+      (execution-sent/forget
+       state
+       (get-in state (conj contracts/execution-modal-path :plan :computed-at-ms)))]]))
 
 (defn open-portfolio-optimizer-execution-in-ticket
   "Opens the trade ticket seeded with the first ready order's market, so a trader can
@@ -679,7 +583,7 @@
   [state]
   (let [plan (get-in state (conj contracts/execution-modal-path :plan))
         ready (first (filter #(= :ready (:status %)) (:rows plan)))
-        coin (or (:coin ready) (:instrument-id ready))]
+        coin (some-> ready execution/coin-for-row)]
     (if coin
       [[:actions/navigate (str "/trade?market=" coin)]]
       [])))

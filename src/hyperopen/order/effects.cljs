@@ -1,47 +1,20 @@
 (ns hyperopen.order.effects
-  (:require [clojure.string :as str]
-            [hyperopen.account.context :as account-context]
+  (:require [hyperopen.account.context :as account-context]
             [hyperopen.account.surface-service :as account-surface-service]
             [hyperopen.api.default :as api]
             [hyperopen.api.market-metadata.facade :as market-metadata]
             [hyperopen.api.promise-effects :as promise-effects]
             [hyperopen.api.projections :as api-projections]
             [hyperopen.telemetry :as telemetry]
-            [hyperopen.order.exchange-errors :as exchange-errors]
+            [hyperopen.order.effects.cancel :as cancel]
+            [hyperopen.order.effects.position-requests :as position-requests]
             [hyperopen.order.effects.spot-refresh :as spot-refresh]
-            [hyperopen.account.history.position-margin :as position-margin]
-            [hyperopen.account.history.position-tpsl :as position-tpsl]
+            [hyperopen.account.requests :as account-requests]
             [hyperopen.order.cancel-guard :as cancel-guard]
+            [hyperopen.order.submit-answer :as submit-answer]
             [hyperopen.order.toast-payloads :as toast-payloads]
-            [hyperopen.api.trading :as trading-api]))
-
-(defn- cancel-request-oids
-  [request]
-  (cancel-guard/cancel-request-oids request))
-
-(defn- add-pending-cancel-oids
-  [state cancel-oids]
-  (if (seq cancel-oids)
-    (update-in state [:orders :pending-cancel-oids]
-               (fn [pending]
-                 (into (if (set? pending)
-                         pending
-                         (set (or pending [])))
-                       cancel-oids)))
-    state))
-
-(defn- remove-pending-cancel-oids
-  [state cancel-oids]
-  (if (seq cancel-oids)
-    (update-in state [:orders :pending-cancel-oids]
-               (fn [pending]
-                 (let [pending-set (if (set? pending)
-                                     pending
-                                     (set (or pending [])))
-                       next-set (reduce disj pending-set cancel-oids)]
-                   (when (seq next-set)
-                     next-set))))
-    state))
+            [hyperopen.api.trading :as trading-api]
+            [hyperopen.platform.time-limit :as time-limit]))
 
 (defn prune-canceled-open-orders
   [state request]
@@ -140,222 +113,6 @@
     :resolve-current-address current-order-account-address
     :log-fn telemetry/log!}))
 
-(defn- submit-order-error-message
-  [exchange-response-error resp]
-  (exchange-errors/submit-error-toast-payload
-   (exchange-response-error resp)))
-
-(defn- cancel-order-error-message
-  [exchange-response-error resp]
-  (str "Order cancellation failed: " (exchange-response-error resp)))
-
-(defn- submit-status-entries
-  [resp]
-  (let [statuses (get-in resp [:response :data :statuses])
-        status (get-in resp [:response :data :status])]
-    (cond
-      (sequential? statuses) (vec statuses)
-      (some? status) [status]
-      :else [])))
-
-(defn- submit-status-error
-  [idx status-entry]
-  (let [error-value (when (map? status-entry)
-                      (:error status-entry))]
-    (when (some? error-value)
-      (let [message (cond
-                      (string? error-value) error-value
-                      (map? error-value) (or (:message error-value)
-                                             (pr-str error-value))
-                      :else (str error-value))
-            trimmed (str/trim (or message ""))]
-        (when (seq trimmed)
-          (str "Order " (inc idx) ": " trimmed))))))
-
-(defn- submit-outcome
-  [exchange-response-error resp]
-  (let [top-level-ok? (= "ok" (:status resp))
-        statuses (submit-status-entries resp)
-        status-errors (->> statuses
-                           (map-indexed submit-status-error)
-                           (keep identity)
-                           vec)
-        status-count (count statuses)
-        error-count (count status-errors)
-        success-count (max 0 (- status-count error-count))
-        partial? (and (pos? success-count) (pos? error-count))]
-    (cond
-      (not top-level-ok?)
-      {:ok? false
-       :success-count 0
-       :error-text (str (exchange-response-error resp))
-       :toast-message (submit-order-error-message exchange-response-error resp)}
-
-      (pos? error-count)
-      (let [error-detail (str/join "; " status-errors)]
-        {:ok? false
-         :success-count success-count
-         :error-text error-detail
-         :toast-message (exchange-errors/submit-error-toast-payload
-                         error-detail
-                         {:partial? partial?})})
-
-      :else
-      {:ok? true
-       :success-count success-count})))
-
-(defn- cancel-status-entries
-  [request resp]
-  (let [statuses (get-in resp [:response :data :statuses])
-        status (get-in resp [:response :data :status])
-        cancel-count (count (get-in request [:action :cancels]))]
-    (cond
-      (sequential? statuses)
-      (vec
-       (take cancel-count
-             (concat statuses
-                     (repeat {:error "Missing exchange cancel status."}))))
-
-      (some? status)
-      (if (= cancel-count 1)
-        [status]
-        (vec
-         (take cancel-count
-               (concat [status]
-                       (repeat {:error "Missing exchange cancel status."})))))
-
-      (pos? cancel-count)
-      (vec (repeat cancel-count "success"))
-
-      :else
-      [])))
-
-(defn- non-success-status-text
-  [status-entry]
-  (when (string? status-entry)
-    (let [status-text (str/trim status-entry)]
-      (when (and (seq status-text)
-                 (not= "success" (str/lower-case status-text)))
-        status-text))))
-
-(defn- status-entry-error-value
-  [status-entry]
-  (cond
-    (and (map? status-entry)
-         (contains? status-entry :error))
-    (:error status-entry)
-
-    :else
-    (non-success-status-text status-entry)))
-
-(defn- error-value-message
-  [error-value]
-  (cond
-    (string? error-value) error-value
-    (map? error-value) (or (:message error-value)
-                           (pr-str error-value))
-    :else (some-> error-value str)))
-
-(defn- nonblank-message
-  [message]
-  (let [trimmed (str/trim (or message ""))]
-    (when (seq trimmed)
-      trimmed)))
-
-(defn- cancel-status-error-value
-  [status-entry]
-  (some-> status-entry
-          status-entry-error-value
-          error-value-message
-          nonblank-message))
-
-(defn- cancel-status-error
-  [idx status-entry]
-  (when-let [message (cancel-status-error-value status-entry)]
-    (str "Order " (inc idx) ": " message)))
-
-(defn- twap-cancel-request?
-  [request]
-  (= "twapCancel" (get-in request [:action :type])))
-
-(defn- twap-cancel-error-message
-  [exchange-response-error resp]
-  (str "TWAP termination failed: " (exchange-response-error resp)))
-
-(defn- twap-cancel-outcome
-  [exchange-response-error resp]
-  (let [top-level-ok? (= "ok" (:status resp))
-        statuses (let [values (get-in resp [:response :data :statuses])
-                       value (get-in resp [:response :data :status])]
-                   (cond
-                     (sequential? values) (vec values)
-                     (some? value) [value]
-                     :else []))
-        first-error (some cancel-status-error-value statuses)]
-    (cond
-      (not top-level-ok?)
-      {:ok? false
-       :error-text (str (exchange-response-error resp))
-       :toast-message (twap-cancel-error-message exchange-response-error resp)}
-
-      (seq first-error)
-      {:ok? false
-       :error-text first-error
-       :toast-message (str "TWAP termination failed: " first-error)}
-
-      :else
-      {:ok? true
-       :toast-message (toast-payloads/twap-cancel-success-toast-payload)})))
-
-(defn- successful-cancel-entries
-  [request status-entries]
-  (->> (map vector
-            (get-in request [:action :cancels] [])
-            status-entries)
-       (keep (fn [[cancel status-entry]]
-               (when-not (cancel-status-error-value status-entry)
-                 cancel)))
-       vec))
-
-(defn- successful-cancel-request
-  [request successful-cancels]
-  (when (seq successful-cancels)
-    {:action (assoc (:action request) :cancels (vec successful-cancels))}))
-
-(defn- cancel-outcome
-  [exchange-response-error request resp]
-  (let [top-level-ok? (= "ok" (:status resp))
-        status-entries (cancel-status-entries request resp)
-        successful-cancels (successful-cancel-entries request status-entries)
-        status-errors (->> status-entries
-                           (map-indexed cancel-status-error)
-                           (keep identity)
-                           vec)
-        success-count (count successful-cancels)
-        error-count (count status-errors)
-        partial? (and (pos? success-count) (pos? error-count))]
-    (cond
-      (not top-level-ok?)
-      {:ok? false
-       :success-cancels []
-       :error-text (str (exchange-response-error resp))
-       :toast-message (cancel-order-error-message exchange-response-error resp)}
-
-      (pos? error-count)
-      (let [prefix (if partial?
-                     "Order cancellation partially failed: "
-                     "Order cancellation failed: ")
-            error-detail (str/join "; " status-errors)]
-        {:ok? false
-         :success-cancels successful-cancels
-         :error-text error-detail
-         :toast-message (str prefix error-detail)})
-
-      :else
-      {:ok? true
-       :success-cancels successful-cancels
-       :toast-message (toast-payloads/cancel-success-toast-payload success-count)})))
-
 (defn- margin-mode-sync-error-message
   [error-text]
   (str "Margin mode update failed: " error-text))
@@ -378,6 +135,27 @@
   (-> state
       (assoc-in [:order-form-runtime :submitting?] false)
       (assoc-in [:order-form-runtime :error] error-text)))
+
+(defn- ticket-of
+  "The market and the account that the order ticket is for."
+  [state]
+  (account-requests/for-this-account state {:market (:active-asset state)}))
+
+(def ^:private close-popover-error-path
+  [:positions-ui :reduce-popover :error])
+
+(defn- settle-ticket!
+  "Shows how an order ended in the ticket that it came from. A ticket that is for
+  another market or account by now only becomes free again."
+  [store ticket error-text]
+  (swap! store
+         (fn [state]
+           (cond-> (assoc-in state [:order-form-runtime :submitting?] false)
+             (= ticket (ticket-of state))
+             (assoc-in [:order-form-runtime :error] error-text)
+
+             (= account-requests/under-way-message (get-in state close-popover-error-path))
+             (assoc-in close-popover-error-path nil)))))
 
 (defn- open-enable-trading-recovery
   ([state]
@@ -423,373 +201,234 @@
      :options (cond-> {}
                 vault-address (assoc :vault-address vault-address))}))
 
-(defn- submit-order-for-target!
-  [store address action options]
-  (apply trading-api/submit-order!
+(defn- send-for-target!
+  [send! store address action options]
+  (apply send!
          (cond-> [store address action]
            (seq options) (conj options))))
 
-(defn- cancel-order-for-target!
-  [store address action options]
-  (apply trading-api/cancel-order!
-         (cond-> [store address action]
-           (seq options) (conj options))))
+(defn- refresh-order-surfaces-after-submit!
+  [store dispatch! address & [refresh-opts]]
+  (refresh-account-surfaces-after-order-mutation! store address refresh-opts)
+  (dispatch! store nil [[:actions/refresh-order-history]]))
+
+(def ^:private leverage-not-confirmed-message
+  "The exchange did not confirm the leverage and margin mode. The order was not sent, so you can send it again.")
 
 (defn- run-pre-submit-actions!
-  [store address request exchange-response-error runtime-error-message options]
+  [send! request exchange-response-error runtime-error-message]
   (let [pre-actions (->> (:pre-actions request)
                          (filter map?)
                          vec)]
     (letfn [(submit-next! [remaining]
               (if (empty? remaining)
                 (js/Promise.resolve {:ok? true})
-                (-> (submit-order-for-target! store address (first remaining) options)
+                (-> (send! (first remaining))
                     (.then (fn [resp]
                              (let [result (pre-submit-outcome exchange-response-error resp)]
                                (if (:ok? result)
                                  (submit-next! (rest remaining))
                                  result))))
                     (.catch (fn [err]
-                              (let [error-text (runtime-error-message err)]
+                              (if (account-requests/outcome-unknown? err)
                                 {:ok? false
-                                 :error-text error-text
-                                 :toast-message (margin-mode-sync-error-message error-text)}))))))]
+                                 :error-text leverage-not-confirmed-message
+                                 :toast-message (account-requests/lasting-notice
+                                                 "Order not sent"
+                                                 leverage-not-confirmed-message)}
+                                (let [error-text (runtime-error-message err)]
+                                  {:ok? false
+                                   :error-text error-text
+                                   :toast-message (margin-mode-sync-error-message error-text)})))))))]
       (submit-next! pre-actions))))
 
+(defn- refuse-order!
+  [store show-toast! message]
+  (swap! store assoc-in [:order-form-runtime :error] message)
+  (show-toast! store :error message)
+  nil)
+
+(defn- refuse-order-without-agent!
+  [{:keys [dispatch! show-toast!]} store request agent-status]
+  (let [message (trading-readiness-message
+                 agent-status
+                 "Enable trading before submitting orders."
+                 "Unlock trading before submitting orders."
+                 "Awaiting passkey before submitting orders.")]
+    (case agent-status
+      :locked
+      (when-not (dispatch-unlock-agent-trading!
+                 dispatch!
+                 store
+                 :actions/submit-unlocked-order-request
+                 request)
+        (refuse-order! store show-toast! message))
+
+      :unlocking
+      (refuse-order! store show-toast! message)
+
+      (swap! store open-enable-trading-recovery message))
+    nil))
+
+(defn- show-order-answer!
+  [{:keys [show-toast!]} store ticket refresh!
+   {:keys [ok? placed? success-count error-text toast-message]}]
+  (cond
+    ok?
+    (do
+      (settle-ticket! store ticket nil)
+      (show-toast! store :success {:toast-surface :order-submitted
+                                   :headline "Order submitted"
+                                   :subline "Awaiting fill confirmation"
+                                   :message "Order submitted."})
+      (refresh!))
+
+    (trading-api/enable-trading-recovery-error? error-text)
+    (do
+      (settle-ticket! store ticket nil)
+      (when-not (account-requests/account-changed? @store ticket)
+        (swap! store open-enable-trading-recovery)))
+
+    :else
+    (do
+      (settle-ticket! store ticket error-text)
+      (show-toast! store :error toast-message)
+      (when (pos? success-count)
+        (refresh!))))
+  (when placed?
+    account-requests/carried-out))
+
+(defn- show-pre-submit-failure!
+  [{:keys [show-toast!]} store ticket {:keys [error-text toast-message]}]
+  (settle-ticket! store ticket error-text)
+  (show-toast! store :error toast-message)
+  nil)
+
+(defn- show-order-error!
+  [{:keys [runtime-error-message show-toast!]} store ticket refresh! err]
+  (let [error-text (runtime-error-message err)]
+    (settle-ticket! store ticket error-text)
+    (show-toast! store :error
+                 (account-requests/failure-notice
+                  "Order"
+                  (account-requests/failure-text "Order placement failed: " error-text err)
+                  err))
+    (when (account-requests/outcome-unknown? err)
+      (refresh!)
+      account-requests/unconfirmed)))
+
+(defn- send-order!
+  "Resolves only after the outcome has been shown. An error while showing it is not
+  taken for a failed order."
+  [{:keys [dispatch! exchange-response-error runtime-error-message show-toast!] :as deps}
+   store request {:keys [owner-address account-address options]}]
+  (let [ticket (ticket-of @store)
+        submit! (time-limit/in-one-go trading-api/submit-order!)
+        send! #(send-for-target! submit! store owner-address % options)
+        refresh-opts (spot-refresh/order-mutation-refresh-opts request)
+        refresh! #(refresh-order-surfaces-after-submit! store dispatch! account-address refresh-opts)]
+    (swap! store assoc-in [:order-form-runtime :submitting?] true)
+    (-> (run-pre-submit-actions! send! request exchange-response-error runtime-error-message)
+        (.then (fn [pre-submit-result]
+                 (if (:ok? pre-submit-result)
+                   (.then (send! (:action request))
+                          (fn [resp]
+                            #(show-order-answer! deps store ticket refresh!
+                                                 (submit-answer/outcome exchange-response-error request resp))))
+                   #(show-pre-submit-failure! deps store ticket pre-submit-result))))
+        (.catch (fn [err]
+                  #(show-order-error! deps store ticket refresh! err)))
+        (.then (fn [show-outcome!]
+                 (show-outcome!))))))
+
 (defn api-submit-order
-  [{:keys [dispatch! exchange-response-error runtime-error-message show-toast!]} _ store request]
+  [{:keys [show-toast!] :as deps} _ store request]
   (let [state @store
         spectate-mode-message (spectate-mode-precondition-error state)
-        {:keys [owner-address account-address options]} (order-mutation-target state)
-        address owner-address
+        {:keys [owner-address] :as target} (order-mutation-target state)
         agent-status (get-in state [:wallet :agent :status])]
-    (if (seq spectate-mode-message)
-      (do
-        (swap! store assoc-in [:order-form-runtime :error] spectate-mode-message)
-        (show-toast! store :error spectate-mode-message))
-      (if (nil? address)
-      (do
-        (swap! store assoc-in [:order-form-runtime :error] "Connect your wallet before submitting.")
-        (show-toast! store :error "Connect your wallet before submitting."))
-      (if (not= :ready agent-status)
-        (let [message (trading-readiness-message
-                       agent-status
-                       "Enable trading before submitting orders."
-                       "Unlock trading before submitting orders."
-                       "Awaiting passkey before submitting orders.")]
-          (case agent-status
-            :locked
-            (when-not (dispatch-unlock-agent-trading!
-                       dispatch!
-                       store
-                       :actions/submit-unlocked-order-request
-                       request)
-              (swap! store assoc-in [:order-form-runtime :error] message)
-              (show-toast! store :error message))
-
-            :unlocking
-            (do
-              (swap! store assoc-in [:order-form-runtime :error] message)
-              (show-toast! store :error message))
-
-            (swap! store open-enable-trading-recovery message)))
-        (do
-          (swap! store assoc-in [:order-form-runtime :submitting?] true)
-          (let [refresh-opts (spot-refresh/order-mutation-refresh-opts request)]
-            (letfn [(handle-submit-runtime-error! [err]
-                      (let [error-text (runtime-error-message err)]
-                        (swap! store update-order-submit-runtime error-text)
-                        (show-toast! store :error (str "Order placement failed: " error-text))))]
-            (-> (run-pre-submit-actions! store
-                                         address
-                                         request
-                                         exchange-response-error
-                                         runtime-error-message
-                                         options)
-                (.then (fn [pre-submit-result]
-                         (if-not (:ok? pre-submit-result)
-                           (do
-                             (swap! store update-order-submit-runtime (:error-text pre-submit-result))
-                             (show-toast! store :error (:toast-message pre-submit-result)))
-                           (-> (submit-order-for-target! store address (:action request) options)
-                               (.then (fn [resp]
-                                        (let [{:keys [ok? success-count error-text toast-message]}
-                                              (submit-outcome exchange-response-error resp)]
-                                          (if ok?
-                                            (do
-                                              (swap! store update-order-submit-runtime nil)
-                                              (show-toast! store :success {:toast-surface :order-submitted :headline "Order submitted" :subline "Awaiting fill confirmation" :message "Order submitted."})
-                                              (refresh-account-surfaces-after-order-mutation! store account-address refresh-opts)
-                                              (dispatch! store nil [[:actions/refresh-order-history]]))
-                                            (if (trading-api/enable-trading-recovery-error? error-text)
-                                              (swap! store open-enable-trading-recovery)
-                                              (do
-                                                (swap! store update-order-submit-runtime error-text)
-                                                (show-toast! store :error toast-message)
-                                                (when (pos? success-count)
-                                                  (refresh-account-surfaces-after-order-mutation! store account-address refresh-opts)
-                                                  (dispatch! store nil [[:actions/refresh-order-history]]))))))))
-                               (.catch handle-submit-runtime-error!)))))
-                (.catch handle-submit-runtime-error!))))))))))
-
-(defn- update-position-tpsl-modal-error
-  [state error-text]
-  (-> state
-      (assoc-in [:positions-ui :tpsl-modal :submitting?] false)
-      (assoc-in [:positions-ui :tpsl-modal :error] error-text)))
-
-(defn- set-position-tpsl-modal-error!
-  [store error-text]
-  (swap! store update-position-tpsl-modal-error error-text))
-
-(defn- refresh-order-surfaces-after-submit!
-  [store dispatch! address]
-  (refresh-account-surfaces-after-order-mutation! store address)
-  (dispatch! store nil [[:actions/refresh-order-history]]))
-
-(defn- position-tpsl-submit-precondition-error
-  [state address agent-status]
-  (let [spectate-mode-message (spectate-mode-precondition-error state)]
     (cond
       (seq spectate-mode-message)
-      spectate-mode-message
+      (refuse-order! store show-toast! spectate-mode-message)
 
-      (nil? address)
-      "Connect your wallet before submitting."
+      (nil? owner-address)
+      (refuse-order! store show-toast! "Connect your wallet before submitting.")
 
       (not= :ready agent-status)
-      (trading-readiness-message agent-status
-                                 "Enable trading before submitting orders."
-                                 "Unlock trading before submitting orders."
-                                 "Awaiting passkey before submitting orders.")
+      (refuse-order-without-agent! deps store request agent-status)
 
       :else
-      nil)))
+      (send-order! deps store request target))))
 
-(defn- reject-position-tpsl-submit!
-  [store show-toast! error-text]
-  (set-position-tpsl-modal-error! store error-text)
-  (show-toast! store :error error-text))
+(defn- position-submit-refusal
+  [state address {:keys [connect enable unlock waiting]}]
+  (let [spectate-mode-message (spectate-mode-precondition-error state)
+        agent-status (get-in state [:wallet :agent :status])]
+    (cond
+      (seq spectate-mode-message) spectate-mode-message
+      (nil? address) connect
+      (not= :ready agent-status) (trading-readiness-message agent-status enable unlock waiting))))
 
-(defn- handle-position-tpsl-submit-response!
-  [store dispatch! exchange-response-error show-toast! address resp]
-  (let [{:keys [ok? success-count error-text toast-message]}
-        (submit-outcome exchange-response-error resp)]
-    (if ok?
-      (do
-        (swap! store assoc-in [:positions-ui :tpsl-modal]
-               (position-tpsl/default-modal-state))
-        (show-toast! store :success "TP/SL orders submitted.")
-        (refresh-order-surfaces-after-submit! store dispatch! address))
-      (do
-        (set-position-tpsl-modal-error! store error-text)
-        (show-toast! store :error toast-message)
-        (when (pos? success-count)
-          (refresh-order-surfaces-after-submit! store dispatch! address))))))
-
-(defn- handle-position-tpsl-submit-runtime-error!
-  [store runtime-error-message show-toast! err]
-  (let [error-text (runtime-error-message err)]
-    (set-position-tpsl-modal-error! store error-text)
-    (show-toast! store :error (str "Order placement failed: " error-text))))
+(defn- position-request-deps
+  [{:keys [dispatch!] :as deps} store request refusals]
+  (let [state @store
+        {:keys [owner-address account-address options]} (order-mutation-target state)]
+    (assoc deps
+           :store store
+           :request request
+           :refusal (position-submit-refusal state owner-address refusals)
+           :send! #(send-for-target! trading-api/submit-order! store owner-address (:action %) options)
+           :refresh! #(refresh-order-surfaces-after-submit! store dispatch! account-address))))
 
 (defn api-submit-position-tpsl
-  [{:keys [dispatch! exchange-response-error runtime-error-message show-toast!]} _ store request]
-  (let [state @store
-        {:keys [owner-address account-address options]} (order-mutation-target state)
-        address owner-address
-        agent-status (get-in state [:wallet :agent :status])]
-    (if-let [error-text (position-tpsl-submit-precondition-error state address agent-status)]
-      (reject-position-tpsl-submit! store show-toast! error-text)
-      (-> (submit-order-for-target! store address (:action request) options)
-          (.then (partial handle-position-tpsl-submit-response!
-                          store
-                          dispatch!
-                          exchange-response-error
-                          show-toast!
-                          account-address))
-          (.catch (partial handle-position-tpsl-submit-runtime-error!
-                           store
-                           runtime-error-message
-                           show-toast!))))))
-
-(defn- update-position-margin-modal-error
-  [state error-text]
-  (-> state
-      (assoc-in [:positions-ui :margin-modal :submitting?] false)
-      (assoc-in [:positions-ui :margin-modal :error] error-text)))
-
-(defn- set-position-margin-modal-error!
-  [store error-text]
-  (swap! store update-position-margin-modal-error error-text))
-
-(defn- position-margin-submit-precondition-error
-  [state address agent-status]
-  (let [spectate-mode-message (spectate-mode-precondition-error state)]
-    (cond
-      (seq spectate-mode-message)
-      spectate-mode-message
-
-      (nil? address)
-      "Connect your wallet before updating margin."
-
-      (not= :ready agent-status)
-      (trading-readiness-message agent-status
-                                 "Enable trading before updating margin."
-                                 "Unlock trading before updating margin."
-                                 "Awaiting passkey before updating margin.")
-
-      :else
-      nil)))
-
-(defn- reject-position-margin-submit!
-  [store show-toast! error-text]
-  (set-position-margin-modal-error! store error-text)
-  (show-toast! store :error error-text))
-
-(defn- handle-position-margin-submit-response!
-  [store dispatch! exchange-response-error show-toast! address request resp]
-  (if (= "ok" (:status resp))
-    (do
-      (swap! store assoc-in [:positions-ui :margin-modal]
-             (position-margin/default-modal-state))
-      (show-toast! store :success
-                   (toast-payloads/position-margin-success-toast-payload request))
-      (refresh-order-surfaces-after-submit! store dispatch! address))
-    (let [error-text (str (exchange-response-error resp))]
-      (set-position-margin-modal-error! store error-text)
-      (show-toast! store :error
-                   (toast-payloads/position-margin-failure-toast-payload request error-text)))))
-
-(defn- handle-position-margin-submit-runtime-error!
-  [store runtime-error-message show-toast! request err]
-  (let [error-text (runtime-error-message err)]
-    (set-position-margin-modal-error! store error-text)
-    (show-toast! store :error
-                 (toast-payloads/position-margin-failure-toast-payload request error-text))))
+  [{:keys [exchange-response-error] :as deps} _ store request]
+  (position-requests/submit-tpsl!
+   (assoc (position-request-deps deps store request
+                                 {:connect "Connect your wallet before submitting."
+                                  :enable "Enable trading before submitting orders."
+                                  :unlock "Unlock trading before submitting orders."
+                                  :waiting "Awaiting passkey before submitting orders."})
+          :outcome-of (partial submit-answer/outcome exchange-response-error request))))
 
 (defn api-submit-position-margin
-  [{:keys [dispatch! exchange-response-error runtime-error-message show-toast!]} _ store request]
-  (let [state @store
-        {:keys [owner-address account-address options]} (order-mutation-target state)
-        address owner-address
-        agent-status (get-in state [:wallet :agent :status])]
-    (if-let [error-text (position-margin-submit-precondition-error state address agent-status)]
-      (reject-position-margin-submit! store show-toast! error-text)
-      (-> (submit-order-for-target! store address (:action request) options)
-          (.then (partial handle-position-margin-submit-response!
-                          store
-                          dispatch!
-                          exchange-response-error
-                          show-toast!
-                          account-address
-                          request))
-          (.catch (partial handle-position-margin-submit-runtime-error!
-                           store
-                           runtime-error-message
-                           show-toast!
-                           request))))))
+  [deps _ store request]
+  (position-requests/submit-margin!
+   (position-request-deps deps store request
+                          {:connect "Connect your wallet before updating margin."
+                           :enable "Enable trading before updating margin."
+                           :unlock "Unlock trading before updating margin."
+                           :waiting "Awaiting passkey before updating margin."})))
+
+(def ^:private cancel-refusals
+  {:connect "Connect your wallet before cancelling."
+   :enable "Enable trading before cancelling orders."
+   :unlock "Unlock trading before cancelling orders."
+   :waiting "Awaiting passkey before cancelling orders."})
 
 (defn api-cancel-order
-  [{:keys [dispatch!
-           exchange-response-error
-           prune-canceled-open-orders-fn
-           runtime-error-message
-           show-toast!]} _ store request]
+  [{:keys [dispatch! prune-canceled-open-orders-fn show-toast!] :as deps} _ store request]
   (let [state @store
         {:keys [owner-address account-address options]} (order-mutation-target state)
-        address owner-address
-        spectate-mode-message (spectate-mode-precondition-error state)
-        agent-status (get-in state [:wallet :agent :status])
-        twap-cancel? (twap-cancel-request? request)
-        cancel-oids (cancel-request-oids request)
-        prune-fn (or prune-canceled-open-orders-fn
-                     prune-canceled-open-orders)]
+        refusal (position-submit-refusal state owner-address cancel-refusals)]
     (cond
-      (seq spectate-mode-message)
-      (do
-        (swap! store assoc-in [:orders :cancel-error] spectate-mode-message)
-        (show-toast! store :error spectate-mode-message))
+      (nil? refusal)
+      (cancel/cancel!
+       (assoc deps
+              :store store
+              :request request
+              :prune (or prune-canceled-open-orders-fn prune-canceled-open-orders)
+              :send! #(send-for-target! trading-api/cancel-order! store owner-address (:action request) options)
+              :refresh! #(refresh-order-surfaces-after-submit!
+                          store dispatch! account-address
+                          (spot-refresh/order-mutation-refresh-opts request))))
 
-      (nil? address)
-      (do
-        (swap! store assoc-in [:orders :cancel-error] "Connect your wallet before cancelling.")
-        (show-toast! store :error "Connect your wallet before cancelling."))
-
-      (not= :ready agent-status)
-      (let [message (trading-readiness-message
-                     agent-status
-                     "Enable trading before cancelling orders."
-                     "Unlock trading before cancelling orders."
-                     "Awaiting passkey before cancelling orders.")]
-        (case agent-status
-          :locked
-          (when-not (dispatch-unlock-agent-trading!
-                     dispatch!
-                     store
-                     :actions/submit-unlocked-cancel-request
-                     request)
-            (swap! store assoc-in [:orders :cancel-error] message)
-            (show-toast! store :error message))
-
-          (do
-            (swap! store assoc-in [:orders :cancel-error] message)
-            (show-toast! store :error message))))
+      (and (= (:unlock cancel-refusals) refusal)
+           (dispatch-unlock-agent-trading! dispatch! store
+                                           :actions/submit-unlocked-cancel-request
+                                           request))
+      nil
 
       :else
       (do
-        (when (seq cancel-oids)
-          (swap! store add-pending-cancel-oids cancel-oids))
-        (-> (cancel-order-for-target! store address (:action request) options)
-            (.then (fn [resp]
-                     (if twap-cancel?
-                       (let [{:keys [ok? error-text toast-message]}
-                             (twap-cancel-outcome exchange-response-error resp)]
-                         (swap! store
-                                (fn [state]
-                                  (cond-> (assoc-in state
-                                                    [:orders :cancel-error]
-                                                    (when-not ok?
-                                                      error-text))
-                                    (= "ok" (:status resp))
-                                    (assoc-in [:orders :cancel-response] resp))))
-                         (show-toast! store (if ok? :success :error) toast-message)
-                         (when ok?
-                           (refresh-account-surfaces-after-order-mutation! store account-address (spot-refresh/order-mutation-refresh-opts request))
-                           (dispatch! store nil [[:actions/refresh-order-history]])))
-                       (let [{:keys [ok? success-cancels error-text toast-message]}
-                             (cancel-outcome exchange-response-error request resp)
-                             success-request (successful-cancel-request request success-cancels)
-                             success-count (count success-cancels)]
-                         (swap! store
-                                (fn [state]
-                                  (cond-> (-> state
-                                              (assoc-in [:orders :cancel-error]
-                                                        (when-not ok?
-                                                          error-text))
-                                              (remove-pending-cancel-oids cancel-oids))
-                                    (= "ok" (:status resp))
-                                    (assoc-in [:orders :cancel-response] resp)
-
-                                    (seq success-cancels)
-                                    (cancel-guard/record-canceled-oids success-cancels)
-
-                                    (map? success-request)
-                                    (prune-fn success-request))))
-                         (show-toast! store (if ok? :success :error) toast-message)
-                         (when (pos? success-count)
-                           (refresh-account-surfaces-after-order-mutation! store account-address (spot-refresh/order-mutation-refresh-opts request))
-                           (dispatch! store nil [[:actions/refresh-order-history]]))))))
-            (.catch (fn [err]
-                      (let [error-text (runtime-error-message err)]
-                        (swap! store
-                               (fn [state]
-                                 (-> state
-                                     (assoc-in [:orders :cancel-error] error-text)
-                                     (remove-pending-cancel-oids cancel-oids))))
-                        (show-toast! store
-                                     :error
-                                     (str (if twap-cancel?
-                                            "TWAP termination failed: "
-                                            "Order cancellation failed: ")
-                                          error-text))))))))))
+        (swap! store assoc-in [:orders :cancel-error] refusal)
+        (show-toast! store :error refusal)))))
