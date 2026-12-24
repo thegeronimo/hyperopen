@@ -45,7 +45,7 @@
                 :else nil)]
     (or named
         (when (str/starts-with? value "spot:")
-          (:base (spot-token-labels/display-fields spot-resolver tail tail)))
+          (:base (spot-token-labels/display-fields spot-resolver tail nil)))
         from-labels
         base
         value)))

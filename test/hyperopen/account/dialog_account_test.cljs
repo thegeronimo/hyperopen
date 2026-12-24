@@ -119,9 +119,18 @@
         (press/press! store {} submit)
         (is (= (str "The account was changed. Nothing was sent. " way-out)
                (get-in @store error-path)))
-        (testing "until it is opened again"
-          (open! store)
-          (is (sends? @store spec)))))))
+        (open! store)
+        (if (and (= "vault transfer" dialog) (= "a subaccount" switch))
+          (testing "opened again it says that the main account has to be selected"
+            (press/press! store {} submit)
+            (is (not (sends? @store spec)))
+            (is (str/starts-with? (get-in @store error-path) "Switch to your main account"))
+            (testing "and works once that and the dialog are"
+              (swap! store with-subaccount nil)
+              (open! store)
+              (is (sends? @store spec))))
+          (testing "until it is opened again"
+            (is (sends? @store spec))))))))
 
 (deftest a-dialog-works-again-once-its-account-is-back-test
   (doseq [[dialog spec] dialogs]

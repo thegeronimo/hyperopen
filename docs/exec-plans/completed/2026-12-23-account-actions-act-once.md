@@ -385,12 +385,18 @@ Limits that remain:
 
 Not settled without the real exchange: its exact answer to a repeated nonce, whether it honours the expiry of margin requests, how long its reads lag behind, how far back `twapHistory` reaches, and whether it ever names running TWAPs in another form than pairs of number and state. The table would show some other forms that the rule about moved rows does not read.
 
-For the maintainer to decide:
+Decided by the maintainer on 24 December, and built in a commit of its own:
 
-- With a subaccount selected, Send, Withdraw and the vault transfer use the main account. Recommended: refuse, as the vault funding of the optimizer does.
-- The open-order safety timer, which is off by default, goes on for an account after another one was selected, and then cancels the orders there.
-- "Merge pairs" of outcome markets never opens on the Trade page, because `order-form-view-state-keys` in `views/trade_view.cljs` lacks `:outcome-ticket`. The fix is one line, but it makes an action reachable that nobody has used yet.
-- A token without a label is named by its number on the Execution tab, `@107` as "RANK". The fix is one argument in `view_model/execution.cljs`.
+- With a subaccount selected, Send, Withdraw and the vault transfer are refused with "Switch to your main account". Reason: they spend the money of the main account while the dialog shows the subaccount's. `account.context/main-account-only-message` holds the rule. The dialogs show it as soon as they are opened, and the effects ask again right before signing. Transfers and deposits go on as before.
+- The open-order safety timer goes on for every account that was used since the page was opened, until it is switched off. Each account has its own renewal, so one without an answer holds up no other. A change of account, wallet key or setting begins a new round, and an answer to an older round starts nothing. A request that failed is repeated after four seconds, six times, and then ever more rarely: one lost renewal must not use up the 60 seconds of "Strict", and a time that was not taken back after "Off" must not stay forgotten. It is off by default.
+- "Merge pairs" opens on the Trade page. The order form now gets the ticket's state, and the fee rates of the account, which the tickets for Buy and Cash out also lacked: they counted with the base rate. The state is handed over only on outcome markets, so other markets are not drawn more often.
+- A token without a label keeps its pair number on the Execution tab only when the pair is unknown. `@107` is "HYPE" there, not "RANK".
+
+What this leaves open:
+
+- The accounts that were used are remembered in memory only. After a reload nobody renews or takes back the time of a subaccount other than the selected one, and its orders are cancelled then. The main account is told again while the saved subaccount is still loading, unless the trading key has to be unlocked first. The accounts of a wallet that is no longer connected are not renewed either, nor any account while trading is locked.
+- An account that was used while the timer was off gets no time when it is switched on, until it is selected again.
+- A merge was tried on a stand-in for the exchange only. The request has the form that the exchange documents.
 
 Noticed and not changed, because it does not send anything twice:
 

@@ -426,8 +426,11 @@
            (:disabled-message disabled-model)))))
 
 (deftest execution-tab-model-resolves-perp-and-spot-display-labels-test
-  (let [state {:spot {:meta {:tokens [{:index 189 :name "PURR"}]
-                             :universe [{:name "@189" :tokens [189]}]}}
+  (let [state {:spot {:meta {:tokens [{:index 189 :name "PURR"}
+                                      {:index 107 :name "RANK"}
+                                      {:index 150 :name "HYPE"}]
+                             :universe [{:name "@189" :tokens [189]}
+                                        {:name "@107" :tokens [150 0]}]}}
                :portfolio
                {:optimizer
                 {:execution {:status :idle :history []}
@@ -440,12 +443,16 @@
                                  :status :ready :side :sell :delta-notional-usd -100}
                                 {:row-id "spot:@189" :instrument-id "spot:@189"
                                  :status :ready :side :buy :delta-notional-usd 100}
+                                {:row-id "spot:@107" :instrument-id "spot:@107"
+                                 :status :ready :side :buy :delta-notional-usd 50}
                                 {:row-id "spot:@999" :instrument-id "spot:@999"
                                  :status :blocked :reason :below-min-notional :delta-notional-usd 1}]}}}}}
         rows (:rows (view-model/execution-tab-model state))]
     (is (= "SILVER" (:instrument-label (nth rows 0))))
     (is (= "PURR" (:instrument-label (nth rows 1))))
-    (is (= "@999" (:instrument-label (nth rows 2))))))
+    (is (= "HYPE" (:instrument-label (nth rows 2)))
+        "Pair 107 trades token 150. Token 107 is another coin.")
+    (is (= "@999" (:instrument-label (nth rows 3))))))
 
 (deftest execution-tab-model-shows-live-run-attempt-rows-while-submitting-test
   (let [state {:portfolio

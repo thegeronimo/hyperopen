@@ -1,5 +1,6 @@
 (ns hyperopen.vaults.domain.transfer-policy
   (:require [clojure.string :as str]
+            [hyperopen.account.context :as account-context]
             [hyperopen.funding.domain.availability :as funding-availability]
             [hyperopen.utils.parse :as parse-utils]
             [hyperopen.vaults.domain.identity :as identity]))
@@ -118,8 +119,13 @@
                          (parse-usdc-micros amount-input locale))
          deposit-allowed? (vault-transfer-deposit-allowed? state vault-address)
          deposit-available (when (= mode :deposit)
-                             (deposit-available-usdc state))]
+                             (deposit-available-usdc state))
+         main-account-only-message (account-context/main-account-only-message state :vault-transfer)]
      (cond
+       (some? main-account-only-message)
+       {:ok? false
+        :display-message main-account-only-message}
+
        (nil? vault-address)
        {:ok? false
         :display-message "Invalid vault address."}

@@ -27,6 +27,7 @@
             [hyperopen.account.late-balance-refresh-test]
             [hyperopen.account.lifecycle-invariants-test]
             [hyperopen.account.lifecycle-transitions-test]
+            [hyperopen.account.main-account-only-test]
             [hyperopen.account.moved-rows-test]
             [hyperopen.account.places-that-send-test]
             [hyperopen.account.requests-test]
@@ -1359,6 +1360,7 @@
             [hyperopen.views.trade-view.loading-shell-test]
             [hyperopen.views.trade-view.mobile-surface-test]
             [hyperopen.views.trade-view.outcome-mobile-sheet-test]
+            [hyperopen.views.trade-view.outcome-ticket-slice-test]
             [hyperopen.views.trade-view.render-cache-test]
             [hyperopen.views.trade-view.startup-defer-test]
             [hyperopen.views.trade-view.vol-range-slice-repaint-test]
@@ -1573,6 +1575,7 @@
             [hyperopen.wallet.agent-runtime-concurrency-test]
             [hyperopen.wallet.agent-runtime-edge-test]
             [hyperopen.wallet.agent-runtime-test]
+            [hyperopen.wallet.agent-safety-accounts-test]
             [hyperopen.wallet.agent-safety-test]
             [hyperopen.wallet.agent-session-enable-regression-properties-test]
             [hyperopen.wallet.agent-session-regression-properties-test]
@@ -1703,6 +1706,7 @@
              'hyperopen.account.late-balance-refresh-test
              'hyperopen.account.lifecycle-invariants-test
              'hyperopen.account.lifecycle-transitions-test
+             'hyperopen.account.main-account-only-test
              'hyperopen.account.moved-rows-test
              'hyperopen.account.places-that-send-test
              'hyperopen.account.requests-test
@@ -3035,6 +3039,7 @@
              'hyperopen.views.trade-view.loading-shell-test
              'hyperopen.views.trade-view.mobile-surface-test
              'hyperopen.views.trade-view.outcome-mobile-sheet-test
+             'hyperopen.views.trade-view.outcome-ticket-slice-test
              'hyperopen.views.trade-view.render-cache-test
              'hyperopen.views.trade-view.startup-defer-test
              'hyperopen.views.trade-view.vol-range-slice-repaint-test
@@ -3249,6 +3254,7 @@
              'hyperopen.wallet.agent-runtime-concurrency-test
              'hyperopen.wallet.agent-runtime-edge-test
              'hyperopen.wallet.agent-runtime-test
+             'hyperopen.wallet.agent-safety-accounts-test
              'hyperopen.wallet.agent-safety-test
              'hyperopen.wallet.agent-session-enable-regression-properties-test
              'hyperopen.wallet.agent-session-regression-properties-test

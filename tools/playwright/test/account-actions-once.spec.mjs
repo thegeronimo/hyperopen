@@ -509,3 +509,124 @@ test("ticket: an order at another price goes out right after the answer @regress
   expect(pressedAfterMs, "both presses follow on the answer").toBeLessThan(500);
   await expect.poll(prices).toEqual(["100", "101"]);
 });
+
+const signedRequests = async (page) =>
+  ((await debugCall(page, "exchangeSimulatorSnapshot"))?.calls ?? [])
+    .map((call) => call?.request)
+    .filter((request) => request?.action);
+
+async function selectAccount(page, address) {
+  await dispatch(page, address ? [":actions/select-subaccount", address] : [":actions/select-master-account"]);
+  await waitForIdle(page, { quietMs: 250, timeoutMs: 8_000, pollMs: 50 });
+}
+
+const MAIN_ACCOUNT_ONLY = {
+  send: {
+    route: "/trade",
+    open: (page) => {
+      const context = { token: "USDC", symbol: "USDC", "max-amount": 100, "max-display": "100", "max-input": "100" };
+      return dispatch(page, [":actions/open-funding-send-modal", context]);
+    },
+    close: [":actions/close-funding-modal"],
+    fill: async (page) => {
+      await role(page, "funding-send-destination-input").fill(VALIDATOR);
+      await role(page, "funding-send-amount-input").fill("10");
+    },
+    dialog: "funding-modal",
+    button: (page) => role(page, "funding-send-step").getByRole("button", { name: "Send", exact: true }),
+    type: "sendAsset"
+  },
+  withdrawal: {
+    ...DIALOGS.withdrawal,
+    fill: (page) => DIALOGS.withdrawal.amount(page).fill("10"),
+    dialog: "funding-modal"
+  },
+  "vault deposit": {
+    ...DIALOGS["vault deposit"],
+    fill: (page) => DIALOGS["vault deposit"].amount(page).fill("10"),
+    dialog: "vault-transfer-modal"
+  }
+};
+
+for (const [name, dialog] of Object.entries(MAIN_ACCOUNT_ONLY)) {
+  test(`${name}: a selected subaccount is told to switch and nothing is sent @regression`, async ({ page }) => {
+    await setupAccount(page, dialog.route, Array.from({ length: 4 }, () => ok()));
+    await dispatch(page, [":actions/load-subaccounts-route", "/subAccounts"]);
+    await waitForIdle(page, { quietMs: 250, timeoutMs: 8_000, pollMs: 50 });
+    await selectAccount(page, SUBACCOUNT);
+
+    await dialog.open(page);
+    await expect(role(page, dialog.dialog)).toContainText("Switch to your main account");
+    await dialog.fill(page);
+    await expect(role(page, dialog.dialog)).toContainText("Switch to your main account");
+    await expect(dialog.button(page)).toBeDisabled();
+    await dialog.button(page).evaluate((button) => {
+      button.disabled = false;
+      button.click();
+    });
+    await expect(role(page, dialog.dialog)).toContainText("Switch to your main account");
+    expect(await requests(page, dialog.type)).toBe(0);
+    expect(await walletPrompts(page)).toBe(0);
+
+    await dispatch(page, dialog.close);
+    await selectAccount(page, null);
+    await dialog.open(page);
+    await dialog.fill(page);
+    await expect(role(page, dialog.dialog)).not.toContainText("Switch to your main account");
+    await expect(dialog.button(page)).toBeEnabled();
+    await dialog.button(page).click();
+    await expect.poll(() => requests(page, dialog.type)).toBe(1);
+  });
+}
+
+/** Holds back the timers of half a minute, until `halfMinute` lets them ring. */
+async function holdHalfMinuteTimers(page) {
+  await page.addInitScript(() => {
+    const later = globalThis.setTimeout.bind(globalThis);
+    const cancel = globalThis.clearTimeout.bind(globalThis);
+    const held = new Map();
+    let lastId = 0;
+    globalThis.setTimeout = (f, ms, ...args) => {
+      if (ms !== 30_000) return later(f, ms, ...args);
+      lastId -= 1;
+      held.set(lastId, () => f(...args));
+      return lastId;
+    };
+    globalThis.clearTimeout = (id) => (held.delete(id) ? undefined : cancel(id));
+    globalThis.halfMinute = () => {
+      const due = [...held.values()];
+      held.clear();
+      due.forEach((ring) => ring());
+    };
+  });
+}
+
+test("open order safety: the account that was left is renewed too @regression", async ({ page }) => {
+  await holdHalfMinuteTimers(page);
+  await setupAccount(page, "/trade", Array.from({ length: 4 }, () => ok()));
+  await dispatch(page, [":actions/load-subaccounts-route", "/subAccounts"]);
+  await waitForIdle(page, { quietMs: 250, timeoutMs: 8_000, pollMs: 50 });
+  const all = async () =>
+    (await signedRequests(page))
+      .filter(({ action }) => action.type === "scheduleCancel")
+      .map(({ action, vaultAddress }) => `${vaultAddress ?? "main"} ${action.time ? "set" : "cleared"}`);
+  const expectSent = async (step, expected) => {
+    const seen = (await all()).length;
+    const sent = async () => (await all()).slice(seen).sort();
+    await step();
+    await expect.poll(sent).toEqual(expected);
+    await waitForIdle(page, { quietMs: 500, timeoutMs: 1_500, pollMs: 50 });
+    expect(await sent()).toEqual(expected);
+  };
+  const halfMinute = () => page.evaluate(() => globalThis.halfMinute());
+  const both = (what) => [`${SUBACCOUNT} ${what}`, `main ${what}`];
+
+  const setMode = (mode) => () => dispatch(page, [":actions/set-open-order-safety-mode", mode]);
+
+  await expectSent(setMode("strict"), ["main set"]);
+  await expectSent(() => dispatch(page, [":actions/select-subaccount", SUBACCOUNT]), both("set"));
+  await expectSent(halfMinute, both("set"));
+  await expectSent(halfMinute, both("set"));
+  await expectSent(setMode("off"), both("cleared"));
+  await expectSent(halfMinute, []);
+});

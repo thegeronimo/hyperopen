@@ -8,8 +8,11 @@
             [hyperopen.funding.domain.transfer-invariants :as transfer-invariants]))
 
 (defn- blocked-message
-  [store]
-  (account-context/mutations-blocked-message @store))
+  ([store]
+   (account-context/mutations-blocked-message @store))
+  ([store request-kind]
+   (or (blocked-message store)
+       (account-context/main-account-only-message @store request-kind))))
 
 (defn- refuse!
   [{:keys [store show-toast! set-funding-submit-error!]} message]
@@ -47,8 +50,8 @@
   (let [address (get-in @store [:wallet :address])
         invariant-error (transfer-invariants/check-request @store request)]
     (cond
-      (seq (blocked-message store))
-      (refuse! deps (blocked-message store))
+      (seq (blocked-message store :send))
+      (refuse! deps (blocked-message store :send))
 
       (nil? address)
       (refuse! deps "Connect your wallet before sending tokens.")
@@ -170,8 +173,8 @@
                              (js/Promise.resolve {:status "err"
                                                   :error "Withdrawal action type is not supported."})))]
     (cond
-      (seq (blocked-message store))
-      (refuse! deps (blocked-message store))
+      (seq (blocked-message store :withdraw))
+      (refuse! deps (blocked-message store :withdraw))
 
       (nil? address)
       (refuse! deps "Connect your wallet before withdrawing.")

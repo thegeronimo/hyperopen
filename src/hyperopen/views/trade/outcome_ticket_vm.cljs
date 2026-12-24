@@ -243,10 +243,6 @@
       raw
       (when limit-price (str (js/parseFloat (.toFixed (* 100 limit-price) 3)))))))
 
-(defn- contract-outcome-id
-  [market]
-  (parse (or (:outcome-option-id market) (:outcome-id market))))
-
 (defn ticket-model
   ([state vm] (ticket-model state vm (or (:now-ms state) (.now js/Date))))
   ([state vm now-ms]
@@ -366,7 +362,7 @@
       :holds-any? (some #(pos? (:shares %)) (vals holdings))
       :can-merge? both-held?
       :merge (when merge?
-               (let [outcome-id (contract-outcome-id market)]
+               (let [outcome-id (merge-submission/market-outcome-id market)]
                  (summaries/merge-model {:merge-spec merge-spec :labels labels :sides sides :holdings holdings
                                          :venue venue :rates rates :outcome-id outcome-id
                                          :submitting? (merge-submission/under-way? state outcome-id)})))

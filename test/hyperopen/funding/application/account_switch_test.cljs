@@ -29,6 +29,10 @@
   "Dialogs that act for the main account, whichever subaccount is selected."
   #{:deposit-usdc :deposit-usdt :deposit-usdh :deposit-btc})
 
+(def ^:private main-account-only
+  "Dialogs that act for the main account and show the money of the selected one."
+  #{:send :withdraw :withdraw-btc})
+
 (def ^:private before-connecting
   (dissoc clicks/funded-state :wallet))
 
@@ -55,8 +59,16 @@
         (is (= [] (clicks/sending pressed)))
         (is (str/includes? (on-screen refused) refusal))
         (is (not (true? (get-in refused [:funding-ui :modal :submitting?]))))
-        (testing "opened again it works"
-          (is (= 1 (count (clicks/sending (submit (filled refused id)))))))))))
+        (if (and (main-account-only id) (= "a subaccount" label))
+          (testing "opened again it says that the main account has to be selected"
+            (let [reopened (filled refused id)
+                  pressed-again (submit reopened)]
+              (is (= [] (clicks/sending pressed-again)))
+              (is (str/includes? (on-screen reopened) "Switch to your main account"))
+              (is (str/includes? (on-screen (clicks/after reopened pressed-again))
+                                 "Switch to your main account"))))
+          (testing "opened again it works"
+            (is (= 1 (count (clicks/sending (submit (filled refused id))))))))))))
 
 (deftest a-deposit-goes-on-when-a-subaccount-is-selected-meanwhile-test
   (doseq [id from-the-wallet

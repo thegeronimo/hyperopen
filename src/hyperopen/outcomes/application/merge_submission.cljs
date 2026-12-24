@@ -4,7 +4,8 @@
   The ticket is replaced when the trader looks at Buy and comes back. An answer
   therefore belongs to the open ticket while that is about the same shares of the same
   account, whichever of the two sent the merge."
-  (:require [hyperopen.account.requests :as account-requests]))
+  (:require [hyperopen.account.requests :as account-requests]
+            [hyperopen.utils.parse :as parse-utils]))
 
 (def ^:private ticket-path
   [:outcome-ticket :merge])
@@ -21,6 +22,20 @@
   [state outcome-id]
   (or (true? (get-in state (conj ticket-path :submitting?)))
       (account-requests/under-way? state :outcome-merge outcome-id)))
+
+(defn market-outcome-id
+  "The number of the outcome whose shares the ticket of `market` is about, or nil."
+  [market]
+  (parse-utils/parse-int-value (or (:outcome-option-id market) (:outcome-id market))))
+
+(defn shown-ticket
+  "The ticket state for a view that is given neither the notes of the account nor the
+  selected account: an open merge ticket says itself that its merge is under way."
+  [state]
+  (cond-> (:outcome-ticket state)
+    (and (some? (get-in state ticket-path))
+         (under-way? state (market-outcome-id (:active-market state))))
+    (assoc-in [:merge :submitting?] true)))
 
 (defn for-open-ticket
   "The request together with the account and the shares it is about."

@@ -64,6 +64,7 @@
   (let [agent-status (get-in state [:wallet :agent :status])
         transfer (str/lower-case mode-label)]
     (or (not-empty (account-context/mutations-blocked-message state))
+        (account-context/main-account-only-message state :vault-transfer)
         (when (nil? (get-in state [:wallet :address]))
           (str "Connect your wallet before submitting a " transfer "."))
         (case agent-status

@@ -1,6 +1,7 @@
 (ns hyperopen.views.trade-view
   (:require [clojure.string :as str]
             [hyperopen.hyperevm.panel-slice :as hyperevm-panel-slice]
+            [hyperopen.outcomes.application.merge-submission :as merge-submission]
             [hyperopen.surface-modules :as surface-modules]
             [hyperopen.trade-modules :as trade-modules]
             [hyperopen.views.active-asset.outcome-header-vm :as outcome-header-vm]
@@ -167,9 +168,18 @@
      (or (get-in state [:active-assets :contexts subject :mark])
          (get-in state [:asset-selector :market-by-key (str "perp:" subject) :mark]))}))
 
+(defn- outcome-ticket-slice
+  "What only an outcome market's ticket reads: the merge ticket, the typed limit and the
+   fee rates that say what an exit pays."
+  [state]
+  (when (= :outcome (get-in state [:active-market :market-type]))
+    {:outcome-ticket (merge-submission/shown-ticket state)
+     :portfolio {:user-fees (get-in state [:portfolio :user-fees])}}))
+
 (defn- order-form-view-state
   [state]
   (merge (select-view-state state order-form-view-state-keys)
+         (outcome-ticket-slice state)
          (outcome-underlying-slice state)
          (vol-dock/order-form-slice state)
          (ui-voice-state state)
