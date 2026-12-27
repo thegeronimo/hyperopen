@@ -5,6 +5,7 @@
             [hyperopen.views.active-asset.outcome-header-vm :as outcome-header-vm]
             [hyperopen.views.active-asset.vm :as active-asset-vm]
             [hyperopen.views.active-asset-view :as active-asset-view]
+            [hyperopen.ui.viewport :as viewport]
             [hyperopen.ui.voice :as voice]
             [hyperopen.views.asset-selector-view :as asset-selector-view]
             [hyperopen.views.degen.widgets :as degen-widgets]
@@ -88,15 +89,20 @@
    :webdata2])
 
 (defn- memoize-last
+  "Keep the last result while the arguments and the window's layout size stay
+   the same: panels choose their parts by the window's width."
   [f]
   (let [cache (atom nil)]
     (fn [& args]
-      (let [cached @cache]
+      (let [cached @cache
+            layout-size (viewport/layout-size)]
         (if (and (map? cached)
+                 (= layout-size (:layout-size cached))
                  (= args (:args cached)))
           (:result cached)
           (let [result (apply f args)]
             (reset! cache {:args args
+                           :layout-size layout-size
                            :result result})
             result))))))
 

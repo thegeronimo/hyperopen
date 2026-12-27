@@ -295,13 +295,13 @@
 
 (def ^:private memoized-asset-selector-wrapper
   (memoize-last
-    (fn [props]
-      (let [desktop-layout? (controls/desktop-selector-layout? (:desktop? props))]
-        [:div.relative
-         (asset-selector-dropdown props)
-         (when (and (:visible? props) desktop-layout?)
-           [:div {:class ["fixed" "inset-0" "z-[210]"]
-                  :on {:click [[:actions/close-asset-dropdown]]}}])]))))
+    (fn [{:keys [visible? desktop?] :as props}]
+      [:div.relative
+       (asset-selector-dropdown props)
+       (when (and visible? desktop?)
+         [:div {:class ["fixed" "inset-0" "z-[210]"]
+                :on {:click [[:actions/close-asset-dropdown]]}}])])))
 
 (defn asset-selector-wrapper [props]
-  (memoized-asset-selector-wrapper props))
+  (memoized-asset-selector-wrapper
+   (update props :desktop? controls/desktop-selector-layout?)))

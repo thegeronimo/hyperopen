@@ -1,5 +1,6 @@
 (ns hyperopen.views.asset-selector-view-test
   (:require [cljs.test :refer-macros [deftest is]]
+            [hyperopen.test-support.hiccup :as hiccup]
             [hyperopen.views.asset-selector.test-support :as support]
             [hyperopen.views.asset-selector-view :as view]))
 
@@ -9,6 +10,19 @@
         first-result (view/asset-selector-wrapper props)
         second-result (view/asset-selector-wrapper (into {} props))]
     (is (identical? first-result second-result))))
+
+(deftest asset-selector-wrapper-follows-the-window-width-for-equal-props-test
+  (let [props (dissoc (support/selector-props true) :desktop?)
+        list-shown-at (fn [width]
+                        (hiccup/with-viewport-width
+                          width
+                          #(let [wrapper (view/asset-selector-wrapper props)]
+                             (vec (filter (partial support/find-node-by-role wrapper)
+                                          ["asset-selector-desktop-dropdown"
+                                           "asset-selector-mobile-overlay"])))))]
+    (is (= ["asset-selector-desktop-dropdown"] (list-shown-at 1440)))
+    (is (= ["asset-selector-mobile-overlay"] (list-shown-at 1023)))
+    (is (= ["asset-selector-desktop-dropdown"] (list-shown-at 1024)))))
 
 (deftest asset-selector-dropdown-roots-expose-parity-ids-test
   (let [desktop-view (view/asset-selector-dropdown (support/selector-props true))

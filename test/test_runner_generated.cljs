@@ -976,6 +976,7 @@
             [hyperopen.ui.sfx-test]
             [hyperopen.ui.table.sort-kernel-test]
             [hyperopen.ui.theme-test]
+            [hyperopen.ui.viewport-test]
             [hyperopen.ui.voice-test]
             [hyperopen.utils.data-normalization-test]
             [hyperopen.utils.formatting-test]
@@ -1358,6 +1359,7 @@
             [hyperopen.views.trade-view.hyperevm-funds-cost-test]
             [hyperopen.views.trade-view.hyperevm-line-repaint-test]
             [hyperopen.views.trade-view.hyperevm-slice-repaint-test]
+            [hyperopen.views.trade-view.layout-size-repaint-test]
             [hyperopen.views.trade-view.layout-state-regression-properties-test]
             [hyperopen.views.trade-view.layout-state-test]
             [hyperopen.views.trade-view.layout-test]
@@ -2663,6 +2665,7 @@
              'hyperopen.ui.sfx-test
              'hyperopen.ui.table.sort-kernel-test
              'hyperopen.ui.theme-test
+             'hyperopen.ui.viewport-test
              'hyperopen.ui.voice-test
              'hyperopen.utils.data-normalization-test
              'hyperopen.utils.formatting-test
@@ -3045,6 +3048,7 @@
              'hyperopen.views.trade-view.hyperevm-funds-cost-test
              'hyperopen.views.trade-view.hyperevm-line-repaint-test
              'hyperopen.views.trade-view.hyperevm-slice-repaint-test
+             'hyperopen.views.trade-view.layout-size-repaint-test
              'hyperopen.views.trade-view.layout-state-regression-properties-test
              'hyperopen.views.trade-view.layout-state-test
              'hyperopen.views.trade-view.layout-test

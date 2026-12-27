@@ -21,6 +21,7 @@
             [hyperopen.portfolio.optimizer.infrastructure.progress-ticker :as optimizer-progress-ticker]
             [hyperopen.platform :as platform]
             [hyperopen.telemetry :as telemetry]
+            [hyperopen.ui.viewport :as viewport]
             [hyperopen.startup.watchers :as startup-watchers]
             [hyperopen.views.app-view :as app-view]
             [hyperopen.wallet.agent-safety :as agent-safety]
@@ -46,6 +47,8 @@
                        :render! render-app!
                        :document? (exists? js/document)
                        :request-animation-frame! platform/request-animation-frame!
+                       :on-layout-size-change! #(viewport/on-layout-size-change!
+                                                 platform/set-resize-listener! %)
                        :emit-fn telemetry/emit!
                        :telemetry-enabled? telemetry/dev-enabled?
                        :now-ms-fn platform/now-ms}

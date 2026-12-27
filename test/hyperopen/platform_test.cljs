@@ -118,3 +118,22 @@
                    (is (= :scheduled value))
                    (is (= 1 @calls))
                    (done)))))))
+
+(deftest set-resize-listener-replaces-the-listener-set-before-test
+  (let [add (.-addEventListener js/globalThis)
+        remove (.-removeEventListener js/globalThis)
+        listeners (atom [])
+        first-listener (fn [_] nil)
+        second-listener (fn [_] nil)]
+    (try
+      (set! (.-addEventListener js/globalThis)
+            (fn [event f] (when (= "resize" event) (swap! listeners conj f))))
+      (set! (.-removeEventListener js/globalThis)
+            (fn [event f] (when (= "resize" event)
+                            (swap! listeners (partial filterv #(not (identical? f %)))))))
+      (platform/set-resize-listener! first-listener)
+      (platform/set-resize-listener! second-listener)
+      (is (= [second-listener] @listeners))
+      (finally
+        (set! (.-addEventListener js/globalThis) add)
+        (set! (.-removeEventListener js/globalThis) remove)))))

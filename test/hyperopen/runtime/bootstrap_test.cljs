@@ -95,6 +95,33 @@
     ((first @scheduled-frame-callbacks) 0)
     (is (= [{:markets [0 1 2]}] @render-calls))))
 
+(deftest install-render-loop-redraws-the-latest-state-at-another-layout-size-test
+  (let [store (atom {:count 0})
+        render-calls (atom [])
+        frames (atom [])
+        layout-size-changed! (atom nil)]
+    (runtime-bootstrap/install-render-loop!
+     {:store store
+      :render-watch-key ::render-layout-size
+      :set-dispatch! (fn [_] nil)
+      :dispatch! (fn [& _] nil)
+      :render! #(swap! render-calls conj %)
+      :document? true
+      :request-animation-frame! #(swap! frames conj %)
+      :on-layout-size-change! #(reset! layout-size-changed! %)})
+    (@layout-size-changed!)
+    (is (= 1 (count @frames)))
+    ((first @frames) 0)
+    (is (= [{:count 0}] @render-calls)
+        "the page redraws although no data changed")
+    (@layout-size-changed!)
+    (swap! store assoc :count 1)
+    (@layout-size-changed!)
+    (is (= 2 (count @frames))
+        "a resize and new data share a frame")
+    ((second @frames) 0)
+    (is (= [{:count 0} {:count 1}] @render-calls))))
+
 (deftest install-render-loop-skips-watch-registration-when-document-missing-test
   (let [store (atom {:count 0})
         render-calls (atom [])
@@ -107,6 +134,7 @@
       :dispatch! (fn [& _] nil)
       :render! (fn [state]
                  (swap! render-calls conj state))
+      :on-layout-size-change! (fn [_] (swap! render-calls conj :listening))
       :document? false})
     (@captured-dispatch-fn :event [])
     (swap! store assoc :count 1)

@@ -25,6 +25,7 @@
            render!
            document?
            request-animation-frame!
+           on-layout-size-change!
            emit-fn
            now-ms-fn
            telemetry-enabled?]
@@ -58,30 +59,34 @@
                                  (emit-fn :ui/app-render-flush
                                           {:changed-root-keys changed-root-keys*
                                            :changed-root-key-count (count changed-root-keys*)
-                                           :render-duration-ms render-duration-ms})))]
+                                           :render-duration-ms render-duration-ms})))
+          schedule-render! (fn [state]
+                             (reset! pending-state state)
+                             (when-not @frame-pending?
+                               (reset! frame-pending? true)
+                               (request-frame!
+                                (fn [_]
+                                  (let [state-to-render @pending-state
+                                        changed-root-keys* (vec (sort-by str @pending-root-keys))]
+                                    (reset! pending-state nil)
+                                    (reset! pending-root-keys #{})
+                                    (reset! frame-pending? false)
+                                    (when (some? state-to-render)
+                                      (let [render-start-ms (now-ms-fn)]
+                                        (render! state-to-render)
+                                        (let [render-end-ms (now-ms-fn)]
+                                          (emit-render-flush! changed-root-keys*
+                                                              (max 0 (- render-end-ms render-start-ms)))))))))))]
       (remove-watch store render-watch-key)
       (add-watch store
                  render-watch-key
                  (fn [_ _ old-state new-state]
                    (when-not (identical? old-state new-state)
-                     (reset! pending-state new-state)
                      (when (diff-root-keys?)
                        (swap! pending-root-keys into (changed-root-keys old-state new-state)))
-                     (when-not @frame-pending?
-                       (reset! frame-pending? true)
-                       (request-frame!
-                        (fn [_]
-                          (let [state-to-render @pending-state
-                                changed-root-keys* (vec (sort-by str @pending-root-keys))]
-                            (reset! pending-state nil)
-                            (reset! pending-root-keys #{})
-                            (reset! frame-pending? false)
-                            (when (some? state-to-render)
-                              (let [render-start-ms (now-ms-fn)]
-                                (render! state-to-render)
-                                (let [render-end-ms (now-ms-fn)]
-                                  (emit-render-flush! changed-root-keys*
-                                                      (max 0 (- render-end-ms render-start-ms))))))))))))))))
+                     (schedule-render! new-state))))
+      (when (fn? on-layout-size-change!)
+        (on-layout-size-change! #(schedule-render! @store))))))
 
 (defn install-runtime-watchers!
   [{:keys [store

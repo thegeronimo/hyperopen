@@ -65,6 +65,28 @@ async function middleOf(locator) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
+function recordPaintedBars(page) {
+  return page.evaluate(
+    () =>
+      new Promise((firstPaint) => {
+        const everyFrame = document.body.appendChild(document.createElement("div"));
+        everyFrame.style.cssText = "position:fixed;height:1px;width:1px";
+        globalThis.paintedBars = [];
+        new ResizeObserver(() => {
+          const bar = document.querySelector("[data-parity-id='market-strip']").getBoundingClientRect();
+          const shown = `${innerWidth < 1024 ? "phone" : "desktop"} ${Math.round(bar.height)}`;
+          if (globalThis.paintedBars.at(-1) !== shown) globalThis.paintedBars.push(shown);
+          firstPaint();
+        }).observe(everyFrame);
+        const next = () => {
+          everyFrame.style.width = everyFrame.style.width === "1px" ? "2px" : "1px";
+          requestAnimationFrame(next);
+        };
+        next();
+      })
+  );
+}
+
 function chartRows(page) {
   return page.evaluate(() => {
     const [price, line, volume] = [
@@ -366,6 +388,33 @@ test.describe("trade page panes", () => {
 
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(accountLine(page)).toHaveCount(0);
+  });
+
+  test("the market bar never drops out while the window changes size @regression", async ({ page }) => {
+    await openTrade(page);
+    await recordPaintedBars(page);
+    const expected = ["desktop 54"];
+    for (const [width, bar] of [[1000, "phone 67"], [1100, "desktop 54"], [768, "phone 67"], [1440, "desktop 54"]]) {
+      await page.setViewportSize({ width, height: 900 });
+      expected.push(bar);
+      await expect
+        .poll(() => page.evaluate(() => globalThis.paintedBars), { message: `painted up to ${width} px` })
+        .toEqual(expected);
+    }
+  });
+
+  test("the open market list changes with the window's size @regression", async ({ page }) => {
+    await openTrade(page);
+    const desktopList = byRole(page, "asset-selector-desktop-dropdown");
+    const phoneList = byRole(page, "asset-selector-mobile-overlay");
+    await byRole(page, "active-asset-selector-cell").getByRole("button").first().click();
+    await expect(desktopList).toBeVisible();
+    await page.setViewportSize({ width: 1000, height: 900 });
+    await expect(phoneList).toBeVisible();
+    await expect(desktopList).toHaveCount(0);
+    await page.setViewportSize(desktop);
+    await expect(desktopList).toBeVisible();
+    await expect(phoneList).toHaveCount(0);
   });
 
   test("the market bar keeps its height and the market list fills the window @regression", async ({ page }) => {

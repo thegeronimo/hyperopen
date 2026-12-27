@@ -49,6 +49,17 @@
     (.requestAnimationFrame js/globalThis f)
     (set-timeout! f 16)))
 
+(defonce ^:private resize-listener* (atom nil))
+
+(defn set-resize-listener!
+  "Call f with each resize event of the window, instead of the f set before."
+  [f]
+  (when (fn? (.-addEventListener js/globalThis))
+    (let [[before] (reset-vals! resize-listener* f)]
+      (when before
+        (.removeEventListener js/globalThis "resize" before))
+      (.addEventListener js/globalThis "resize" f))))
+
 (defn schedule-idle-or-timeout!
   "Run f when the main thread is idle, or after timeout-ms at the latest."
   [f timeout-ms]
