@@ -622,7 +622,7 @@
                                            (and (vector? candidate)
                                                 (keyword? (first candidate))
                                                 (str/starts-with? (name (first candidate)) "nav."))))]
-    (is (= :nav.hidden.md:flex.flex-1.items-center.justify-start.space-x-8.ml-8
+    (is (= :nav.header-nav.hidden.md:flex.flex-1.items-center.justify-start
            (first nav-node)))))
 
 (deftest header-navigation-links-use-hyperliquid-typography-classes-test

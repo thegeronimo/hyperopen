@@ -44,9 +44,14 @@
          :href (nav-href state (:route item))
          :action [[:actions/navigate (:route item)]]))
 
+(defn- with-shown-from
+  [state item]
+  (assoc item :shown-from (nav/shown-from (voice/active-voice state) (:id item))))
+
 (defn- desktop-nav-vm
   [state route]
-  (mapv (comp (partial with-desktop-action state)
+  (mapv (comp (partial with-shown-from state)
+              (partial with-desktop-action state)
               (partial with-voice-label state))
         (nav/items-for-placement route :desktop)))
 
@@ -60,12 +65,15 @@
                             (nav/items-for-placement route :mobile-secondary))}))
 
 (defn- more-nav-vm
-  [state route]
-  (let [items (mapv (comp (partial with-more-action state)
+  [state route desktop-items]
+  (let [overflow-items (filterv :shown-from desktop-items)
+        items (mapv (comp (partial with-more-action state)
                           (partial with-voice-label state))
                     (nav/items-for-placement route :more))]
     {:menu-key (str "header-more-menu:" route)
      :active? (boolean (some :active? items))
+     :active-until (some #(when (:active? %) (:shown-from %)) overflow-items)
+     :overflow-items overflow-items
      :items items}))
 
 (defn- spectate-mode-trigger-tooltip-copy
@@ -434,13 +442,14 @@
 (defn header-vm
   [state]
   (let [route (get-in state [:router :path] "/trade")
-        spectate-active? (account-context/spectate-mode-active? state)]
+        spectate-active? (account-context/spectate-mode-active? state)
+        desktop-items (desktop-nav-vm state route)]
     {:route route
      :brand (brand-vm state)
      :mobile-menu-open? (true? (get-in state [:header-ui :mobile-menu-open?]))
-     :desktop-nav-items (desktop-nav-vm state route)
+     :desktop-nav-items desktop-items
      :mobile-nav (mobile-nav-vm state route)
-     :more-nav (more-nav-vm state route)
+     :more-nav (more-nav-vm state route desktop-items)
      :spectate (spectate-vm spectate-active?)
      :account-selector (account-selector/vm state)
      :wallet (wallet-vm state)

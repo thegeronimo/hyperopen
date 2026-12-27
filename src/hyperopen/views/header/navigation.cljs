@@ -18,8 +18,35 @@
          "hover:opacity-100"
          "hover:text-white"]))
 
+(def ^:private row-classes
+  {1024 "max-lg:hidden"
+   1280 "max-xl:hidden"
+   1360 "max-[1359px]:hidden"
+   1440 "max-[1439px]:hidden"
+   1680 "max-[1679px]:hidden"
+   1920 "max-[1919px]:hidden"
+   2240 "max-[2239px]:hidden"})
+
+(def ^:private overflow-classes
+  {1024 "lg:hidden"
+   1280 "xl:hidden"
+   1360 "min-[1360px]:hidden"
+   1440 "min-[1440px]:hidden"
+   1680 "min-[1680px]:hidden"
+   1920 "min-[1920px]:hidden"
+   2240 "min-[2240px]:hidden"})
+
+(def ^:private overflow-active-classes
+  {1024 ["max-lg:header-nav-link-active" "max-lg:opacity-100"]
+   1280 ["max-xl:header-nav-link-active" "max-xl:opacity-100"]
+   1360 ["max-[1359px]:header-nav-link-active" "max-[1359px]:opacity-100"]
+   1440 ["max-[1439px]:header-nav-link-active" "max-[1439px]:opacity-100"]
+   1680 ["max-[1679px]:header-nav-link-active" "max-[1679px]:opacity-100"]
+   1920 ["max-[1919px]:header-nav-link-active" "max-[1919px]:opacity-100"]
+   2240 ["max-[2239px]:header-nav-link-active" "max-[2239px]:opacity-100"]})
+
 (defn- nav-link
-  [{:keys [action active? flagship? href label route]}]
+  [{:keys [action active? flagship? href label route shown-from]}]
   [:button {:type "button"
             :role "link"
             :class (cond-> (into (if active?
@@ -30,54 +57,54 @@
                                   "p-0"
                                   "appearance-none"])
                      (and flagship? (not active?))
-                     (conj "header-nav-link-flagship"))
+                     (conj "header-nav-link-flagship")
+
+                     shown-from
+                     (conj (row-classes shown-from)))
             :href (or href route)
             :on {:click action}}
    label])
 
 (defn- more-trigger-classes
-  [active?]
-  (if active?
-    (into header-nav-link-active-classes
-          ["group"
-           "flex"
-           "items-center"
-           "space-x-1"
-           "list-none"
-           "cursor-pointer"])
-    (into header-nav-link-inactive-classes
-          ["group"
-           "flex"
-           "items-center"
-           "space-x-1"
-           "list-none"
-           "cursor-pointer"])))
+  [active? active-until]
+  (-> (if active?
+        header-nav-link-active-classes
+        (into header-nav-link-inactive-classes
+              (overflow-active-classes active-until)))
+      (into ["group"
+             "flex"
+             "items-center"
+             "space-x-1"
+             "list-none"
+             "cursor-pointer"])))
 
 (defn- more-menu-link
-  [{:keys [action active? href label more-data-role route]}]
+  [{:keys [action active? href label more-data-role route shown-from]}]
   [:button {:type "button"
             :role "link"
-            :class (into ["flex"
-                          "w-full"
-                          "items-center"
-                          "justify-between"
-                          "gap-3"
-                          "rounded-lg"
-                          "border-0"
-                          "bg-transparent"
-                          "px-3"
-                          "py-2"
-                          "text-left"
-                          "text-sm"
-                          "no-underline"
-                          "transition-colors"
-                          "focus:outline-none"
-                          "focus:ring-0"
-                          "focus:ring-offset-0"
-                          "appearance-none"]
-                         (if active?
-                           ["bg-ho-accent-soft" "text-ho-accent-bright"]
-                           ["text-white" "hover:bg-base-200"]))
+            :class (cond-> (into ["flex"
+                                  "w-full"
+                                  "items-center"
+                                  "justify-between"
+                                  "gap-3"
+                                  "rounded-lg"
+                                  "border-0"
+                                  "bg-transparent"
+                                  "px-3"
+                                  "py-2"
+                                  "text-left"
+                                  "text-sm"
+                                  "no-underline"
+                                  "transition-colors"
+                                  "focus:outline-none"
+                                  "focus:ring-0"
+                                  "focus:ring-offset-0"
+                                  "appearance-none"]
+                                 (if active?
+                                   ["bg-ho-accent-soft" "text-ho-accent-bright"]
+                                   ["text-white" "hover:bg-base-200"]))
+                     shown-from
+                     (conj (overflow-classes shown-from)))
             :href (or href route)
             :data-role more-data-role
             :on {:click action}}
@@ -90,8 +117,8 @@
       "Open"])])
 
 (defn render-desktop-nav
-  [desktop-nav-items {:keys [active? items menu-key]}]
-  [:nav.hidden.md:flex.flex-1.items-center.justify-start.space-x-8.ml-8
+  [desktop-nav-items {:keys [active? active-until items menu-key overflow-items]}]
+  [:nav.header-nav.hidden.md:flex.flex-1.items-center.justify-start
    {:data-parity-id "header-nav"}
    (for [{:keys [id route] :as item} desktop-nav-items]
      ^{:key (str "desktop-nav:" (name id) ":" route)}
@@ -99,7 +126,7 @@
    [:details {:class ["relative" "group"]
               :replicant/key menu-key
               :data-role "header-more-menu"}
-    [:summary {:class (more-trigger-classes active?)
+    [:summary {:class (more-trigger-classes active? active-until)
                :data-role "header-more-trigger"}
      [:span "More"]
      (icons/chevron-down-icon
@@ -126,7 +153,7 @@
            :style {:--ui-dropdown-origin "top left"}
            :data-ui-native-details-panel "true"
            :data-role "header-more-menu-panel"}
-     (for [{:keys [id route] :as item} items]
+     (for [{:keys [id route] :as item} (concat overflow-items items)]
        ^{:key (str "more-nav:" (name id) ":" route)}
        (more-menu-link item))]]])
 

@@ -59,6 +59,22 @@
     background-color: rgb(34 62 68 / 0.98);
   }
 
+  .header-nav {
+    margin-left: 1rem;
+    column-gap: 1.25rem;
+  }
+
+  @media (min-width: 1536px) {
+    .header-nav {
+      margin-left: 2rem;
+      column-gap: 2rem;
+    }
+  }
+
+  :root[data-theme="hyperdegen"] .header-nav {
+    column-gap: 1.25rem;
+  }
+
   .header-nav-link {
     font-family: var(--font-ui);
     font-style: normal;

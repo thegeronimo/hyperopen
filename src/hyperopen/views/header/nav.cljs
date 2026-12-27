@@ -82,6 +82,31 @@
     :placements #{:more}
     :active-fn subaccounts-actions/subaccounts-route?}])
 
+(def ^:private shown-from-by-voice
+  {:default {:strategies 1024
+             :funding 1280
+             :vaults 1280
+             :earn 1280
+             :staking 1280
+             :referrals 1360
+             :leaderboard 1440}
+   :degen {:portfolio 1024
+           :optimize 1280
+           :strategies 1360
+           :funding 1680
+           :vaults 1680
+           :earn 1920
+           :staking 1920
+           :referrals 2240
+           :leaderboard 2240}})
+
+(defn shown-from
+  "Smallest window width at which the header row has room for a nav item,
+   given the length of the voice's labels. Below it the item is listed in
+   the More menu. nil when the item is in the row at every desktop width."
+  [voice item-id]
+  (get-in shown-from-by-voice [voice item-id]))
+
 (defn- present-item
   [current-route item]
   (let [{:keys [active-fn id] :as item*} item]
@@ -94,7 +119,7 @@
       (contains? (:placements item*) :mobile-secondary)
       (assoc :mobile-data-role (str "mobile-header-menu-link-" (name id)))
 
-      (contains? (:placements item*) :more)
+      (some (:placements item*) [:desktop :more])
       (assoc :more-data-role (str "header-more-link-" (name id))))))
 
 (defn items-for-placement

@@ -46,7 +46,7 @@
       {:data-parity-id "header"}
       [:div {:class ["w-full" "app-shell-gutter" "py-2" "md:py-3"]}
        [:div {:class ["flex" "items-center" "gap-2" "md:gap-4"]}
-        [:div {:class ["flex" "items-center" "gap-2.5" "md:gap-3" "min-w-0"]}
+        [:div {:class ["flex" "items-center" "gap-2.5" "md:gap-3" "shrink-0"]}
          (navigation/render-mobile-menu mobile-nav spectate mobile-menu-open?)
          [:button {:type "button"
                    :class ["md:hidden" "inline-flex" "items-center" "rounded-lg" "px-1" "py-0.5"]
@@ -56,7 +56,7 @@
                                brand-mark-classes)}
            (:mark brand)]]
          [:div {:class ["hidden" "md:flex" "flex-col" "justify-center"]}
-          [:span {:class (into ["text-xl" "leading-none" "sm:text-3xl"]
+          [:span {:class (into ["text-xl" "leading-none" "lg:text-3xl"]
                                brand-wordmark-classes)}
            (:wordmark brand)]
           (when (seq (:tagline brand))
@@ -65,9 +65,9 @@
                     :data-role "header-brand-tagline"}
              (:tagline brand)])]]
         (navigation/render-desktop-nav desktop-nav-items more-nav)
-        [:div {:class ["ml-auto" "flex" "items-center" "gap-1.5" "sm:gap-2.5" "lg:gap-4"]
+        [:div {:class ["ml-auto" "flex" "shrink-0" "items-center" "gap-1.5" "sm:gap-2.5" "lg:gap-4"]
                :data-parity-id "header-wallet-control"}
-         [:div {:class ["inline-flex" "md:hidden" "lg:inline-flex"]}
+         [:div {:class ["inline-flex" "max-[359px]:hidden" "md:hidden" "lg:inline-flex"]}
           (spectate/render-trigger spectate)]
          (wallet/render (assoc wallet :account-selector account-selector))
          [:div {:class ["relative" "flex" "items-center" "gap-1.5" "sm:gap-2"]

@@ -1179,6 +1179,7 @@
             [hyperopen.views.funding-modal.transfer-review-fixes-test]
             [hyperopen.views.funding-modal.transfer-view-test]
             [hyperopen.views.header-account-selector-test]
+            [hyperopen.views.header-nav-overflow-test]
             [hyperopen.views.header-settings-view-test]
             [hyperopen.views.header-subaccount-state-test]
             [hyperopen.views.header-view-test]
@@ -2865,6 +2866,7 @@
              'hyperopen.views.funding-modal.transfer-review-fixes-test
              'hyperopen.views.funding-modal.transfer-view-test
              'hyperopen.views.header-account-selector-test
+             'hyperopen.views.header-nav-overflow-test
              'hyperopen.views.header-settings-view-test
              'hyperopen.views.header-subaccount-state-test
              'hyperopen.views.header-view-test

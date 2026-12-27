@@ -164,7 +164,15 @@
                :data-role "wallet-menu-trigger"
                :aria-haspopup "menu"
                :aria-label "Connected account"}
-     [:span {:class [(if active-subaccount "font-medium" "num")]} label]
+     (if active-subaccount
+       [:span {:class ["max-w-[5rem]"
+                       "truncate"
+                       "font-medium"
+                       "sm:max-w-[8rem]"
+                       "lg:max-w-[9rem]"]
+               :title label}
+        label]
+       [:span {:class ["num"]} label])
      (icons/chevron-down-icon
       {:class ["h-4" "w-4" "text-gray-300" "transition-transform" "group-open:rotate-180"]
        :data-role "wallet-menu-chevron"})]))
@@ -184,6 +192,7 @@
                      "text-xs"
                      "sm:text-sm"
                      "font-medium"
+                     "whitespace-nowrap"
                      "transition-colors"]
              :disabled connecting?
              :on {:click connect-action}
@@ -250,6 +259,7 @@
                         "text-xs"
                         "sm:text-sm"
                         "font-medium"
+                        "whitespace-nowrap"
                         "transition-colors"
                         "[&::-webkit-details-marker]:hidden"]
                 :data-role "wallet-connect-button"}

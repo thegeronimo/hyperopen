@@ -140,10 +140,36 @@
     color: rgb(var(--ho-accent));
   }
 
+  :root[data-theme="institutional"] .header-nav {
+    column-gap: 0;
+  }
+
   :root[data-theme="institutional"] .header-nav-link {
-    padding: 6px 10px;
+    padding: 6px 8px;
     border: 1px solid transparent;
     font-weight: 500;
+  }
+
+  @media (min-width: 1536px) {
+    :root[data-theme="institutional"] .header-nav {
+      column-gap: 0.5rem;
+    }
+
+    :root[data-theme="institutional"] .header-nav-link {
+      padding: 6px 10px;
+    }
+  }
+
+  @media (min-width: 1728px) {
+    :root[data-theme="institutional"] .header-nav {
+      column-gap: 1.25rem;
+    }
+  }
+
+  @media (min-width: 1920px) {
+    :root[data-theme="institutional"] .header-nav {
+      column-gap: 2rem;
+    }
   }
 
   :root[data-theme="institutional"] .header-nav-link-active {

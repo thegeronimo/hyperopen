@@ -343,7 +343,7 @@ test.describe("trade page panes", () => {
     await showDetail("BTC");
     await expectPanes(page, { book: 280, account: 436, saved: {} });
     await accountLine(page).press("ArrowDown");
-    const chosen = { book: 280, account: 426, saved: { "account-share": 0.5427 } };
+    const chosen = { book: 280, account: 426, saved: { "account-share": 0.5413 } };
     await expectPanes(page, chosen, "a key starts from the height on screen");
 
     await showDetail(null);
