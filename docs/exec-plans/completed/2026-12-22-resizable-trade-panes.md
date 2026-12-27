@@ -35,7 +35,7 @@ Repo artifacts:
 - [x] (2026-12-22) Trial merge with `main` at `a01a0b7e8` in a scratch copy, with the gates and the browser specs of both sides. See "Landing on `main`".
 - [x] (2026-12-22) Committed on the feature branch, as the owner asked.
 - [x] (2026-12-27) `main` at `066f8d035` merged into the feature branch, as the owner asked. See "Landing on `main`".
-- [ ] Land on `main` when the owner asks for it.
+- [x] (2026-12-27) The owner tried it in the running app. Merged into local `main`, not pushed.
 
 ## Sizing rules
 

@@ -29,7 +29,7 @@ Repo artifacts:
 - [x] (2026-12-22) `npm run gates`, 38 of 38, and a release build used with real prices.
 - [x] (2026-12-23) A second look at the fixes; its three findings are fixed as well. All 38 gates passed again afterwards.
 - [x] (2026-12-23) Committed on the feature branch, as the owner asked.
-- [ ] Land on `main` when the owner asks for it.
+- [x] (2026-12-27) The owner tried it in the running app. Merged into local `main`, not pushed.
 
 ## Sizing rules
 
