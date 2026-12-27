@@ -18,9 +18,9 @@
 (defn- expected-open-modal
   [mode & {:keys [legacy-kind] :or {legacy-kind nil}}]
   (merge (funding-actions/default-funding-modal-state)
-         {:open? true
-          :mode mode
-          :legacy-kind legacy-kind
+         (when-not legacy-kind
+           {:charged-account (merge {:owner "0x1234567890abcdef1234567890abcdef12345678"} (when-not (= :deposit mode) {:vault nil}))})
+         {:open? true :mode mode :legacy-kind legacy-kind
           :destination-input "0x1234567890abcdef1234567890abcdef12345678"
           :withdraw-selected-asset-key :usdc}))
 

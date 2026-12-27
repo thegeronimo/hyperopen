@@ -156,7 +156,7 @@
   [{:keys [spot? nil-flags]}]
   (let [nil-count #(if (get nil-flags %) 1 0)]
     (if spot?
-      (+ (* 2 (nil-count :mark)) (nil-count :volume))
+      (+ (nil-count :mark) (nil-count :volume))
       (+ (* 2 (nil-count :mark)) (nil-count :oracle) (nil-count :volume)
          (nil-count :open-interest) (nil-count :funding)))))
 
@@ -186,6 +186,8 @@
                         strings (set (hiccup/collect-strings node))]
                     (and (contains? strings (:coin scenario))
                          (clean-text? node)
+                         (or (not (:spot? scenario))
+                             (not-any? strings ["Mark / Oracle" "Open Interest" "Funding / Countdown"]))
                          (= (expected-mobile-loading scenario) (loading-count node))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 

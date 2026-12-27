@@ -2,6 +2,7 @@
   (:require [cljs.test :refer-macros [deftest is]]
             [nexus.registry :as nxr]
             [hyperopen.app.startup :as app-startup]
+            [hyperopen.position-risk-modules :as position-risk-modules]
             [hyperopen.route-query-state :as route-query-state]
             [hyperopen.route-modules :as route-modules]
             [hyperopen.router :as router]
@@ -50,6 +51,8 @@
              ((:yield-to-main! @captured-init-deps))))
       (is (identical? route-query-state/restore-current-route-query-state!
                       (:restore-route-query-state! @captured-init-deps)))
+      (is (identical? position-risk-modules/start-when-idle!
+                      (:start-position-risk! @captured-init-deps)))
       (is (= 1 @yield-calls)))))
 
 (deftest init-passes-trading-settings-restore-hook-into-startup-init-test
@@ -250,6 +253,23 @@
               "0xabc")))
       (is (= [["0xabc" ["dex-a"]]]
              @stage-b-calls)))))
+
+(deftest installed-and-reloaded-address-handlers-start-the-visible-account-surfaces-test
+  (let [store (atom {})
+        runtime (atom {})
+        address "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        handler-deps (atom [])
+        started (atom [])]
+    (with-redefs [startup-collaborators/startup-base-deps identity
+                  startup-runtime/install-address-handlers! #(swap! handler-deps conj %)
+                  startup-runtime/reload-address-handlers! #(swap! handler-deps conj %)
+                  startup-runtime/start-visible-account-surfaces! #(swap! started conj %)]
+      (app-startup/install-address-handlers! {:runtime runtime :store store})
+      (app-startup/reload-address-handlers! {:runtime runtime :store store})
+      (doseq [{:keys [start-visible-account-surfaces!]} @handler-deps]
+        (start-visible-account-surfaces! address)))
+    (is (= [[store address] [store address]]
+           (mapv (juxt :store :address) @started)))))
 
 (deftest init-wraps-router-with-route-module-loading-dispatch-test
   (let [store (atom {:router {:path "/trade"}})

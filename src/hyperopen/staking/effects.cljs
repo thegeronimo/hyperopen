@@ -1,10 +1,12 @@
 (ns hyperopen.staking.effects
   (:require [clojure.string :as str]
             [hyperopen.account.context :as account-context]
+            [hyperopen.account.requests :as account-requests]
             [hyperopen.api.promise-effects :as promise-effects]
             [hyperopen.api.trading :as trading-api]
             [hyperopen.staking.account-scope :as account-scope]
-            [hyperopen.staking.actions :as staking-actions]))
+            [hyperopen.staking.actions :as staking-actions]
+            [hyperopen.staking.submission :as submission]))
 
 (defn- staking-route-active?
   [store]
@@ -179,43 +181,22 @@
     :undelegate "Unstake"
     "Staking action"))
 
-(defn- input-path-for-kind
-  [kind]
-  (case kind
-    :deposit [:staking-ui :deposit-amount]
-    :withdraw [:staking-ui :withdraw-amount]
-    :delegate [:staking-ui :delegate-amount]
-    :undelegate [:staking-ui :undelegate-amount]
-    nil))
-
 (defn- set-submit-error!
-  [store show-toast! kind message]
-  (let [submitting-path [:staking-ui :submitting (submitting-key kind)]
-        message* (str/trim (str message))]
-    (swap! store
-           (fn [state]
-             (-> state
-                 (assoc-in submitting-path false)
-                 (assoc-in [:staking-ui :form-error] (if (seq message*)
-                                                       message*
-                                                       "Unable to submit staking action.")))))
-    (show-toast! store :error (or (not-empty message*) "Unable to submit staking action."))))
+  ([store show-toast! request message]
+   (set-submit-error! store show-toast! request message nil))
+  ([store show-toast! {:keys [kind] :as request} message err]
+   (let [message* (or (not-empty (str/trim (str message)))
+                      "Unable to submit staking action.")
+         what (if (contains? #{:deposit :withdraw} kind) "Transfer" (submit-label kind))]
+     (swap! store submission/not-carried-out (submitting-key kind) request message*)
+     (show-toast! store :error (account-requests/failure-notice what message* err)))))
 
-(defn- set-submit-success!
-  [store kind]
-  (let [submitting-path [:staking-ui :submitting (submitting-key kind)]
-        input-path (input-path-for-kind kind)]
-    (swap! store
-           (fn [state]
-             (cond-> (-> state
-                         (assoc-in submitting-path false)
-                         (assoc-in [:staking-ui :form-error] nil))
-               input-path (assoc-in input-path ""))))))
-
-(defn- refresh-after-submit!
+(defn- read-account-again!
   [store dispatch!]
   (when (fn? dispatch!)
-    (dispatch! store nil [[:actions/load-staking]])))
+    (let [form-error (get-in @store submission/form-error-path)]
+      (dispatch! store nil [[:actions/load-staking]])
+      (swap! store assoc-in submission/form-error-path form-error))))
 
 (defn- submit-staking-action!
   [{:keys [store
@@ -234,42 +215,47 @@
         owner-address (account-context/owner-address state)
         kind (:kind request)
         action (:action request)
-        label (submit-label kind)]
+        label (submit-label kind)
+        failure-prefix (str label " failed: ")
+        reject! (partial set-submit-error! store show-toast! request)]
+    (swap! store submission/note-request (submitting-key kind) request)
     (cond
       (seq blocked-message)
-      (set-submit-error! store show-toast! kind blocked-message)
+      (reject! blocked-message)
 
       (nil? owner-address)
-      (set-submit-error! store show-toast! kind (str "Connect your wallet before submitting "
-                                                    (str/lower-case label)
-                                                    "."))
+      (reject! (str "Connect your wallet before submitting "
+                    (str/lower-case label)
+                    "."))
 
       (not (map? action))
-      (set-submit-error! store show-toast! kind "Invalid staking request payload.")
+      (reject! "Invalid staking request payload.")
 
       :else
-      (-> (submit-action! store owner-address action)
-          (.then (fn [resp]
-                   (if (= "ok" (:status resp))
-                     (do
-                       (set-submit-success! store kind)
-                       (show-toast! store :success (str label " submitted."))
-                       (refresh-after-submit! store dispatch!)
-                       resp)
-                     (let [error-text (str/trim (str (exchange-response-error resp)))
-                           message (str label " failed: "
-                                        (if (seq error-text)
-                                          error-text
-                                          "Unknown exchange error"))]
-                       (set-submit-error! store show-toast! kind message)
-                       resp))))
-          (.catch (fn [err]
-                    (let [error-text (str/trim (str (runtime-error-message err)))
-                          message (str label " failed: "
-                                       (if (seq error-text)
-                                         error-text
-                                         "Unknown runtime error"))]
-                      (set-submit-error! store show-toast! kind message))))))))
+      (.then (submit-action! store owner-address action)
+             (fn [resp]
+               (if (= "ok" (:status resp))
+                 (do
+                   (swap! store submission/succeeded (submitting-key kind) request)
+                   (show-toast! store :success (str label " submitted."))
+                   (read-account-again! store dispatch!))
+                 (let [error-text (str/trim (str (exchange-response-error resp)))]
+                   (reject! (str failure-prefix
+                                 (if (seq error-text)
+                                   error-text
+                                   "Unknown exchange error")))))
+               resp)
+             (fn [err]
+               (let [error-text (str/trim (str (runtime-error-message err)))]
+                 (when (account-requests/outcome-unknown? err)
+                   (read-account-again! store dispatch!))
+                 (reject! (account-requests/failure-text
+                           failure-prefix
+                           (if (seq error-text)
+                             error-text
+                             "Unknown runtime error")
+                           err)
+                          err)))))))
 
 (defn api-submit-staking-deposit!
   [{:keys [submit-c-deposit!]

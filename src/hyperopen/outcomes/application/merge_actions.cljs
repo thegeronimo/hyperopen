@@ -10,7 +10,8 @@
    X No shares become X quote tokens; null means the maximum). Pure: this
    namespace builds the payload and decides the effects; signing and sending
    live in the effect interpreter."
-  (:require [hyperopen.account.context :as account-context]))
+  (:require [hyperopen.account.context :as account-context]
+            [hyperopen.outcomes.application.merge-submission :as submission]))
 
 (defn- whole-number
   [value]
@@ -42,8 +43,10 @@
    the one heavy effect that signs and sends the action."
   [state {:keys [pairs] :as args}]
   (let [action (merge-outcome-action args)
-        blocked (account-context/mutations-blocked-message state)]
+        blocked (or (account-context/mutations-blocked-message state)
+                    (submission/account-refusal state))]
     (cond
+      (submission/under-way? state (get-in action [:mergeOutcome :outcome])) []
       (seq blocked) (guard-error blocked)
       (nil? (account-context/owner-address state)) (guard-error "Connect your wallet first.")
       (nil? action) (guard-error "Enter a number of pairs to merge.")

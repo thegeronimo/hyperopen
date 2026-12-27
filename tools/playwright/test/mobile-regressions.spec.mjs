@@ -244,6 +244,16 @@ async function seedMobilePositionsUntilVisible(page) {
   throw new Error("Unable to render a seeded isolated position card for the connected owner");
 }
 
+async function openSpectatedMobilePositions(page) {
+  await page.routeWebSocket("wss://api.hyperliquid.xyz/**", () => {});
+  await visitRoute(page, spectateRoute);
+  await dispatchMany(page, [
+    [":actions/select-trade-mobile-surface", ":chart"],
+    [":actions/select-account-info-tab", ":positions"]
+  ]);
+  return seedMobilePositionsUntilVisible(page);
+}
+
 test.describe("mobile browser regressions @mobile", () => {
   test.use(mobileViewport);
 
@@ -263,13 +273,7 @@ test.describe("mobile browser regressions @mobile", () => {
   });
 
   test("Spectate positions expose no margin edit control or mobile sheet @regression", async ({ page }) => {
-    await visitRoute(page, spectateRoute);
-
-    await dispatchMany(page, [
-      [":actions/select-trade-mobile-surface", ":chart"],
-      [":actions/select-account-info-tab", ":positions"]
-    ]);
-    const firstCard = await seedMobilePositionsUntilVisible(page);
+    const firstCard = await openSpectatedMobilePositions(page);
     await expectOracle(
       page,
       "first-position",
@@ -325,15 +329,25 @@ test.describe("mobile browser regressions @mobile", () => {
     );
   });
 
-  test("mobile positions list clears the fixed bottom nav @regression", async ({ page }) => {
-    await visitRoute(page, spectateRoute);
-
+  test("Risk keeps the owner's TP/SL sheet accessible @regression", async ({ page }) => {
+    await visitRoute(page, "/trade");
+    await freezeConnectedAccountSync(page, connectedOwnerAddress);
+    await connectSimulatedOwner(page);
     await dispatchMany(page, [
       [":actions/select-trade-mobile-surface", ":chart"],
       [":actions/select-account-info-tab", ":positions"]
     ]);
-    await seedMobilePositionRows(page);
-    await waitForIdle(page, { quietMs: 200, timeoutMs: 8_000, pollMs: 50 });
+    await seedMobilePositionsUntilVisible(page);
+    await page.locator('[data-role="positions-risk"]').click();
+    await page.getByRole("button", { name: "BTC position details" }).click();
+    await page.getByRole("button", { name: "TP/SL", exact: true }).click();
+    await expect(page.locator('[data-role="position-tpsl-mobile-sheet-layer"]')).toBeVisible();
+    await page.getByRole("button", { name: "Close TP/SL sheet", exact: true }).click();
+    await expect(page.locator('[data-role="position-tpsl-mobile-sheet-layer"]')).toBeHidden();
+  });
+
+  test("mobile positions list clears the fixed bottom nav @regression", async ({ page }) => {
+    await openSpectatedMobilePositions(page);
 
     const viewport = page.locator("[data-role='positions-mobile-cards-viewport']");
     const lastCard = page.locator(
@@ -469,7 +483,7 @@ test("trade market statistics stay readable across governed viewport widths @reg
         ).toEqual([]);
       } else {
         const legacyStats = page.locator(".asset-strip-row .asset-stat-cell");
-        await expect(legacyStats).toHaveCount(6);
+        await expect(legacyStats).toHaveCount(7);
         expect(await readCellTextOverflow(page, ".asset-strip-row .asset-stat-cell")).toEqual([]);
 
         const statsScroll = page.locator("[data-role='active-asset-statistics-scroll']");
@@ -478,13 +492,14 @@ test("trade market statistics stay readable across governed viewport widths @reg
         await expect(statsScroll).toHaveAttribute("tabindex", "0");
         await statsScroll.focus();
         await expect(statsScroll).toBeFocused();
-        await expect(stats).toHaveCount(6);
+        await expect(stats).toHaveCount(7);
         await expect(stats.nth(0)).toContainText("Mark");
         await expect(stats.nth(1)).toContainText("Oracle");
         await expect(stats.nth(2)).toContainText("24h Change");
         await expect(stats.nth(3)).toContainText("24h Volume");
         await expect(stats.nth(4)).toContainText("Open Interest");
-        await expect(stats.nth(5)).toContainText("Funding / Countdown");
+        await expect(stats.nth(5)).toContainText("Volatility");
+        await expect(stats.nth(6)).toContainText("Funding / Countdown");
         expect(
           await readCellTextOverflow(page, "[data-role='active-asset-stat-cell']")
         ).toEqual([]);
@@ -512,7 +527,7 @@ test("trade market statistics stay readable across governed viewport widths @reg
           );
           const [scrollBox, fundingBox] = await Promise.all([
             statsScroll.boundingBox(),
-            stats.nth(5).boundingBox()
+            stats.nth(6).boundingBox()
           ]);
 
           expect(geometry.scrollWidth).toBeGreaterThan(geometry.clientWidth);

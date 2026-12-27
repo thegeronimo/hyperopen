@@ -12,6 +12,7 @@
             [hyperopen.test-support.async :as async-support]
             [hyperopen.test-support.hiccup :as hiccup]
             [hyperopen.views.portfolio.optimize.execution-order-table :as order-table]
+            [hyperopen.views.portfolio.optimize.execution-run-text :as run-text]
             [hyperopen.views.portfolio.optimize.execution-tab :as execution-tab]
             [hyperopen.views.portfolio.optimize.format :as opt-format]))
 
@@ -50,6 +51,7 @@
     {:wallet {:agent {:status agent-status}}
      :portfolio {:optimizer {:execution-modal
                              {:open? true
+                              :phase :armed
                               :plan {:scenario-id "draft-1"
                                      :status :ready
                                      :execution-disabled? false
@@ -129,7 +131,7 @@
                   phase (gen/elements [:staged :armed :running :done :resting :halted])]
      (let [rows (mapv (fn [s] {:status s}) statuses)
            by (frequencies statuses)
-           counts (#'execution-tab/fill-counts rows)
+           counts (run-text/fill-counts rows)
            display (map #(#'order-table/row-display-state {:phase phase} %) rows)]
        (and (= (get by :submitted 0) (:filled counts))
             (= (get by :resting 0) (:resting counts))

@@ -1,11 +1,23 @@
 (ns hyperopen.views.portfolio.optimize.setup-layout-test
   (:require [cljs.test :refer-macros [deftest is]]
             [clojure.string :as str]
-            [hyperopen.views.portfolio-view :as portfolio-view]
+            [hyperopen.subaccounts.saved-selection :as saved-selection]
+            [hyperopen.views.portfolio.optimize.view :as optimize-view]
             [hyperopen.views.portfolio.optimize.setup-layout-fixtures :refer [node-children find-first-node collect-strings node-by-role child-roles node-text click-actions input-actions change-actions keydown-actions day-start-ms summary-from-points class-token-set count-nodes btc-instrument eth-instrument black-litterman-ready-readiness black-litterman-ready-draft black-litterman-empty-readiness black-litterman-empty-draft candle-rows]]))
 
+(deftest setup-takes-no-input-while-the-account-of-the-draft-is-not-settled-test
+  (let [address "0x1111111111111111111111111111111111111111"
+        state {:router {:path "/portfolio/optimize/new"}
+               :wallet {:address address}}
+        locks #(select-keys (second (node-by-role (optimize-view/route-view %)
+                                                  "portfolio-optimizer-setup-route-surface"))
+                            [:inert :aria-busy])]
+    (is (= {:inert nil :aria-busy nil} (locks state)))
+    (is (= {:inert "true" :aria-busy "true"}
+           (locks (saved-selection/note-pending state address true))))))
+
 (deftest setup-new-route-uses-canonical-grid-instead-of-old-left-rail-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :wallet {:address "0x1111111111111111111111111111111111111111"}})
         strings (set (collect-strings view-node))]
@@ -39,13 +51,13 @@
     (is (not (contains? strings "Execution Assumptions")))))
 
 (deftest setup-surface-grid-sizes-columns-independently-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}})
         surface (node-by-role view-node "portfolio-optimizer-setup-surface")]
     (is (contains? (class-token-set surface) "items-start"))))
 
 (deftest setup-holdings-loading-window-mirrors-across-rail-and-run-bar-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :wallet {:address "0x1111111111111111111111111111111111111111"}})
         summary-card (node-by-role view-node "portfolio-optimizer-setup-summary-card")
@@ -60,7 +72,7 @@
     (is (some? (node-by-role view-node "portfolio-optimizer-universe-holdings-loading")))))
 
 (deftest setup-universe-source-strip-reflects-live-source-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}})
         universe-panel (node-by-role view-node "portfolio-optimizer-universe-panel")
         source-strip (node-by-role universe-panel
@@ -76,7 +88,7 @@
     (is (not (contains? strings "Index")))))
 
 (deftest setup-universe-load-holdings-is-single-affordance-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}})
         load-strip (node-by-role view-node "portfolio-optimizer-universe-use-current")]
     (is (some? load-strip))
@@ -86,7 +98,7 @@
     (is (nil? (node-by-role view-node "portfolio-optimizer-universe-load-holdings")))))
 
 (deftest setup-policy-pane-orders-exposure-before-return-risk-model-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer
                                 {:draft {:universe [{:instrument-id "perp:BTC"
@@ -119,7 +131,7 @@
                             "03Return / Risk Model")))))
 
 (deftest setup-policy-pane-opens-portfolio-exposure-by-default-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer
                                 {:draft {:universe [{:instrument-id "perp:BTC"
@@ -150,7 +162,7 @@
                               "portfolio-optimizer-constraint-gross-max-input")))))
 
 (deftest setup-layout-preserves-optimizer-control-actions-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer
                                 {:draft {:universe [{:instrument-id "perp:BTC"
@@ -199,7 +211,7 @@
                           "portfolio-optimizer-constraint-gross-max-input"))))))
 
 (deftest setup-return-risk-model-buttons-expose-tooltips-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer
                                 {:draft {:universe [{:instrument-id "perp:BTC"
@@ -242,7 +254,7 @@
 (deftest setup-summary-renders-vault-names-instead-of-addresses-test
   (let [vault-address "0x2222222222222222222222222222222222222222"
         vault-id (str "vault:" vault-address)
-        view-node (portfolio-view/portfolio-view
+        view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer
                                 {:draft {:universe [{:instrument-id "perp:BTC"
@@ -266,7 +278,7 @@
     (is (not (str/includes? summary-text vault-address)))))
 
 (deftest setup-run-action-renders-under-center-assumptions-panel-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer
                                 {:draft {:universe [{:instrument-id "perp:BTC"
@@ -315,7 +327,7 @@
            (click-actions save-button)))))
 
 (deftest setup-constraints-explain-each-control-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer
                                 {:draft {:constraints {:long-only? false
@@ -391,7 +403,7 @@
                        :net-min -1.52 :net-max -1.41
                        :max-asset-weight 1.52}
          :metadata {:universe-source {:kind :holdings :omitted []}}}
-        view-node (portfolio-view/portfolio-view
+        view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :wallet {:address "0x1111111111111111111111111111111111111111"}
                     :portfolio {:optimizer {:draft holdings-draft}}})
@@ -405,7 +417,7 @@
     (is (contains? strings "Custom · from holdings"))))
 
 (deftest setup-exposure-panel-quiet-on-default-constraints-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :wallet {:address "0x1111111111111111111111111111111111111111"}})]
     (is (nil? (node-by-role view-node

@@ -1,7 +1,9 @@
 (ns hyperopen.runtime.api-effects-test
-  (:require [cljs.test :refer-macros [async deftest is]]
+  (:require [cljs.test :refer-macros [async deftest is testing]]
             [hyperopen.api.projections.asset-selector :as asset-selector-projections]
             [hyperopen.api.projections.market :as market-projections]
+            [hyperopen.api.projections.orders :as orders-projections]
+            [hyperopen.portfolio.optimizer.application.execution-carryover :as execution-carryover]
             [hyperopen.runtime.api-effects :as api-effects]))
 
 (deftest fetch-asset-selector-markets-uses-default-and-explicit-options-test
@@ -286,3 +288,79 @@
            @fills-calls))
     (is (= [[store subaccount-address {:priority :high}]]
            @funding-calls))))
+
+(def ^:private wallet "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+(def ^:private subaccount "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+
+(defn- showing-subaccount
+  [state]
+  (assoc state :account-context
+         {:subaccounts {:selected-address subaccount
+                        :rows [{:sub-account-user subaccount :master wallet :name "Desk A"}]}}))
+
+(defn- showing-wallet
+  [state]
+  (dissoc state :account-context))
+
+(defn- ask-for-open-orders!
+  "Asks for the open orders of `address`. The test gives the answer, or the failure,
+  by hand."
+  [store address]
+  (let [request (atom nil)
+        never #js {:then (fn [_] #js {:catch (fn [_] nil)})}]
+    (api-effects/load-user-data!
+     {:store store
+      :address address
+      :request-frontend-open-orders!
+      (fn [& _]
+        #js {:then (fn [answer!]
+                     #js {:catch (fn [fail!]
+                                   (reset! request
+                                           {:answer! answer!
+                                            :fail! #(.catch (fail! %) (fn [_] nil))}))})})
+      :request-user-fills! (constantly never)
+      :apply-open-orders-success orders-projections/apply-open-orders-success
+      :apply-open-orders-error orders-projections/apply-open-orders-error
+      :fetch-and-merge-funding-history! (fn [& _] nil)})
+    @request))
+
+(deftest open-orders-are-stored-for-the-account-shown-test
+  (doseq [[outcome end! stored?]
+          [["answered" #((:answer! %) [{:oid 7 :coin "BTC"}])
+            #(and (= [{:oid 7 :coin "BTC"}] (get-in % [:orders :open-orders-snapshot]))
+                  (true? (get-in % [:orders :open-orders-hydrated?])))]
+           ["refused" #((:fail! %) (js/Error. "refused"))
+            #(some? (get-in % [:orders :open-error]))]]]
+    (testing outcome
+      (doseq [[address show] [[wallet showing-wallet]
+                              [subaccount showing-subaccount]]]
+        (let [store (atom (show {:wallet {:address wallet}}))]
+          (end! (ask-for-open-orders! store address))
+          (is (stored? @store) address)))
+      (doseq [[address leave] [[wallet showing-subaccount]
+                               [subaccount showing-wallet]
+                               [wallet #(assoc % :router {:path (str "/portfolio/trader/" subaccount)})]
+                               [wallet #(assoc-in % [:account-context :spectate-mode]
+                                                  {:active? true :address subaccount})]
+                               [wallet #(assoc-in % [:wallet :address] nil)]]]
+        (let [store (atom ((if (= wallet address) showing-wallet showing-subaccount)
+                           {:wallet {:address wallet}}))
+              request (ask-for-open-orders! store address)
+              left (swap! store leave)]
+          (end! request)
+          (is (identical? left @store) "another account is shown by then"))))))
+
+(deftest a-late-list-of-another-account-says-nothing-about-working-orders-test
+  (let [working [{:oid 1 :asset-id 0 :coin "BTC" :account-address wallet}]
+        still-working #(execution-carryover/live-resting-carryover % working)
+        store (atom (showing-subaccount {:wallet {:address wallet}
+                                         :orders {:open-orders-hydrated? false}}))
+        subaccounts-list (ask-for-open-orders! store subaccount)]
+    (swap! store showing-wallet)
+    ((:answer! subaccounts-list) [])
+    (is (= working (still-working @store))
+        "the wallet's own list has not come: its orders are cancelled before the next run")
+    ((:answer! (ask-for-open-orders! store wallet)) [{:oid 1 :coin "BTC"}])
+    (is (= working (still-working @store)))
+    ((:answer! (ask-for-open-orders! store wallet)) [])
+    (is (= [] (still-working @store)) "gone by the wallet's own list")))

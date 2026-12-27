@@ -23,7 +23,7 @@
 
 (deftest parse-raw-envelope-market-fast-path-defers-full-conversion-test
   (with-redefs [validation/validation-enabled? (constantly false)]
-    (let [result (acl/parse-raw-envelope {:raw "{\"channel\":\"trades\",\"seq\":2,\"data\":[{\"coin\":\"BTC\"}]}"
+    (let [result (acl/parse-raw-envelope {:raw "{\"channel\":\"activeAssetCtx\",\"seq\":2,\"data\":{\"coin\":\"BTC\"}}"
                                           :socket-id 5
                                           :now-ms (constantly 200)
                                           :topic->tier (constantly :market)})
@@ -32,13 +32,23 @@
           hydrated (acl/hydrate-envelope envelope)]
       (is (contains? result :ok))
       (is (= :market (:tier envelope)))
-      (is (= "trades" (:channel payload)))
+      (is (= "activeAssetCtx" (:channel payload)))
       (is (= "BTC" (:coin payload)))
       (is (nil? (:seq payload)))
       (is (acl/deferred-market-payload? payload))
       (is (not (acl/deferred-market-payload? (:payload hydrated))))
       (is (= 2 (get-in hydrated [:payload :seq])))
-      (is (= "BTC" (get-in hydrated [:payload :data 0 :coin]))))))
+      (is (= "BTC" (get-in hydrated [:payload :data :coin]))))))
+
+(deftest parse-raw-envelope-converts-trades-on-arrival-when-validation-disabled-test
+  (with-redefs [validation/validation-enabled? (constantly false)]
+    (let [envelope (:ok (acl/parse-raw-envelope {:raw "{\"channel\":\"trades\",\"data\":[{\"coin\":\"BTC\",\"tid\":9}]}"
+                                                 :socket-id 5
+                                                 :now-ms (constantly 200)
+                                                 :topic->tier (constantly :market)}))]
+      (is (= :market (:tier envelope)))
+      (is (= [{:coin "BTC" :tid 9}] (get-in envelope [:payload :data])))
+      (is (identical? envelope (acl/hydrate-envelope envelope))))))
 
 (deftest parse-raw-envelope-lossless-path-stays-eager-when-validation-disabled-test
   (with-redefs [validation/validation-enabled? (constantly false)]

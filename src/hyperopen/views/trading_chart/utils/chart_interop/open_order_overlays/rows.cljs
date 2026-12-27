@@ -1,5 +1,7 @@
 (ns hyperopen.views.trading-chart.utils.chart-interop.open-order-overlays.rows
-  (:require [hyperopen.views.trading-chart.utils.chart-interop.open-order-overlays.presentation :as presentation]
+  (:require [hyperopen.account.requests :as account-requests]
+            [hyperopen.platform :as platform]
+            [hyperopen.views.trading-chart.utils.chart-interop.open-order-overlays.presentation :as presentation]
             [hyperopen.views.trading-chart.utils.chart-interop.open-order-overlays.support :as support]))
 
 (defn create-overlay-root!
@@ -34,6 +36,33 @@
        "::"
        (or (:oid order) "")))
 
+(defn- on-each-press!
+  "Calls `act!` once for each press of `button`. A press arrives as several events. The last
+  of them, the click, comes only when the button is let go."
+  [button act!]
+  (let [acted-at-ms (atom nil)
+        held-down? (atom false)
+        act-once! (fn []
+                    (let [now-ms (platform/now-ms)]
+                      (when-not (some-> @acted-at-ms (account-requests/moments-ago? now-ms))
+                        (reset! acted-at-ms now-ms)
+                        (act!))))
+        listen! (fn [event-name f]
+                  (.addEventListener button event-name
+                                     (fn [event]
+                                       (when event
+                                         (.preventDefault event)
+                                         (.stopPropagation event))
+                                       (f event))))]
+    (doseq [event-name ["pointerdown" "touchstart" "mousedown"]]
+      (listen! event-name (fn [_]
+                            (reset! held-down? true)
+                            (act-once!))))
+    (listen! "click" (fn [^js event]
+                       (if (and @held-down? (not= 0 (some-> event .-detail)))
+                         (reset! held-down? false)
+                         (act-once!))))))
+
 (declare patch-overlay-row!)
 
 (defn build-overlay-row!
@@ -56,21 +85,11 @@
                             :on-cancel-order on-cancel-order})]
     (.setAttribute cancel-button "type" "button")
     (set! (.-textContent cancel-button) "x")
-    (let [cancel-dispatched? (atom false)
-          emit-cancel!
-          (fn [event]
-            (when event
-              (.preventDefault event)
-              (.stopPropagation event))
-            (let [{:keys [order on-cancel-order]} @cancel-state]
-              (when (and (not @cancel-dispatched?)
-                         (fn? on-cancel-order))
-                (reset! cancel-dispatched? true)
-                (on-cancel-order order))))]
-      (.addEventListener cancel-button "pointerdown" emit-cancel!)
-      (.addEventListener cancel-button "touchstart" emit-cancel!)
-      (.addEventListener cancel-button "mousedown" emit-cancel!)
-      (.addEventListener cancel-button "click" emit-cancel!))
+    (on-each-press! cancel-button
+                    (fn []
+                      (let [{:keys [order on-cancel-order]} @cancel-state]
+                        (when (fn? on-cancel-order)
+                          (on-cancel-order order)))))
     (.appendChild intent-chip intent-chip-text-node)
     (.appendChild label label-text-node)
     (.appendChild badge intent-chip)

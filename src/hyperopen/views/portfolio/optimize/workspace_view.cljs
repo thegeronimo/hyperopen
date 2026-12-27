@@ -11,6 +11,7 @@
   [state route]
   (let [{:keys [snapshot
                 draft
+                draft-awaited?
                 readiness
                 preview-snapshot
                 run-state
@@ -29,7 +30,9 @@
     [:section {:class ["portfolio-optimizer" "optimizer-setup-route-surface"
                        "space-y-3" "pb-16" "leading-4" "text-trading-text"]
                :data-role "portfolio-optimizer-setup-route-surface"
-               :data-scenario-id scenario-id}
+               :data-scenario-id scenario-id
+               :inert (when draft-awaited? "true")
+               :aria-busy (when draft-awaited? "true")}
      (setup-header/setup-header {:state state
                                  :draft draft
                                  :route route

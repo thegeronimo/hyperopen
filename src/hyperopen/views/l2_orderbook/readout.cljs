@@ -33,7 +33,7 @@
   ([data side price-label price-decimals base-symbol]
    (readout-card data side price-label price-decimals base-symbol nil))
   ([{:keys [levels size notional avg-price slippage-pct]} side price-label price-decimals base-symbol
-    {:keys [format-avg-price]}]
+    {:keys [format-avg-price net-detail]}]
    [:div {:id card-id
           :role "tooltip"
           :class ["pointer-events-none" "fixed" "z-50" "w-[268px]" "-translate-x-[calc(100%_+_10px)]"
@@ -56,6 +56,7 @@
              [])
      (when (number? slippage-pct)
        (figure "Slippage vs mid" (format-bps slippage-pct) ["text-ho-warn"]))]
+    net-detail
     [:div {:class ["border-t" "border-ho-border" "pt-2" "text-trading-text-secondary"]}
      [:span {:class ["text-ho-text"]} "Click"]
      " to set limit price"]

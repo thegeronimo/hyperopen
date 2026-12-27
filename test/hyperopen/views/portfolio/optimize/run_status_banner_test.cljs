@@ -1,7 +1,7 @@
 (ns hyperopen.views.portfolio.optimize.run-status-banner-test
   (:require [cljs.test :refer-macros [deftest is]]
             [clojure.string :as str]
-            [hyperopen.views.portfolio-view :as portfolio-view]
+            [hyperopen.views.portfolio.optimize.view :as optimize-view]
             [hyperopen.views.portfolio.optimize.run-status-banner :as banner]
             [hyperopen.views.portfolio.optimize.test-support
              :refer [click-actions collect-strings data-role-order index-of
@@ -118,7 +118,7 @@
                                        :draft (draft {})}))))
 
 (deftest banner-renders-above-setup-surface-and-outside-the-right-rail-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer
                                 {:draft {:universe [{:instrument-id "perp:BTC"

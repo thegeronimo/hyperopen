@@ -100,3 +100,15 @@
     (is (not (contains? desktop "lg:overflow-clip")))
     (is (contains? mobile "lg:overflow-clip"))
     (is (not (contains? mobile "overflow-visible")))))
+
+(deftest risk-detail-grows-the-account-panel-until-a-height-is-chosen-test
+  (let [detail-open {:account-info {:selected-tab :positions
+                                    :positions {:risk? true :expanded-risk "BTC"}}}
+        height (fn [state viewport-width]
+                 (get-in (layout-state/trade-layout-state state viewport-width false)
+                         [:grid-style :--trade-account-panel-height]))]
+    (is (= "clamp(12rem, 30vh, 23rem)" (height {} 1440)))
+    (is (= "clamp(20rem, calc(100dvh - 29rem), 36rem)" (height detail-open 1440)))
+    (is (= "var(--trade-account-saved-height)"
+           (height (assoc-in detail-open [:trade-ui :panes :account-share] 0.3) 1440)))
+    (is (nil? (height detail-open 430)))))

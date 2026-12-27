@@ -36,6 +36,17 @@
     (is (not-any? #(str/starts-with? % "grid-cols-[")
                   (mapcat hiccup/node-class-set grid-nodes)))))
 
+(deftest the-focus-goes-with-a-twap-that-has-ended-test
+  (let [content (twap-tab/twap-tab-content
+                 {:twap-state {:selected-subtab :active}
+                  :twap-active-rows (for [id [17 18]]
+                                      {:twap-id id :coin "BTC" :side "B" :size "1"
+                                       :creation-time-ms 1700000000000})})
+        buttons (hiccup/find-all-nodes content #(and (= :button (first %))
+                                                     (contains? (hiccup/direct-texts %) "Terminate")))]
+    (is (= [17 18] (map #(get-in % [1 :replicant/key]) buttons))
+        "It does not pass to the one that moves up.")))
+
 (deftest twap-history-table-renders-header-and-row-with-inline-grid-template-test
   (let [content (twap-tab/twap-tab-content
                  {:twap-state {:selected-subtab :history}

@@ -19,12 +19,14 @@
    the form never waits on a check nobody is running."
   (:require [clojure.string :as str]
             [hyperopen.account.context :as account-context]
+            [hyperopen.account.requests :as account-requests]
             [hyperopen.funding.application.modal-commands :as modal-commands]
             [hyperopen.funding.application.modal-state :as modal-state]
             [hyperopen.funding.domain.transfer-balances :as transfer-balances]
             [hyperopen.funding.domain.transfer-route :as transfer-route]
             [hyperopen.hyperevm.domain.bridge :as bridge]
             [hyperopen.hyperevm.domain.chain :as chain]
+            [hyperopen.hyperevm.domain.gas-topup :as gas-topup]
             [hyperopen.hyperevm.domain.tokens :as tokens]
             [hyperopen.hyperevm.domain.transfer-state :as transfer-state]))
 
@@ -120,11 +122,19 @@
                (capacity-refresh-due? state modal now-ms))
       (transfer-route/normalize-asset-index (:transfer-asset modal)))))
 
+(defn- gas-topup-under-way
+  "The gas top-up of `modal` while it may be on its way, else nil. It belongs
+   to the account, not to the route, so a change of route keeps it."
+  [modal]
+  (let [topup (:transfer-gas-topup modal)]
+    (when (gas-topup/under-way? topup)
+      topup)))
+
 (defn- with-route
-  "`modal` moved to `from` -> `to`: the amount, error and any HyperEVM run
-   or gas top-up are cleared, `:to-perp?` follows a Perps/Spot pair, and the
-   asset is kept only while the new source can move it (else the first
-   movable asset is chosen)."
+  "`modal` moved to `from` -> `to`: the amount, error, any HyperEVM run and a
+   gas top-up that is over are cleared, `:to-perp?` follows a Perps/Spot
+   pair, and the asset is kept only while the new source can move it (else
+   the first movable asset is chosen)."
   [state modal from to]
   (let [modal* (cond-> (assoc modal
                               :transfer-from from
@@ -132,7 +142,7 @@
                               :amount-input ""
                               :error nil
                               :transfer-evm nil
-                              :transfer-gas-topup nil)
+                              :transfer-gas-topup (gas-topup-under-way modal))
                  (= #{:perps :spot} (set [from to])) (assoc :to-perp? (= :perps to)))
         route (transfer-route/transfer-route modal*)]
     (assoc modal* :transfer-asset
@@ -145,6 +155,26 @@
   [{:keys [funding-modal-path] :as deps} state modal]
   (into [[:effects/save funding-modal-path modal]]
         (capacity-effects deps state modal)))
+
+(defn- own-accounts
+  "Between which of the wallet's accounts a transfer goes that names none."
+  [state]
+  (let [vault (account-context/exchange-vault-address state)]
+    {:transfer-from-subaccount (or vault "")
+     :transfer-destination-address (or vault (account-context/owner-address state) "")}))
+
+(defn with-own-accounts
+  "`modal` with the accounts it goes between. One that was opened before a wallet was
+  connected gets them when it is first used, together with its stamp."
+  [state {:keys [mode charged-account] :as modal}]
+  (if (and (= :transfer mode)
+           (nil? charged-account)
+           (some? (account-context/owner-address state)))
+    (merge modal
+           (into {}
+                 (filter (fn [[field _]] (str/blank? (get modal field))))
+                 (own-accounts state)))
+    modal))
 
 (defn open-funding-transfer-modal
   "Open the Transfer modal. `transfer-context` may carry the legacy
@@ -171,14 +201,11 @@
                    (= #{:perps :spot} (set [from to])) (= :perps to)
                    (contains? context :to-perp?) (true? (:to-perp? context))
                    :else true)
-        vault (account-context/exchange-vault-address state)
+        own (own-accounts state)
         ctx-destination (some-> (:destination context) account-context/normalize-address)
         ctx-from-subaccount (some-> (:from-subaccount context) account-context/normalize-address)
-        transfer-from-subaccount (or ctx-from-subaccount vault "")
-        transfer-destination-address (or ctx-destination
-                                         vault
-                                         (wallet-address state)
-                                         "")
+        transfer-from-subaccount (or ctx-from-subaccount (:transfer-from-subaccount own))
+        transfer-destination-address (or ctx-destination (:transfer-destination-address own))
         modal (-> (default-funding-modal-state)
                   (assoc :open? true
                          :mode :transfer
@@ -247,9 +274,10 @@
 (defn set-funding-transfer-direction
   "The legacy Perps <-> Spot toggle. From a chosen route (`:transfer-from`/
    `:transfer-to` set) it returns to the derived legacy route and clears the
-   places, asset, amount and any HyperEVM run or gas top-up. On the legacy
-   route it only sets the direction, exactly as before this feature, so the
-   typed amount survives (including a click on the selected direction)."
+   places, asset, amount, any HyperEVM run and a gas top-up that is over. On
+   the legacy route it only sets the direction, exactly as before this
+   feature, so the typed amount survives (including a click on the selected
+   direction)."
   [{:keys [modal-state funding-modal-path]} state to-perp?]
   (let [modal (modal-state state)
         chosen-route? (or (some? (:transfer-from modal)) (some? (:transfer-to modal)))]
@@ -264,7 +292,7 @@
                :transfer-to nil
                :transfer-asset nil
                :transfer-evm nil
-               :transfer-gas-topup nil
+               :transfer-gas-topup (gas-topup-under-way modal)
                :amount-input ""
                :error nil)]]
 
@@ -380,16 +408,22 @@
 
 (defn submit-funding-transfer-gas-topup
   "Send 0.05 HYPE from Spot to HyperEVM for gas, leaving the draft as it is.
-   Ignored while a top-up is submitting or already sent."
+   Ignored while a top-up is submitting or already sent, and after one that
+   may have been sent when another press would send a second one
+   (`:same-again? false`)."
   [{:keys [modal-state funding-modal-path gas-topup-request] :as deps} state]
   (let [modal (modal-state state)
-        status (get-in modal [:transfer-gas-topup :status])
+        {:keys [status same-again?]} (:transfer-gas-topup modal)
         path (conj funding-modal-path :transfer-gas-topup)]
     (cond
       (not (transfer-mode? deps modal)) []
       (contains? #{:submitting :sent} status) []
+      (false? same-again?) []
       :else
-      (let [result (gas-topup-request state)]
+      (let [refusal (account-requests/dialog-refusal state modal)
+            result (if refusal
+                     {:ok? false :display-message refusal}
+                     (gas-topup-request state))]
         (if (:ok? result)
           [[:effects/save path {:status :submitting}]
            [:effects/api-submit-funding-transfer (:request result)]]

@@ -7,6 +7,7 @@
             [hyperopen.portfolio.optimizer.actions.execution :as exec-actions]
             [hyperopen.portfolio.optimizer.application.execution-carryover :as carryover]
             [hyperopen.portfolio.optimizer.application.execution-cloid :as cloid]
+            [hyperopen.portfolio.optimizer.application.execution-open-orders :as open-orders]
             [hyperopen.portfolio.optimizer.application.view-model.execution :as execution-vm]
             [hyperopen.portfolio.optimizer.contracts :as contracts]
             [hyperopen.portfolio.optimizer.runtime-catalog :as runtime-catalog]
@@ -264,7 +265,7 @@
 (deftest confirm-cancels-every-live-carryover-and-optimizer-tagged-order-from-any-source-property-test
   (quick-check-passes?
    (prop/for-all [scenario carryover-scenario-gen]
-     (let [plan (#'exec-actions/attach-carryover-cancels (state-with-carryover scenario) {:rows []})
+     (let [plan (open-orders/with-cancels (state-with-carryover scenario) {:rows []} nil)
            expected (expected-auto-cancel-oids scenario)
            cancels (:cancel-orders plan)]
        (if (empty? expected)
@@ -328,7 +329,9 @@
                          address (assoc :wallet {:address address})))
            dispatched (with-redefs [order-effects/refresh-account-surfaces-after-order-mutation!
                                     (fn [_store refreshed-address]
-                                      (swap! calls conj refreshed-address))]
+                                      (swap! calls conj refreshed-address))
+                                    optimizer-adapters/*request-twap-history!*
+                                    (fn [& _] (js/Promise.resolve []))]
                         (try
                           (dispatch-staged-refresh! store)
                           (catch :default _ :unhandled)))]

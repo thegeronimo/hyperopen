@@ -8,6 +8,11 @@
 (def deposit-min-usdc
   5)
 
+(def ^:private deposit-min-usdt
+  "What still brings `deposit-min-usdc` after the swap to USDC, which may lose half a
+  percent."
+  5.1)
+
 (def deposit-chain-id-mainnet
   "0xa4b1")
 
@@ -29,7 +34,8 @@
     :name "Tether"
     :network "Arbitrum"
     :flow-kind :route
-    :route-key "lifi"}
+    :route-key "lifi"
+    :minimum deposit-min-usdt}
    {:key :btc
     :symbol "BTC"
     :spot-coin "UBTC"

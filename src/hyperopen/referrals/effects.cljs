@@ -1,6 +1,7 @@
 (ns hyperopen.referrals.effects
   (:require [clojure.string :as str]
             [hyperopen.account.context :as account-context]
+            [hyperopen.account.requests :as account-requests]
             [hyperopen.api.promise-effects :as promise-effects]
             [hyperopen.api.trading :as trading-api]))
 
@@ -59,20 +60,21 @@
     :claim-rewards "Rewards claimed."
     "Referral action submitted."))
 
+(defn- text-or
+  [fallback value]
+  (or (not-empty (str/trim (str value)))
+      fallback))
+
 (defn- set-submit-error!
-  [store show-toast! message]
-  (let [message* (str/trim (str message))]
-    (swap! store
-           (fn [state]
-             (-> state
-                 (assoc-in [:referrals-ui :submitting?] nil)
-                 (assoc-in [:referrals-ui :last-error]
-                           (if (seq message*)
-                             message*
-                             "Unable to submit referral action.")))))
-    (show-toast! store
-                 :error
-                 (or (not-empty message*) "Unable to submit referral action."))))
+  ([store show-toast! label message]
+   (set-submit-error! store show-toast! label message nil))
+  ([store show-toast! label message err]
+   (swap! store
+          (fn [state]
+            (-> state
+                (assoc-in [:referrals-ui :submitting?] nil)
+                (assoc-in [:referrals-ui :last-error] message))))
+   (show-toast! store :error (account-requests/failure-notice label message err))))
 
 (defn- set-submit-success!
   [store]
@@ -131,39 +133,39 @@
         owner (or (account-context/normalize-address (:owner request))
                   (account-context/owner-address state))
         code (:code request)
-        label (label-for-kind submit-kind)]
+        label (label-for-kind submit-kind)
+        failure-prefix (str label " failed: ")
+        reject! (partial set-submit-error! store show-toast! label)
+        read-account-again! #(refresh-after-submit! store
+                                                    dispatch!
+                                                    owner
+                                                    submit-kind
+                                                    refresh-user-fees!
+                                                    refresh-spot-balances!)]
     (cond
       (nil? owner)
-      (set-submit-error! store show-toast! "Connect your wallet before submitting referral actions.")
+      (reject! "Connect your wallet before submitting referral actions.")
 
       (not (fn? submit!))
-      (set-submit-error! store show-toast! "Referral action is unavailable.")
+      (reject! "Referral action is unavailable.")
 
       :else
-      (-> (invoke-submit! submit! store owner code)
-          (.then (fn [resp]
-                   (if (= "ok" (:status resp))
-                     (do
-                       (set-submit-success! store)
-                       (show-toast! store :success (success-message-for-kind submit-kind))
-                       (refresh-after-submit! store
-                                              dispatch!
-                                              owner
-                                              submit-kind
-                                              refresh-user-fees!
-                                              refresh-spot-balances!)
-                       resp)
-                     (let [error-text (str/trim (str (exchange-response-error resp)))
-                           message (str label " failed: "
-                                        (if (seq error-text)
-                                          error-text
-                                          "Unknown exchange error"))]
-                       (set-submit-error! store show-toast! message)
-                       resp))))
-          (.catch (fn [err]
-                    (let [error-text (str/trim (str (runtime-error-message err)))
-                          message (str label " failed: "
-                                       (if (seq error-text)
-                                         error-text
-                                         "Unknown runtime error"))]
-                      (set-submit-error! store show-toast! message))))))))
+      (.then (invoke-submit! submit! store owner code)
+             (fn [resp]
+               (if (= "ok" (:status resp))
+                 (do
+                   (set-submit-success! store)
+                   (show-toast! store :success (success-message-for-kind submit-kind))
+                   (read-account-again!))
+                 (reject! (str failure-prefix
+                               (text-or "Unknown exchange error"
+                                        (exchange-response-error resp)))))
+               resp)
+             (fn [err]
+               (reject! (account-requests/failure-text
+                         failure-prefix
+                         (text-or "Unknown runtime error" (runtime-error-message err))
+                         err)
+                        err)
+               (when (account-requests/outcome-unknown? err)
+                 (read-account-again!)))))))

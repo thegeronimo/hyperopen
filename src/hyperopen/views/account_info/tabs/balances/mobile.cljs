@@ -1,5 +1,6 @@
 (ns hyperopen.views.account-info.tabs.balances.mobile
   (:require [clojure.string :as str]
+            [hyperopen.views.account-info.holding-detail :as holding]
             [hyperopen.views.account-info.mobile-cards :as mobile-cards]
             [hyperopen.views.account-info.shared :as shared]
             [hyperopen.views.account-info.tabs.balances.moves :as balances-moves]
@@ -138,6 +139,7 @@
                            (mobile-cards/detail-item "Contract"
                                                      contract-node
                                                      {:full-width? true}))])
+                       (holding/button row true)
                        (when-not read-only?
                          [:div {:class ["border-t" "border-ho-border-accent-muted" "pt-2.5"]}
                           [:div {:class ["flex" "flex-wrap" "items-center" "gap-x-5" "gap-y-2"]}

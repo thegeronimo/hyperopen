@@ -7,6 +7,7 @@
             [hyperopen.strategies.application.evaluation-model :as model]
             [hyperopen.strategies.application.sleeves :as sleeves]
             [hyperopen.strategies.contracts :as contracts]
+            [hyperopen.strategies.domain.settings :as settings]
             [hyperopen.utils.parse :as parse]))
 
 (def ^:private persisted-path (conj contracts/ui-path :persisted?))
@@ -64,7 +65,7 @@
             sleeves* (assoc (sleeves/sleeves state) sleeve-id sleeve*)]
         (cond-> [[:effects/save contracts/sleeves-path sleeves*]]
           (true? (get-in state persisted-path))
-          (conj [:effects/strategies-io :persist-sleeves {:sleeves sleeves*}])))
+          (conj [:effects/strategies-io :persist-sleeves (settings/changes (sleeves/sleeves state) sleeves*)])))
       [])))
 
 (defn export-report

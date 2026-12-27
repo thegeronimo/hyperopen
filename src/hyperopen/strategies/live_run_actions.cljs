@@ -7,8 +7,11 @@
   run; the next tick decides what to do."
   (:require [hyperopen.strategies.actions :as actions]
             [hyperopen.strategies.application.sleeves :as sleeves]
+            [hyperopen.strategies.domain.attention :as attention]
             [hyperopen.strategies.domain.cycle :as cycle]
             [hyperopen.strategies.domain.live-cycle :as live-cycle]
+            [hyperopen.strategies.domain.settlement :as settlement]
+            [hyperopen.strategies.domain.unentered :as unentered]
             [hyperopen.strategies.run-actions :as run-actions]))
 
 (defn- release
@@ -36,21 +39,32 @@
       {:sleeve sleeve :document document :run run :now-ms (actions/now-ms state)})))
 
 (defn approve-entry
-  "The user approved the basket shown on This weekend."
+  "The user approved the basket shown on This weekend, on the account the
+  sleeve has now."
   [state sleeve-id]
-  (if-let [{:keys [run now-ms]} (context state sleeve-id)]
-    (let [approved (live-cycle/approve-entry run now-ms)]
+  (if-let [{:keys [sleeve run now-ms]} (context state sleeve-id)]
+    (let [approved (live-cycle/approve-entry run now-ms (sleeves/run-account sleeve run))]
       (if (= approved run)
         []
-        [(run-actions/commit-effect approved :entry)]))
+        [(assoc-in (run-actions/commit-effect approved :entry) [2 :approval?] true)]))
     []))
 
+(def ^:private refusal-texts
+  {:entry/not-approved "Placing orders is switched off. The entry was not approved."
+   :run/too-late "The time for these orders had passed. Nothing was sent."
+   :run/unreadable "Some records of this run cannot be read. No further entry order is sent."
+   :sleeve/account-changed "The account of this strategy was changed in another tab. Reload the page, then approve again."
+   :sleeve/missing "The settings of this strategy could not be read. Nothing was sent."
+   :sleeve/paper "This strategy was switched to paper. Nothing was sent."
+   :sleeve/paused "This strategy was paused. Nothing was sent."})
+
 (defn- refusal-note [kind {:keys [refused error phase]}]
-  (str (name kind) ": "
-       (cond refused (str "refused (" (if (keyword? refused) (name refused) refused) ")")
-             error error
-             phase (str "not sent (" (name phase) ")")
-             :else "not sent")))
+  (or (get refusal-texts refused)
+      (str (name kind) ": "
+           (cond refused (str "refused (" (if (keyword? refused) (name refused) refused) ")")
+                 error error
+                 phase (str "not sent (" (name phase) ")")
+                 :else "not sent"))))
 
 (defn placement-applied
   "Entry or trim children came back from the executor."
@@ -59,25 +73,36 @@
     (if-let [{:keys [run now-ms]} (context state sleeve-id)]
       (if (empty? outcomes)
         (release-with-note state sleeve-id :send-refused (refusal-note kind result))
-        (let [advanced (cond-> (live-cycle/apply-placement run kind outcomes now-ms)
+        (let [stopped? (= :not-sent (:delivery result))
+              advanced (cond-> (live-cycle/apply-placement run kind outcomes now-ms)
                          (seq books) (assoc :entry-books books)
-                         true (assoc :runner-health :ok :runner-note nil))]
+                         true (assoc :runner-health (if stopped? :send-refused :ok)
+                                     :runner-note (when stopped? (refusal-note kind result))))]
           [(run-actions/commit-effect advanced :entry)]))
       (release state sleeve-id))))
 
 (defn exit-pass-applied
-  "One closing pass came back: record its closes and judge flatness from the
-  fresh read that followed them."
-  [state sleeve-id {:keys [intents outcomes read read-error] :as result}]
+  "One closing pass came back: record its closes and what earlier orders did,
+  and judge flatness from the fresh read that followed them."
+  [state sleeve-id {:keys [intents outcomes read read-error known-orders] :as result}]
   (if-let [{:keys [document run now-ms]} (context state sleeve-id)]
     (cond
+      (= :run/nothing-entered (:refused result))
+      [(run-actions/commit-effect (unentered/end-run run now-ms) :exit)]
+
+      (= :run/awaiting-answers (:refused result))
+      (release-with-note state sleeve-id :ok settlement/awaiting-answers-text)
+
+      (= :run/fills-lost (:refused result))
+      (release-with-note state sleeve-id :fills-lost settlement/fills-lost-text)
+
       (and (nil? read) (empty? outcomes))
       (release-with-note state sleeve-id :send-refused (refusal-note :exit result))
 
       (nil? read)
       (let [advanced (-> run
-                         (update-in [:intents :exit] (fnil into []) intents)
-                         (live-cycle/apply-placement :exit outcomes now-ms)
+                         (settlement/with-answers known-orders)
+                         (live-cycle/record-closes intents outcomes now-ms)
                          (update :exit-attempt (fnil inc 0))
                          (assoc :runner-health :read-error
                                 :runner-note (str "exit: closes sent but the account could not be read"
@@ -86,12 +111,13 @@
 
       :else
       (let [step (step-of document run :exit)
+            stopped? (or (:refused result) (and (seq intents) (= :not-sent (:delivery result))))
             advanced (-> run
-                         (update-in [:intents :exit] (fnil into []) intents)
-                         (live-cycle/apply-placement :exit outcomes now-ms)
+                         (settlement/with-answers known-orders)
+                         (live-cycle/record-closes intents outcomes now-ms)
                          (live-cycle/apply-exit-read step read now-ms)
-                         (assoc :runner-health (if (:refused result) :send-refused :ok)
-                                :runner-note (when (:refused result) (refusal-note :exit result))))]
+                         (assoc :runner-health (if stopped? :send-refused :ok)
+                                :runner-note (when stopped? (refusal-note :exit result))))]
         [(run-actions/commit-effect advanced :exit)]))
     (release state sleeve-id)))
 
@@ -112,13 +138,13 @@
   "The kill switch. A live run latches the request in the journal first; the
   next tick then cancels and closes through the executor, pass after pass,
   until the venue shows it flat; pressing again while passes are pending
-  changes nothing. A paper run is simply aborted; a run already flat only
-  needs its reconcile and is left alone."
+  changes nothing, unless they lapsed. A paper run is simply aborted; a run
+  already flat only needs its reconcile and is left alone."
   [state sleeve-id]
   (if-let [{:keys [run now-ms]} (context state sleeve-id)]
     (cond
       (= :flat (:state run)) []
-      (true? (:flatten-requested? run)) []
+      (and (true? (:flatten-requested? run)) (not (attention/flatten-lapsed? run now-ms))) []
       (live-cycle/live-run? run) [(assoc-in (run-actions/commit-effect (live-cycle/request-flatten run now-ms) :flatten) [2 :press?] true)]
       :else [(run-actions/commit-effect (live-cycle/abort run now-ms "Flattened by the user") :flatten)])
     []))

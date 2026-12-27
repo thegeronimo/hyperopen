@@ -219,7 +219,7 @@
   (let [state-atom (atom (scenario-state scenario))
         dispatched (atom [])
         pipeline-runs (atom 0)
-        banner (#'scenario-detail-view/stale-banner show-banner?)
+        banner (#'scenario-detail-view/stale-banner show-banner? false)
         on-render (get-in banner [1 :replicant/on-render])]
     (with-redefs [app-system/store state-atom
                   nxr/dispatch (fn [_store _event actions]

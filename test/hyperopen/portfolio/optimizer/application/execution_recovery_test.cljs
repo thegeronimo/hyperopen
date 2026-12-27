@@ -19,6 +19,16 @@
     (is (= [:skipped :outcome-unknown]
            ((juxt :status :reason) (recovery/recover-failed-row row))))))
 
+(deftest a-refused-request-is-rearmed-and-an-unclear-one-is-not-test
+  (doseq [[resp outcome status] [[{:status "err" :response "Too many requests."} :rejected :ready]
+                                 [{:status "err" :response "Duplicate cloid"} :unknown :skipped]
+                                 [{:response "?"} :unknown :skipped]
+                                 [nil :unknown :skipped]]
+          :let [row (recovery/sent-order-failure sent-row resp "refused")]]
+    (is (= outcome (:submit-outcome row)) (pr-str resp))
+    (is (= (= :unknown outcome) (recovery/unconfirmed? row)) (pr-str resp))
+    (is (= status (:status (recovery/recover-failed-row row))) (pr-str resp))))
+
 (deftest explicit-rejection-is-rearmed-on-resume-test
   (let [row (recovery/sent-order-failure sent-row (rejection "Insufficient margin") "Insufficient margin")]
     (is (= [:failed :rejected] ((juxt :status :submit-outcome) row)))

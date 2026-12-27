@@ -1,5 +1,7 @@
 (ns hyperopen.order.cancel-guard
   (:require [clojure.string :as str]
+            [hyperopen.account.moved-rows :as moved-rows]
+            [hyperopen.account.requests :as account-requests]
             [hyperopen.api.trading :as trading-api]))
 
 (def ^:private rich-guard-path
@@ -100,6 +102,75 @@
                      (fn [existing]
                        (into (guard-entry-set existing) entries))))
       state)))
+
+(def ^:private last-press-path
+  [:orders :last-cancel-press])
+
+(def ^:private moved-twaps-path
+  [:orders :moved-twap-rows])
+
+(defn note-press
+  "Remembers what was cancelled at `now-ms`."
+  [state request now-ms]
+  (assoc-in state last-press-path {:action (:action request) :at-ms now-ms}))
+
+(defn forget-press
+  "For a cancel that was refused: the row is still there, and pressing again tries again."
+  [state request]
+  (cond-> state
+    (= (:action request) (get-in state (conj last-press-path :action)))
+    (update :orders dissoc :last-cancel-press)))
+
+(defn- listed-twaps
+  "The numbers of the TWAPs that the table shows. It leaves out finished ones."
+  [rows]
+  (into #{}
+        (keep (fn [row]
+                (let [[twap-id state] (if (sequential? row)
+                                        row
+                                        [(:twapId row) (merge row (:state row))])]
+                  (when-not (:finished state)
+                    twap-id))))
+        rows))
+
+(defn with-running-twaps
+  "Takes over the list of running TWAPs that arrived at `now-ms`. When it names others
+  than the last one, the rows have moved."
+  [state rows now-ms]
+  (cond-> (assoc-in state [:orders :twap-states] rows)
+    (moved-rows/moved? (listed-twaps (get-in state [:orders :twap-states]))
+                       (listed-twaps rows))
+    (update-in moved-twaps-path moved-rows/moved now-ms)))
+
+(defn- twap-click-held-back
+  [state action now-ms]
+  (let [last-press (get-in state last-press-path)
+        stray-click (moved-rows/stray-click (get-in state moved-twaps-path) action now-ms)]
+    (cond
+      (and (= action (:action last-press))
+           (account-requests/moments-ago? (:at-ms last-press) now-ms))
+      [[:effects/save (conj last-press-path :at-ms) now-ms]]
+
+      stray-click
+      [[:effects/save moved-twaps-path stray-click]])))
+
+(defn held-back
+  "The effects of a click at `now-ms` on the cancel button of a row when it belongs to the
+  click before, or nil.
+
+  The row of a cancelled order is gone at once and the next one moves up, so the second
+  click of a double click lands there. Whoever clicks on sees one order after the other go,
+  and half a second after a cancel a click counts again. A TWAP stays in the list until the
+  exchange tells that it has ended. People click on until it goes, so clicks on the same
+  one are one press, and one that comes just after the rows have moved may have been meant
+  for another one."
+  [state {:keys [action]} now-ms]
+  (if (= "twapCancel" (:type action))
+    (twap-click-held-back state action now-ms)
+    (let [last-press (get-in state last-press-path)]
+      (when (and (some-> (:at-ms last-press) (account-requests/moments-ago? now-ms))
+                 (not= action (:action last-press)))
+        []))))
 
 (defn- matching-identity?
   [guard-entry order-entry k]

@@ -134,7 +134,7 @@
       (is (identical? staking-projections/apply-staking-spot-state-success
                       (get-in captured [:spot-state :apply-staking-spot-state-success])))
       (is (identical? staking-projections/apply-staking-spot-state-error
-                      (get-in captured [:spot-state :apply-staking-spot-state-error])))))
+                      (get-in captured [:spot-state :apply-staking-spot-state-error]))))))
 
 (deftest staking-submit-adapters-inject-default-and-custom-toast-seams-test
   (let [store (atom {})
@@ -218,4 +218,4 @@
                           (:exchange-response-error custom-deps)))
           (is (identical? common/runtime-error-message
                           (:runtime-error-message custom-deps)))
-          (is (identical? custom-show-toast! (:show-toast! custom-deps)))))))))
+          (is (identical? custom-show-toast! (:show-toast! custom-deps))))))))

@@ -1,5 +1,7 @@
 (ns hyperopen.views.account-info.tabs.positions
-  (:require [hyperopen.views.account-info.margin-recommendation-panel :as margin-rec-panel]
+  (:require [hyperopen.config :as config]
+            [hyperopen.views.account-info.tabs.positions.risk :as risk]
+            [hyperopen.views.account-info.margin-recommendation-panel :as margin-rec-panel]
             [hyperopen.views.account-info.positions-vm :as positions-vm]
             [hyperopen.views.account-info.projections :as projections]
             [hyperopen.views.account-info.tabs.positions.desktop :as positions-desktop]
@@ -55,7 +57,8 @@
         coin-search (:coin-search positions-state "")
         read-only? (true? (:read-only? positions-state))
         expanded-row-id (get-in positions-state [:mobile-expanded-card :positions])
-        row-vms (positions-vm/position-row-vms positions*)
+        row-vms (cond->> (positions-vm/position-row-vms positions*)
+                  config/POSITION_RISK (mapv #(risk/join-row positions-state %)))
         filtered-row-vms (positions-vm/filter-row-vms row-vms direction-filter coin-search)
         sorted-row-vms (vec (positions-vm/sort-row-vms-by-column filtered-row-vms
                                                                   (:column sort-state*)
@@ -70,7 +73,11 @@
                                                       margin-rec-panel-key))
                                   (some #(when (= margin-rec-panel-key (:row-key %)) %)
                                         sorted-row-vms))]
-    (if (seq sorted-row-vms)
+    (cond
+      (and config/POSITION_RISK (:risk? positions-state) (seq sorted-row-vms))
+      (risk/book filtered-row-vms positions-state tpsl-modal reduce-popover margin-modal visible-row-keys)
+
+      (seq sorted-row-vms)
       [:div {:class ["flex" "h-full" "min-h-0" "flex-col"]}
        (positions-desktop/position-table-header sort-state* read-only? ["hidden" "lg:grid"])
        (into [:div {:class ["hidden"
@@ -126,7 +133,7 @@
                                                         margin-modal
                                                         read-only?
                                                         margin-rec)]
-      (empty-state (if (seq positions*)
+      :else (empty-state (if (seq positions*)
                      "No matching positions"
                      "No active positions")))))
 

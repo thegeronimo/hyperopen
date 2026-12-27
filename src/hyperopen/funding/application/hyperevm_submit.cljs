@@ -34,6 +34,7 @@
   (:require [clojure.string :as str]
             [hyperopen.funding.domain.transfer-invariants :as transfer-invariants]
             [hyperopen.funding.domain.transfer-run :as transfer-run]
+            [hyperopen.funding.domain.wallet-error :as wallet-error]
             [hyperopen.hyperevm.domain.abi :as abi]
             [hyperopen.hyperevm.domain.chain :as chain]
             [hyperopen.hyperevm.domain.txs :as txs]))
@@ -51,27 +52,9 @@
   [err]
   (or (ex-data err) {}))
 
-(defn- error-field
-  [err field]
-  (when (some? err)
-    (or (get (error-data err) (keyword field))
-        (when (or (instance? js/Error err) (object? err))
-          (aget err field)))))
-
-(defn- error-message
-  [err]
-  (str/trim (str (or (error-field err "message") (when (string? err) err) ""))))
-
-(defn- user-rejected?
-  [err]
-  (or (= 4001 (error-field err "code"))
-      (let [message (str/lower-case (error-message err))]
-        (or (str/includes? message "user rejected")
-            (str/includes? message "user denied")))))
-
 (defn- with-reason
   [prefix err]
-  (let [reason (error-message err)]
+  (let [reason (wallet-error/message err)]
     (if (seq reason) (str prefix ": " reason) (str prefix "."))))
 
 (defn- switch-failure
@@ -83,27 +66,43 @@
     (= :chain-changed (:kind (error-data err)))
     (failure :switch-network (:switch-elsewhere messages) {:kind :chain-changed})
 
-    (user-rejected? err)
+    (wallet-error/rejected-by-user? err)
     (failure :switch-network (:switch-rejected messages) {:kind :rejected})
 
     :else
     (failure :switch-network (with-reason "Couldn't switch your wallet to HyperEVM" err)
              {:kind :wallet})))
 
+(defn- unclear-send-message
+  [err]
+  (str (wallet-error/problem-sentence err)
+       " The transfer may still have been sent. Check your wallet activity; "
+       "reload the page before starting another."))
+
 (defn- send-failure
+  "The wallet answered `step` with `err`. Unless it turned the transaction down, that may
+   be out, so the transfer itself is `:unclear`. An approval moves nothing and is read
+   again by the next attempt."
   [step err]
   (let [approve? (= :approve step)]
-    (if (user-rejected? err)
+    (cond
+      (wallet-error/rejected-by-user? err)
       (failure step
                (if approve? (:approve-rejected messages) (:transfer-rejected messages))
                {:kind :rejected})
-      (failure step
-               (with-reason (if approve? "The approval failed" "The transfer failed") err)
-               {:kind :wallet}))))
+
+      approve?
+      (failure step (with-reason "The approval may not have gone through" err) {:kind :wallet})
+
+      (wallet-error/turned-down? err)
+      (failure step (str (wallet-error/problem-sentence err) " Nothing was sent.") {:kind :wallet})
+
+      :else
+      (failure step (unclear-send-message err) {:kind :unclear}))))
 
 (defn- revert-reason
   [err]
-  (-> (error-message err)
+  (-> (wallet-error/message err)
       (str/replace #"^HyperEVM RPC eth_estimateGas failed:?\s*" "")
       (str/replace #"\.$" "")))
 

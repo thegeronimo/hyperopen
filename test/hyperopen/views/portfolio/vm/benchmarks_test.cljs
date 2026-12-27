@@ -1,10 +1,10 @@
 (ns hyperopen.views.portfolio.vm.benchmarks-test
   (:require [clojure.string :as str]
             [cljs.test :refer-macros [deftest is testing use-fixtures]]
-            [hyperopen.portfolio.actions :as portfolio-actions]
             [hyperopen.portfolio.metrics :as portfolio-metrics]
             [hyperopen.system :as system]
             [hyperopen.views.portfolio.vm :as vm]
+            [hyperopen.views.portfolio.vm.history :as vm-history]
             [hyperopen.views.account-equity-view :as account-equity-view]))
 
 (def ^:private day-ms
@@ -81,7 +81,7 @@
       (is (= ["BTC-USD (PERP)" "SPY (SPOT)"]
              (mapv :label (:candidates benchmark-selector))))
       (is (= ["BTC" "SPY"]
-             (mapv :value (:candidates benchmark-selector))))))
+             (mapv :value (:candidates benchmark-selector)))))))
 
 (deftest portfolio-vm-limits-vault-benchmark-options-to-top-100-by-tvl-test
   (with-redefs [account-equity-view/account-equity-metrics (fn [_]
@@ -226,7 +226,9 @@
                       :webdata2 {:clearinghouseState {:marginSummary {:accountValue 10}}}
                       :borrow-lend {:total-supplied-usd 0}}
           build-vm (fn [markets]
-                     (vm/portfolio-vm (assoc base-state :asset-selector {:markets markets})))]
+                     (vm/portfolio-vm (-> base-state
+                                          (assoc :asset-selector {:markets markets})
+                                          (assoc-in [:portfolio-ui :returns-benchmark-suggestions-open?] true))))]
       (is (false? (identical? markets-a markets-b)))
       (with-redefs [vm/*build-benchmark-selector-options*
                     (fn [markets]
@@ -263,8 +265,11 @@
                  :vaults {:merged-index-rows [{:name "Growi HF"
                                                :vault-address vault-address
                                                :relationship {:type :normal}
-                                               :tvl 200
-                                               :snapshot-by-key {:month [0.05 0.15]}}]}
+                                               :tvl 200}]
+                          :benchmark-details-by-address
+                          {vault-address
+                           {:portfolio {:month {:accountValueHistory [[1 100] [2 105] [3 115]]
+                                                :pnlHistory [[1 0] [2 5] [3 15]]}}}}}
                  :portfolio {:summary-by-key {:month {:pnlHistory [[1 0] [2 0] [3 0]]
                                                       :accountValueHistory [[1 100] [2 110] [3 120]]
                                                       :vlm 10}}}
@@ -275,8 +280,8 @@
                                 (filter #(= :benchmark-0 (:id %)))
                                 first)]
       (is (= "Growi HF (VAULT)" (:label benchmark-series)))
-      (is (= [5 15 15]
-             (mapv :value (:points benchmark-series))))
+      (is (= [0 5 15]
+             (mapv #(js/Math.round (:value %)) (:points benchmark-series))))
       (is (= [vault-ref]
              (get-in view-model [:performance-metrics :benchmark-coins])))
       (is (= "Growi HF (VAULT)"
@@ -334,9 +339,12 @@
                                                                :perps-value 10
                                                                :cross-account-value 10
                                                                :unrealized-pnl 0})]
-    (let [t0 fixture-start-ms
-          t1 (+ fixture-start-ms day-ms)
-          t2 (+ fixture-start-ms (* 2 day-ms))
+    (let [days (range 45)
+          time-at (fn [day] (+ fixture-start-ms (* day day-ms)))
+          wave (fn [day period size] (* size (js/Math.sin (/ day period))))
+          pnl-at (fn [day] (+ (* 0.4 day) (wave day 2 3)))
+          candles (fn [open period size]
+                    (mapv (fn [day] {:t (time-at day) :c (+ open (* 0.1 day) (wave day period size))}) days))
           state {:account {:mode :classic}
                  :portfolio-ui {:summary-scope :all
                                 :summary-time-range :month
@@ -351,19 +359,12 @@
                                              :market-type :spot
                                              :openInterest "100"
                                              :cache-order 2}]}
-                 :portfolio {:summary-by-key {:month {:pnlHistory [[t0 0]
-                                                                   [t1 11]
-                                                                   [t2 19]]
-                                                      :accountValueHistory [[t0 100]
-                                                                            [t1 111]
-                                                                            [t2 119]]
-                                                      :vlm 0}}}
-                 :candles {"SPY" {:1h [{:t t0 :c 50}
-                                       {:t t1 :c 53}
-                                       {:t t2 :c 57}]}
-                           "QQQ" {:1h [{:t t0 :c 100}
-                                       {:t t1 :c 101}
-                                       {:t t2 :c 103}]}}
+                 :portfolio {:summary-by-key
+                             {:month {:pnlHistory (mapv (juxt time-at pnl-at) days)
+                                      :accountValueHistory (mapv (juxt time-at #(+ 100 (pnl-at %))) days)
+                                      :vlm 0}}}
+                 :candles {"SPY" {:1h (candles 50 2 1)}
+                           "QQQ" {:1h (candles 100 3 2)}}
                  :webdata2 {:clearinghouseState {:marginSummary {:accountValue 10}}}
                  :borrow-lend {:total-supplied-usd 0}}
           view-model (vm/portfolio-vm state)
@@ -383,8 +384,8 @@
       (doseq [metric-key relative-metric-keys
               coin ["SPY" "QQQ"]
               :let [row (performance-metric-row view-model metric-key)]]
-        (is (number? (:value row)))
-        (is (number? (get-in row [:benchmark-values coin])))))))
+        (is (nil? (:portfolio-value row)) (str metric-key " belongs to a benchmark"))
+        (is (number? (get-in row [:benchmark-values coin])) (str metric-key " for " coin))))))
 
 (deftest portfolio-vm-sync-metrics-derives-benchmark-daily-rows-from-cumulative-test
   (let [t0 fixture-start-ms
@@ -527,11 +528,13 @@
                            :strategy-source-version 101
                            :benchmark-source-version-map {"SPY" 201
                                                           "QQQ" 301}}
-        request-signature (@#'vm/metrics-request-signature summary-time-range
-                                                            selected-benchmark-coins
-                                                            (:strategy-source-version benchmark-context)
-                                                            (:benchmark-source-version-map benchmark-context))
+        request-signature (assoc (@#'vm/metrics-request-signature summary-time-range
+                                                                   selected-benchmark-coins
+                                                                   (:strategy-source-version benchmark-context)
+                                                                   (:benchmark-source-version-map benchmark-context))
+                                 :summary-scope :all)
         state {:portfolio-ui {:metrics-loading? false
+                              :metrics-result-signature request-signature
                               :metrics-result {:portfolio-values {:metric-status {}
                                                                   :metric-reason {}}
                                                :benchmark-values-by-coin {"SPY" {:metric-status {}
@@ -655,17 +658,17 @@
     (is (= 0 @gated-daily-call-count))
     (is (> @baseline-ms @gated-ms))))
 
-(deftest portfolio-vm-reuses-benchmark-candle-request-for-chart-and-metrics-test
-  (let [original-request portfolio-actions/returns-benchmark-candle-request
-        request-calls (atom 0)]
+(deftest portfolio-vm-reuses-benchmark-candles-for-chart-and-metrics-test
+  (let [original-rows vm-history/benchmark-market-return-rows
+        candle-walks (atom 0)]
     (with-redefs [account-equity-view/account-equity-metrics (fn [_]
                                                                 {:spot-equity 10
                                                                  :perps-value 10
                                                                  :cross-account-value 10
                                                                  :unrealized-pnl 0})
-                  portfolio-actions/returns-benchmark-candle-request (fn [summary-time-range]
-                                                                        (swap! request-calls inc)
-                                                                        (original-request summary-time-range))]
+                  vm-history/benchmark-market-return-rows (fn [candles window]
+                                                            (swap! candle-walks inc)
+                                                            (original-rows candles window))]
       (let [t0 fixture-start-ms
             t1 (+ fixture-start-ms day-ms)
             t2 (+ fixture-start-ms (* 2 day-ms))
@@ -700,23 +703,23 @@
                    :webdata2 {:clearinghouseState {:marginSummary {:accountValue 10}}}
                    :borrow-lend {:total-supplied-usd 0}}
             view-model (vm/portfolio-vm state)]
-        (is (= 1 @request-calls))
+        (is (= 2 @candle-walks) "once per benchmark, shared by the chart and the metrics")
         (is (= [:strategy :benchmark-0 :benchmark-1]
                (mapv :id (get-in view-model [:chart :series]))))
         (is (= ["SPY" "QQQ"]
                (get-in view-model [:performance-metrics :benchmark-coins])))))))
 
-(deftest portfolio-vm-skips-benchmark-request-when-no-benchmarks-selected-test
-  (let [original-request portfolio-actions/returns-benchmark-candle-request
-        request-calls (atom 0)]
+(deftest portfolio-vm-skips-benchmark-candles-when-no-benchmarks-selected-test
+  (let [original-rows vm-history/benchmark-market-return-rows
+        candle-walks (atom 0)]
     (with-redefs [account-equity-view/account-equity-metrics (fn [_]
                                                                 {:spot-equity 10
                                                                  :perps-value 10
                                                                  :cross-account-value 10
                                                                  :unrealized-pnl 0})
-                  portfolio-actions/returns-benchmark-candle-request (fn [summary-time-range]
-                                                                        (swap! request-calls inc)
-                                                                        (original-request summary-time-range))]
+                  vm-history/benchmark-market-return-rows (fn [candles window]
+                                                            (swap! candle-walks inc)
+                                                            (original-rows candles window))]
       (let [t0 fixture-start-ms
             t1 (+ fixture-start-ms day-ms)
             t2 (+ fixture-start-ms (* 2 day-ms))
@@ -734,7 +737,7 @@
                    :webdata2 {:clearinghouseState {:marginSummary {:accountValue 10}}}
                    :borrow-lend {:total-supplied-usd 0}}
             view-model (vm/portfolio-vm state)]
-        (is (= 0 @request-calls))
+        (is (= 0 @candle-walks))
         (is (= [:strategy]
                (mapv :id (get-in view-model [:chart :series]))))
         (is (= [] (get-in view-model [:performance-metrics :benchmark-columns])))
@@ -783,17 +786,17 @@
                (mapv :id (get-in view-model [:chart :series]))))
         (is (true? (get-in view-model [:performance-metrics :benchmark-selected?])))))))
 
-(deftest portfolio-vm-non-returns-chart-tab-keeps-benchmark-metrics-and-single-request-test
-  (let [original-request portfolio-actions/returns-benchmark-candle-request
-        request-calls (atom 0)]
+(deftest portfolio-vm-non-returns-chart-tab-keeps-benchmark-metrics-test
+  (let [original-rows vm-history/benchmark-market-return-rows
+        candle-walks (atom 0)]
     (with-redefs [account-equity-view/account-equity-metrics (fn [_]
                                                                 {:spot-equity 10
                                                                  :perps-value 10
                                                                  :cross-account-value 10
                                                                  :unrealized-pnl 0})
-                  portfolio-actions/returns-benchmark-candle-request (fn [summary-time-range]
-                                                                        (swap! request-calls inc)
-                                                                        (original-request summary-time-range))]
+                  vm-history/benchmark-market-return-rows (fn [candles window]
+                                                            (swap! candle-walks inc)
+                                                            (original-rows candles window))]
       (let [t0 fixture-start-ms
             t1 (+ fixture-start-ms day-ms)
             t2 (+ fixture-start-ms (* 2 day-ms))
@@ -828,7 +831,7 @@
                    :webdata2 {:clearinghouseState {:marginSummary {:accountValue 10}}}
                    :borrow-lend {:total-supplied-usd 0}}
             view-model (vm/portfolio-vm state)]
-        (is (= 1 @request-calls))
+        (is (= 2 @candle-walks))
         (is (= :pnl (get-in view-model [:chart :selected-tab])))
         (is (= [:strategy]
                (mapv :id (get-in view-model [:chart :series]))))
@@ -854,4 +857,4 @@
                  :borrow-lend {:total-supplied-usd 0}}
           view-model (vm/portfolio-vm state)]
       (is (= [90000 60000 30000 0]
-             (mapv :value (get-in view-model [:chart :y-ticks]))))))))
+             (mapv :value (get-in view-model [:chart :y-ticks])))))))

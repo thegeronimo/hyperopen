@@ -34,7 +34,7 @@
 (defn active-asset-panel [state]
   (let [{:keys [active-asset row-vm dropdown-state asset-selector-props market-info]}
         (active-asset-vm/active-asset-panel-vm state)
-        funding-tooltip-open? (true? (:funding-tooltip-open? row-vm))
+        funding-tooltip-open? (active-asset-vm/active-asset-funding-tooltip-open? state)
         asset-selector-props* (stable-asset-selector-props asset-selector-props)]
     [:div {:class (into ["relative" "bg-base-200" "border-b" "border-base-300" "rounded-none" "spectate-none"]
                         (when funding-tooltip-open?

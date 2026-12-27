@@ -5,6 +5,7 @@
             [hyperopen.api.trading :as trading-api]
             [hyperopen.order.effects :as order-effects]
             [hyperopen.config :as app-config]
+            [hyperopen.platform :as platform]
             [hyperopen.portfolio.optimizer.application.assumption-library :as assumption-library]
             [hyperopen.portfolio.optimizer.application.constraint-profiles :as constraint-profiles]
             [hyperopen.portfolio.optimizer.application.view-library :as view-library]
@@ -19,10 +20,13 @@
             [hyperopen.portfolio.optimizer.infrastructure.persistence :as persistence]
             [hyperopen.portfolio.optimizer.infrastructure.run-bridge :as run-bridge]
             [hyperopen.runtime.effect-adapters.portfolio-optimizer.execution :as execution]
+            [hyperopen.runtime.effect-adapters.portfolio-optimizer.execution-book :as execution-book]
+            [hyperopen.runtime.effect-adapters.portfolio-optimizer.execution-preflight :as preflight]
             [hyperopen.runtime.effect-adapters.portfolio-optimizer.history :as history]
             [hyperopen.runtime.effect-adapters.portfolio-optimizer.tracking :as tracking]
             [hyperopen.runtime.effect-adapters.portfolio-optimizer-pipeline :as pipeline]
-            [hyperopen.runtime.effect-adapters.portfolio-optimizer-scenarios :as scenario-effects]))
+            [hyperopen.runtime.effect-adapters.portfolio-optimizer-scenarios :as scenario-effects]
+            [hyperopen.subaccounts.saved-selection :as saved-selection]))
 
 (def ^:dynamic *request-run!* run-bridge/request-run!)
 (def ^:dynamic *request-history-bundle!* history-client/request-history-bundle!)
@@ -57,6 +61,9 @@
 (def ^:dynamic *next-scenario-id* (fn [now-ms] (str "scn_" now-ms)))
 (def ^:dynamic *now-ms* #(.now js/Date))
 (def ^:dynamic *submit-order!* trading-api/submit-order!)
+(def ^:dynamic *request-open-orders!* execution-book/request-open-orders!)
+(def ^:dynamic *request-twap-history!* execution-book/request-twap-history!)
+(def ^:dynamic *request-holdings!* preflight/request-holdings!)
 (def ^:dynamic *dispatch!* nxr/dispatch)
 
 (def ^:private optimizer-history-api-override-fields
@@ -180,6 +187,8 @@
   []
   {:now-ms *now-ms*
    :submit-order! *submit-order!*
+   :request-open-orders! *request-open-orders!*
+   :request-holdings! *request-holdings!*
    :dispatch! *dispatch!*
    :refresh-open-orders! *refresh-account-open-orders!*
    :load-scenario! *load-scenario!*
@@ -564,11 +573,14 @@
 
 (defn refresh-portfolio-optimizer-open-orders-effect
   "Force-refreshes every open-order surface (base + per-dex frontendOpenOrders, the
-  cloid-bearing source). Dispatched when the Execution tab is staged so that by
-  confirm time the optimizer can recognize — and cancel — its own resting orders from
-  previous sessions on the live book."
+  cloid-bearing source) and the running TWAPs. Dispatched when the Execution tab is
+  staged so that by confirm time the optimizer can recognize — and cancel — its own
+  resting orders from previous sessions on the live book, and the trader can choose
+  about all others."
   [_ store]
-  (*refresh-account-open-orders!* store))
+  (*refresh-account-open-orders!* store)
+  (when-let [address (account-context/effective-account-address @store)]
+    (execution-book/note-working-twaps! *request-twap-history!* store address)))
 
 (defn execute-portfolio-optimizer-plan-effect
   ([_ store plan]
@@ -648,7 +660,8 @@
      :load-history-cache! *load-history-cache!*
      :now-ms *now-ms*
      :dispatch! *dispatch!*
-     :note-restored! draft-autosave/note-persisted!}
+     :note-restored! draft-autosave/note-persisted!
+     :saved-subaccount-pending? #(saved-selection/pending? %1 %2 platform/local-storage-get)}
     store
     path)))
 

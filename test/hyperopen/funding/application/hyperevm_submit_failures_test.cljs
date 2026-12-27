@@ -157,6 +157,54 @@
                  (done)))
         (.catch (async-support/unexpected-error done)))))
 
+(deftest a-wallet-error-on-the-transfer-itself-is-not-taken-for-a-failure-test
+  (async done
+    (-> (effect-submit! {:send-errors {1 [-32603 "Internal JSON-RPC error."]}})
+        (.then (fn [{:keys [store log deps]}]
+                 (let [{:keys [phase error maybe-sent?]} (h/run-of store)]
+                   (is (= [:failed true] [phase maybe-sent?]))
+                   (is (= (str "Your wallet reported a problem: Internal JSON-RPC error. "
+                               "The transfer may still have been sent. Check your wallet activity; "
+                               "reload the page before starting another.")
+                          error)))
+                 (is (= 1 (count (sends log))))
+                 (is (= :unconfirmed
+                        (:status (transfer-state/in-flight-entry @store support/owner))))
+                 (swap! store assoc-in [:funding-ui :modal :transfer-evm] nil)
+                 (let [seen (atom [])]
+                   (transfer-effects/submit-evm-to-core!
+                    (assoc deps :submit-hyperevm-to-core! (h/stub-submitter seen [] {:status "ok"})))
+                   (is (= [] @seen) "the wallet is not asked a second time"))
+                 (done)))
+        (.catch (async-support/unexpected-error done)))))
+
+(deftest a-transfer-the-wallet-turned-down-holds-no-later-one-test
+  (async done
+    (-> (js/Promise.all
+         (into-array
+          (for [code [4100 4200 -32601 -32602]]
+            (.then (effect-submit! {:send-errors {1 [code "Not possible."]}})
+                   (fn [{:keys [store]}]
+                     (is (= {:phase :failed :maybe-sent? false
+                             :error "Your wallet reported a problem: Not possible. Nothing was sent."}
+                            (select-keys (h/run-of store) [:phase :maybe-sent? :error]))
+                         code)
+                     (is (nil? (transfer-state/in-flight-entry @store support/owner))
+                         code))))))
+        (.then (fn [_] (done)))
+        (.catch (async-support/unexpected-error done)))))
+
+(deftest a-wallet-error-on-the-approval-can-be-tried-again-test
+  (async done
+    (-> (fake/submit! support/usdc-index "1000" {:send-errors {1 [-32603 "Internal JSON-RPC error."]}} {})
+        (.then (fn [{:keys [result]}]
+                 (is (= {:status "err" :step :approve :kind :wallet :hashes []} (ends result))
+                     "an approval moves nothing, and the next attempt reads it again")
+                 (is (= "The approval may not have gone through: Internal JSON-RPC error."
+                        (:error result)))
+                 (done)))
+        (.catch (async-support/unexpected-error done)))))
+
 (deftest a-wallet-that-switched-elsewhere-is-not-cached-as-unable-to-switch-test
   (async done
     (-> (js/Promise.all

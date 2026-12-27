@@ -39,7 +39,8 @@
                       :user-equities-for-address fixture/owner
                       :loading {:user-equities? false}
                       :errors {:user-equities nil}})
-      (assoc :portfolio-ui {:summary-scope :all :summary-time-range :month}
+      (assoc :account {:mode :classic :abstraction-raw "default"}
+             :portfolio-ui {:summary-scope :all :summary-time-range :month}
              :portfolio {:summary-by-key {:month {:pnlHistory [[1 10] [2 30]]
                                                   :accountValueHistory [[1 100] [2 100]]
                                                   :vlm 1}}})))

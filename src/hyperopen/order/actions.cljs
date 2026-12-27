@@ -1,11 +1,15 @@
 (ns hyperopen.order.actions
   (:require [hyperopen.account.context :as account-context]
+            [hyperopen.account.guarded-effects :as guarded-effects]
+            [hyperopen.account.requests :as account-requests]
             [hyperopen.api.trading :as trading-api]
-            [hyperopen.margin-rec.state :as margin-rec-state]
+            [hyperopen.order.cancel-guard :as cancel-guard]
             [hyperopen.order.cancel-visible-confirmation :as cancel-visible-confirmation]
             [hyperopen.order.submit-confirmation :as submit-confirmation]
             [hyperopen.order.effects :as order-effects]
+            [hyperopen.order.margin-rec-intent :as margin-rec-intent]
             [hyperopen.order.outcome-side-selection :as outcome-side-selection]
+            [hyperopen.platform :as platform]
             [hyperopen.state.trading :as trading]
             [hyperopen.trading-settings :as trading-settings]
             [hyperopen.trading.order-form-transitions :as transitions]
@@ -272,7 +276,9 @@
   (let [current (get-in state [:outcome-ticket :merge])]
     (cond
       (contains? entry :merge)
-      [[[:outcome-ticket :merge] (some-> (:merge entry) (select-keys [:coins :pairs]))]]
+      [[[:outcome-ticket :merge]
+        (account-requests/opened-for-this-account
+         state (some-> (:merge entry) (select-keys [:coins :pairs])))]]
 
       (and (contains? entry :merge-pairs) current)
       [[[:outcome-ticket :merge :pairs] (str (:merge-pairs entry))]
@@ -462,71 +468,38 @@
     (dismiss-order-submission-confirmation state)
     []))
 
+(def ^:private ticket-error-path
+  [:order-form-runtime :error])
+
+(defn- confirmation-error-path
+  [{:keys [variant]}]
+  (if (= :close-position variant)
+    [:positions-ui :reduce-popover :error]
+    ticket-error-path))
+
 (defn confirm-order-submission
   [state]
   (let [confirmation (or (:order-submit-confirmation state)
                          (submit-confirmation/default-state))
         request (:request confirmation)
-        path-values (vec (:path-values confirmation))
-        projection-values (conj path-values
-                                [order-submission-confirmation-path
-                                 (submit-confirmation/default-state)])]
-    (if (and (submit-confirmation/open? confirmation)
-             (map? request))
-      [[:effects/save-many projection-values]
-       [:effects/api-submit-order request]]
-      (dismiss-order-submission-confirmation state))))
+        closed-dialog [order-submission-confirmation-path
+                       (submit-confirmation/default-state)]
+        refusal (account-requests/refusal state confirmation)]
+    (cond
+      (not (and (submit-confirmation/open? confirmation)
+                (map? request)))
+      (dismiss-order-submission-confirmation state)
 
-(defn- parse-order-num
-  [value]
-  (let [n (cond
-            (number? value) value
-            (string? value) (js/parseFloat value)
-            :else js/NaN)]
-    (when (and (number? n) (js/isFinite n) (pos? n))
-      n)))
+      refusal
+      [[:effects/save-many [closed-dialog
+                            [(confirmation-error-path confirmation) refusal]]]]
 
-(defn margin-rec-intent-save
-  "When auto top-up is enabled and this is a single risk-increasing isolated
-  perp order, record a one-shot intent keyed by the position; the background
-  intent pass tops the filled position up to the modeled recommendation.
-  Returns a projection effect or nil."
-  [state form request]
-  (when (and (trading-settings/margin-rec-auto-topup? state)
-             (= :isolated (:margin-mode form))
-             (= "order" (get-in request [:action :type])))
-    (let [orders (get-in request [:action :orders])
-          order (first orders)
-          coin (get-in state [:active-market :coin])
-          size (parse-order-num (:s order))]
-      (when (and (= 1 (count orders))
-                 (string? coin)
-                 (seq coin)
-                 size
-                 (not (true? (:r order))))
-        (let [position-key (margin-rec-state/position-key-for-coin coin)
-              current-szi (or (some #(when (= position-key (:position-key %))
-                                       (:szi %))
-                                    (margin-rec-state/isolated-positions state))
-                              0)
-              expected (+ current-szi (if (true? (:b order)) size (- size)))
-              expected-size (js/Math.abs expected)
-              price (parse-order-num (:p order))
-              order-notional (when price (* size price))]
-          (when (> expected-size (js/Math.abs current-szi))
-            (let [intent (margin-rec-state/make-intent-draft
-                          {:position-key position-key
-                           :coin coin
-                           :dex (margin-rec-state/dex-for-coin coin)
-                           :expected-size expected-size
-                           :target-equity nil
-                           :max-add order-notional
-                           :source :trade})]
-              [:effects/save
-               margin-rec-state/intents-path
-               (assoc (get-in state margin-rec-state/intents-path)
-                      position-key
-                      intent)])))))))
+      :else
+      [[:effects/save-many (conj (vec (:path-values confirmation)) closed-dialog)]
+       [:effects/api-submit-order request]])))
+
+(def margin-rec-intent-save
+  margin-rec-intent/intent-save)
 
 (defn submit-order [state]
   (let [spectate-mode-message (account-context/mutations-blocked-message state)
@@ -566,23 +539,27 @@
       [[:effects/save [:order-form-runtime :error] error-message]]
 
       :else
-      (let [persisted-form (trading/persist-order-form form)
-            persisted-ui (next-order-form-ui-state state form nil)
-            path-values [[[:order-form-runtime :error] nil]
-                         [[:order-form] persisted-form]
-                         [[:order-form-ui] persisted-ui]]
-            intent-save (margin-rec-intent-save state form request)]
-        (if (trading-settings/confirm-open-orders? state)
-          (into (if intent-save [intent-save] [])
-                [[:effects/confirm-api-submit-order {:variant :open-order
-                                                     :message confirm-open-order-message
-                                                     :request request
-                                                     :path-values path-values}]])
-          (into (if intent-save [intent-save] [])
-                [[:effects/save [:order-form-runtime :error] nil]
-                 [:effects/save [:order-form] persisted-form]
-                 [:effects/save [:order-form-ui] persisted-ui]
-                 [:effects/api-submit-order request]]))))))
+      (or
+        (guarded-effects/held-back state :effects/api-submit-order request
+                                   {:error-path ticket-error-path
+                                    :now-ms (platform/now-ms)})
+        (let [persisted-form (trading/persist-order-form form)
+              persisted-ui (next-order-form-ui-state state form nil)
+              path-values [[[:order-form-runtime :error] nil]
+                           [[:order-form] persisted-form]
+                           [[:order-form-ui] persisted-ui]]
+              intent-save (margin-rec-intent-save state form request)]
+          (if (trading-settings/confirm-open-orders? state)
+            (into (if intent-save [intent-save] [])
+                  [[:effects/confirm-api-submit-order {:variant :open-order
+                                                       :message confirm-open-order-message
+                                                       :request request
+                                                       :path-values path-values}]])
+            (into (if intent-save [intent-save] [])
+                  [[:effects/save [:order-form-runtime :error] nil]
+                   [:effects/save [:order-form] persisted-form]
+                   [:effects/save [:order-form-ui] persisted-ui]
+                   [:effects/api-submit-order request]])))))))
 
 (defn prune-canceled-open-orders
   [state request]
@@ -643,13 +620,15 @@
   [:account-info :open-orders :cancel-visible-confirmation])
 
 (defn confirm-cancel-visible-open-orders
-  [_state orders trigger-bounds]
+  [state orders trigger-bounds]
   (let [orders* (->> (or orders [])
                      (filter map?)
                      vec)]
     (if (seq orders*)
       [[:effects/save cancel-visible-confirmation-path
-        (cancel-visible-confirmation/open-state orders* trigger-bounds)]]
+        (account-requests/opened-for-this-account
+         state
+         (cancel-visible-confirmation/open-state orders* trigger-bounds))]]
       [])))
 
 (defn close-cancel-visible-open-orders-confirmation
@@ -665,16 +644,21 @@
 
 (defn submit-cancel-visible-open-orders-confirmation
   [state]
-  (let [orders* (->> (get-in state (conj cancel-visible-confirmation-path :orders))
-                     (filter map?)
-                     vec)]
-    (if (seq orders*)
-      (into [[:effects/save cancel-visible-confirmation-path
-              (cancel-visible-confirmation/default-state)]]
+  (let [confirmation (get-in state cancel-visible-confirmation-path)
+        orders* (filterv map? (:orders confirmation))
+        refusal (account-requests/refusal state confirmation)]
+    (into (close-cancel-visible-open-orders-confirmation state)
+          (cond
+            (empty? orders*)
+            []
+
+            refusal
+            [[:effects/save [:orders :cancel-error] refusal]]
+
+            :else
             (emit-cancel-effects state
                                  (trading-api/build-cancel-orders-request state orders*)
-                                 "Some visible orders are missing asset or order id."))
-      (close-cancel-visible-open-orders-confirmation state))))
+                                 "Some visible orders are missing asset or order id.")))))
 
 (defn cancel-visible-open-orders
   [state orders]
@@ -687,12 +671,18 @@
                            "Some visible orders are missing asset or order id.")
       [])))
 
+(defn- cancel-row
+  "What the cancel button of one row does."
+  [state request missing-request-message]
+  (or (cancel-guard/held-back state request (platform/now-ms))
+      (emit-cancel-effects state request missing-request-message)))
+
 (defn cancel-order [state order]
-  (emit-cancel-effects state
-                       (trading-api/build-cancel-order-request state order)
-                       "Missing asset or order id."))
+  (cancel-row state
+              (trading-api/build-cancel-order-request state order)
+              "Missing asset or order id."))
 
 (defn cancel-twap [state twap]
-  (emit-cancel-effects state
-                       (trading-api/build-cancel-twap-request state twap)
-                       "Missing TWAP asset or TWAP id."))
+  (cancel-row state
+              (trading-api/build-cancel-twap-request state twap)
+              "Missing TWAP asset or TWAP id."))

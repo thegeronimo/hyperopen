@@ -105,6 +105,29 @@
   [_state _staking-hype]
   0)
 
+(defn- account-type-known?
+  "An account whose type could not be read counts as classic."
+  [state]
+  (or (some? (get-in state [:account :abstraction-raw]))
+      (some? (get-in state [:account :error]))))
+
+(defn- perps-state-known-or-unused?
+  "The total of a unified account with USDC comes from its spot balances alone."
+  [state]
+  (or (map? (get-in state [:webdata2 :clearinghouseState]))
+      (and (top-up-abstraction-enabled? state)
+           (boolean (some #(= "USDC" (:coin %))
+                          (get-in state [:spot :clearinghouse-state :balances]))))))
+
+(defn total-equity-ready?
+  "False while the shown account's type, or a balance its total adds up, is
+  still on its way."
+  [state]
+  (or (nil? (account-context/effective-account-address state))
+      (and (account-type-known? state)
+           (map? (get-in state [:spot :clearinghouse-state]))
+           (perps-state-known-or-unused? state))))
+
 (defn compute-total-equity
   "nil while vault equity, or a classic account's lending value, is unknown: a
   total that silently leaves either out reads as a loss."

@@ -50,6 +50,19 @@
           {}
           (vals (or market-by-key {}))))
 
+(defonce ^:private spot-market-base-index-cache
+  (js/WeakMap.))
+
+(defn cached-spot-market-base-index
+  "`spot-market-base-index`, built once per catalog value."
+  [market-by-key]
+  (if (map? market-by-key)
+    (or (.get spot-market-base-index-cache market-by-key)
+        (let [index (spot-market-base-index market-by-key)]
+          (.set spot-market-base-index-cache market-by-key index)
+          index))
+    (spot-market-base-index market-by-key)))
+
 (defn- outcome-market-tokens
   [market]
   (concat (map :coin (:outcome-sides market))

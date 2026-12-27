@@ -15,6 +15,11 @@
   {:label label
    :value value})
 
+(defn- main-account-only?
+  "True while nothing that is filled in or chosen can be sent, so that it is said at once."
+  [ctx]
+  (true? (get-in ctx [:preview-result :main-account-only?])))
+
 (defn- status-message
   [{:keys [error
            preview-ok?
@@ -22,7 +27,7 @@
            mode
            deposit-step-amount-entry?
            withdraw-step-amount-entry?
-           transfer-blocked]}]
+           transfer-blocked] :as ctx}]
   (or error
       (when (and (not preview-ok?)
                  (seq preview-message)
@@ -30,7 +35,8 @@
                  (or (not= mode :deposit)
                      deposit-step-amount-entry?)
                  (or (not= mode :withdraw)
-                     withdraw-step-amount-entry?))
+                     withdraw-step-amount-entry?
+                     (main-account-only? ctx)))
         preview-message)))
 
 (def ^:private blank-amount-message
@@ -60,15 +66,19 @@
 (defn- show-status-message?
   "The shell's red status line. Transfer renders its message in the form
    (`transfer-message`), above its sticky submit, so the shell never shows
-   one there."
-  [{:keys [legacy? deposit? withdraw? withdraw-step-amount-entry? mode]} status-message]
+   one there. Deposit tells on its button what the form still needs, so only the
+   error of a submit is shown for it."
+  [{:keys [legacy? deposit? withdraw? withdraw-step-amount-entry? mode error] :as ctx}
+   status-message]
   (boolean
    (and (seq status-message)
         (not legacy?)
-        (not deposit?)
+        (or (not deposit?)
+            (seq error))
         (not= mode :transfer)
         (or (not withdraw?)
-            withdraw-step-amount-entry?))))
+            withdraw-step-amount-entry?
+            (main-account-only? ctx)))))
 
 (defn- submit-disabled?
   [{:keys [submitting?

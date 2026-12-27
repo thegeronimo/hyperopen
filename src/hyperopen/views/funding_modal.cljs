@@ -325,6 +325,7 @@
                               "bg-ho-sell-soft/55"
                               "px-3"
                               "py-2"
+                              "break-words"
                               "text-sm"
                               "text-ho-sell-tint"]
                         :data-role "funding-status"}

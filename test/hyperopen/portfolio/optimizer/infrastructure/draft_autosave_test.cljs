@@ -1,7 +1,8 @@
 (ns hyperopen.portfolio.optimizer.infrastructure.draft-autosave-test
   (:require [cljs.test :refer-macros [async deftest is]]
             [hyperopen.portfolio.optimizer.defaults :as optimizer-defaults]
-            [hyperopen.portfolio.optimizer.infrastructure.draft-autosave :as draft-autosave]))
+            [hyperopen.portfolio.optimizer.infrastructure.draft-autosave :as draft-autosave]
+            [hyperopen.subaccounts.saved-selection :as saved-selection]))
 
 (def ^:private address
   "0x1111111111111111111111111111111111111111")
@@ -90,58 +91,6 @@
     (is (= [] @saves))
     (remove-watch store :hyperopen.portfolio.optimizer.infrastructure.draft-autosave/draft-autosave)))
 
-(deftest holdings-arrival-dispatches-restore-or-preseed-test
-  (let [dispatches (atom [])
-        store (atom {:router {:path "/portfolio/optimize/new"}
-                     :portfolio {:optimizer {:draft nil}}})]
-    (draft-autosave/install-holdings-preseed-watcher!
-     {:store store
-      :dispatch! (fn [_store _event actions]
-                   (swap! dispatches conj actions))})
-    (swap! store assoc-in [:webdata2 :clearinghouseState]
-           {:marginSummary {:accountValue "1000"}})
-    (is (= [[[:actions/restore-or-preseed-portfolio-optimizer-draft
-              "/portfolio/optimize/new"]]]
-           @dispatches))
-    (swap! store assoc-in [:webdata2 :clearinghouseState :assetPositions] [])
-    (is (= 1 (count @dispatches)))
-    (remove-watch store :hyperopen.portfolio.optimizer.infrastructure.draft-autosave/holdings-preseed)))
-
-(deftest holdings-arrival-fires-per-source-test
-  (let [dispatches (atom [])
-        store (atom {:router {:path "/portfolio/optimize/new"}
-                     :portfolio {:optimizer {:draft nil}}})]
-    (draft-autosave/install-holdings-preseed-watcher!
-     {:store store
-      :dispatch! (fn [_store _event actions]
-                   (swap! dispatches conj actions))})
-    (swap! store assoc-in [:spot :clearinghouse-state :balances]
-           [{:coin "PURR" :total "10"}])
-    (is (= 1 (count @dispatches)) "spot arrival fires once")
-    (swap! store assoc-in [:webdata2 :clearinghouseState]
-           {:marginSummary {:accountValue "1000"}})
-    (is (= 2 (count @dispatches)) "later perp arrival fires again")
-    (remove-watch store :hyperopen.portfolio.optimizer.infrastructure.draft-autosave/holdings-preseed)))
-
-(deftest holdings-arrival-respects-route-and-touched-draft-gates-test
-  (let [dispatches (atom [])
-        install! (fn [store]
-                   (draft-autosave/install-holdings-preseed-watcher!
-                    {:store store
-                     :dispatch! (fn [_ _ actions]
-                                  (swap! dispatches conj actions))})
-                   store)]
-    (let [store (install! (atom {:router {:path "/trade"}
-                                 :portfolio {:optimizer {:draft nil}}}))]
-      (swap! store assoc-in [:webdata2 :clearinghouseState] {:ok true})
-      (remove-watch store :hyperopen.portfolio.optimizer.infrastructure.draft-autosave/holdings-preseed))
-    (let [store (install! (atom {:router {:path "/portfolio/optimize/new"}
-                                 :portfolio {:optimizer
-                                             {:draft {:universe [btc-instrument]}}}}))]
-      (swap! store assoc-in [:webdata2 :clearinghouseState] {:ok true})
-      (remove-watch store :hyperopen.portfolio.optimizer.infrastructure.draft-autosave/holdings-preseed))
-    (is (= [] @dispatches))))
-
 (deftest identity-arrival-restores-draft-test
   (let [dispatches (atom [])
         store (atom {:router {:path "/portfolio/optimize/new"}
@@ -157,6 +106,75 @@
     (swap! store assoc :unrelated 1)
     (is (= 1 (count @dispatches)))
     (remove-watch store :hyperopen.portfolio.optimizer.infrastructure.draft-autosave/identity-restore)))
+
+(deftest settled-subaccounts-restore-the-draft-once-test
+  (let [dispatches (atom 0)
+        store (atom (saved-selection/note-pending
+                     {:router {:path "/portfolio/optimize/new"}
+                      :wallet {:address address}
+                      :account-context {:subaccounts {:selection-loaded? false}}
+                      :portfolio {:optimizer {:draft nil}}}
+                     address
+                     true))]
+    (draft-autosave/install-identity-restore-watcher!
+     {:store store
+      :dispatch! (fn [_store _event _actions] (swap! dispatches inc))})
+    (swap! store assoc :unrelated 1)
+    (is (= 0 @dispatches))
+    (swap! store assoc-in [:account-context :subaccounts] {:selection-loaded? true
+                                                           :loaded-for-owner address})
+    (is (= 1 @dispatches))
+    (swap! store assoc :unrelated 2)
+    (is (= 1 @dispatches))
+    (remove-watch store :hyperopen.portfolio.optimizer.infrastructure.draft-autosave/identity-restore)))
+
+(def ^:private subaccount "0x3333333333333333333333333333333333333333")
+
+(def ^:private subaccounts-that-failed
+  {:status :error :rows [] :selection-loaded? true :loaded-for-owner address})
+
+(defn- work-after-the-subaccounts-arrive
+  [{:keys [path before saved-draft saved-for]} work]
+  (let [store (atom {:router {:path path}
+                     :wallet {:address address}
+                     :account-context {:subaccounts before}
+                     :portfolio {:optimizer work}})]
+    (draft-autosave/note-persisted! saved-draft saved-for)
+    (draft-autosave/install-identity-restore-watcher!
+     {:store store
+      :dispatch! (fn [& _])})
+    (swap! store update-in [:account-context :subaccounts] merge
+           {:status :loaded
+            :rows [{:sub-account-user subaccount :master address}]
+            :selected-address subaccount
+            :selection-loaded? true
+            :loaded-for-owner address})
+    (draft-autosave/note-persisted! nil)
+    (select-keys (get-in @store [:portfolio :optimizer]) (keys work))))
+
+(deftest the-work-of-a-wallet-makes-way-when-its-subaccounts-arrive-late-test
+  (let [work {:draft (touched-draft)
+              :draft-persist {:status :saved}
+              :active-scenario {:loaded-id "scn_1"}
+              :last-successful-run {:result {:status :solved}}}
+        fresh {:draft (optimizer-defaults/default-draft)
+               :draft-persist nil
+               :active-scenario {:loaded-id nil :status :idle :read-only? false}
+               :last-successful-run nil}
+        late {:path "/portfolio/optimize/new"
+              :before subaccounts-that-failed
+              :saved-draft (touched-draft)
+              :saved-for address}]
+    (doseq [[label expected situation]
+            [["the draft in view is saved" fresh late]
+             ["on another page" fresh (assoc late :path "/trade")]
+             ["on the page that asked for the subaccounts" fresh (assoc late :path "/subAccounts")]
+             ["while the result is in view" work (assoc late :path "/portfolio/optimize/draft")]
+             ["the draft has unsaved changes" work (assoc late :saved-draft nil)]
+             ["the draft is another account's" work (assoc late :saved-for subaccount)]
+             ["the subaccounts are not late" work
+              (assoc late :before {:status :idle :rows [] :selection-loaded? false})]]]
+      (is (= expected (work-after-the-subaccounts-arrive situation work)) label))))
 
 (deftest identity-arrival-respects-touched-draft-and-route-gates-test
   (let [dispatches (atom [])

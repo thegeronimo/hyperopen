@@ -16,6 +16,7 @@
 
 (def ^:private module-name-by-id
   {:portfolio "portfolio_route"
+   :portfolio-optimizer "portfolio_optimizer_route"
    :leaderboard "leaderboard_route"
    :funding-comparison "funding_comparison_route"
    :referrals "referrals_route"
@@ -26,8 +27,12 @@
    :subaccounts "subaccounts_route"
    :vaults "vaults_route"})
 
+(def ^:private parent-route-module-by-id
+  {:portfolio-optimizer :portfolio})
+
 (def ^:private exported-view-paths-by-module
   {:portfolio [["hyperopen" "views" "portfolio_view" "route_view"]]
+   :portfolio-optimizer [["hyperopen" "views" "portfolio" "optimize" "view" "route_view"]]
    :leaderboard [["hyperopen" "views" "leaderboard_view" "route_view"]]
    :funding-comparison [["hyperopen" "views" "funding_comparison_view" "route_view"]]
    :referrals [["hyperopen" "views" "referrals_view" "route_view"]]
@@ -40,8 +45,8 @@
             ["hyperopen" "views" "vaults" "detail_view" "route_view"]]})
 
 (def ^:private exported-runtime-paths-by-module
-  {:portfolio {:action-deps ["hyperopen" "portfolio" "route_runtime_module" "action_deps"]
-               :effect-deps ["hyperopen" "portfolio" "route_runtime_module" "effect_deps"]}
+  {:portfolio-optimizer {:action-deps ["hyperopen" "portfolio" "route_runtime_module" "action_deps"]
+                         :effect-deps ["hyperopen" "portfolio" "route_runtime_module" "effect_deps"]}
    :vaults {:action-deps ["hyperopen" "vaults" "route_runtime_module" "action_deps"]
             :effect-deps ["hyperopen" "vaults" "route_runtime_module" "effect_deps"]}})
 
@@ -68,6 +73,7 @@
   (let [route (router/normalize-path path)]
     (cond
       (router/trade-route? route) nil
+      (portfolio-routes/portfolio-optimize-route? route) :portfolio-optimizer
       (portfolio-routes/portfolio-route? route) :portfolio
       (leaderboard-actions/leaderboard-route? route) :leaderboard
       (funding-comparison-actions/funding-comparison-route? route) :funding-comparison
@@ -154,14 +160,29 @@
   [module-id]
   (get module-name-by-id module-id))
 
-(defn- load-shadow-module!
+(defn- shadow-module-loaded?
   [module-id]
-  (if-let [shadow-module-name (module-name module-id)]
-    (if (loader/loaded? shadow-module-name)
-      (js/Promise.resolve shadow-module-name)
-      (loader/load shadow-module-name))
-    (js/Promise.reject
-     (js/Error. (str "Unknown route module: " module-id)))))
+  (boolean (loader/loaded? (module-name module-id))))
+
+(defn- load-shadow-module!
+  "Loads the file of `module-id`, together with its parent route's file. Fails
+  when either one cannot be loaded, and answers callers in the order they asked."
+  [module-id]
+  (let [parent-id (get parent-route-module-by-id module-id)]
+    (cond
+      (nil? (module-name module-id))
+      (js/Promise.reject
+       (js/Error. (str "Unknown route module: " module-id)))
+
+      (shadow-module-loaded? module-id)
+      (js/Promise.resolve (module-name module-id))
+
+      parent-id
+      (js/Promise.all #js [(load-shadow-module! parent-id)
+                           (loader/load (module-name module-id))])
+
+      :else
+      (loader/load (module-name module-id)))))
 
 (defn- resolve-module-view
   [module-id]

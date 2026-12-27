@@ -2,10 +2,12 @@
   "The mailbox: every entry a run recorded for the user, across all sleeves,
   with what still needs the user derived from the runs as they stand now
   rather than stored."
-  (:require [hyperopen.strategies.actions :as actions]
+  (:require [clojure.string :as str]
+            [hyperopen.strategies.actions :as actions]
             [hyperopen.strategies.application.sleeves :as sleeves]
             [hyperopen.strategies.contracts :as contracts]
-            [hyperopen.strategies.domain.attention :as attention]))
+            [hyperopen.strategies.domain.attention :as attention]
+            [hyperopen.strategies.domain.holdings :as holdings]))
 
 (def ^:private entry-limit 20)
 
@@ -31,6 +33,10 @@
     {:kind :held-exit :label "Confirm and close now"
      :action [[:actions/strategies-confirm-resume (:sleeve-id run)]]}
 
+    (= :fills-lost (:runner-health run))
+    {:kind :fills-lost :label "Flatten"
+     :action [[:actions/strategies-flatten (:sleeve-id run)]]}
+
     (refused-closes? run)
     {:kind :closes-refused :label "Retry now"
      :action [[:actions/strategies-tick]]}
@@ -52,6 +58,10 @@
       (str (.toLocaleDateString date js/undefined #js {:weekday "short" :month "short" :day "numeric"})
            " " (.toLocaleTimeString date js/undefined #js {:hour "2-digit" :minute "2-digit"})))))
 
+(defn- sleeve-label
+  [state sleeve run]
+  (str (sleeves/account-label state {:account (sleeves/run-account sleeve run)}) " · " (name (:mode sleeve))))
+
 (defn- entry-row
   [state sleeve run pending read-ids {:keys [id kind at-ms message]}]
   (let [document (sleeves/document-for-sleeve state sleeve)
@@ -62,7 +72,7 @@
      :at-ms at-ms
      :when-label (clock-label at-ms)
      :strategy-name (:name document)
-     :sleeve-label (str (sleeves/account-label state sleeve) " · " (name (:mode sleeve)))
+     :sleeve-label (sleeve-label state sleeve run)
      :message message
      :read? (and (not needs-action?) (contains? read-ids id))
      :needs-action? (boolean needs-action?)
@@ -71,15 +81,24 @@
      :dismiss-action (when-not needs-action? [[:actions/strategies-dismiss-attention (:id sleeve) id]])
      :href (actions/strategy-path (:strategy-id sleeve))}))
 
+(defn- live? [run] (= :live (:provenance run)))
+
+(def ^:private paused-text
+  "The sleeve is paused with positions held; nothing will close them until it is armed again or flattened.")
+
+(def ^:private flatten-text
+  " Flatten closes every position in the strategy's markets and cancels every working order on the dex.")
+
 (defn- derived-row
   "An item for a pending action the run never stored an entry for."
   [state sleeve run {:keys [kind label action]}]
   (let [document (sleeves/document-for-sleeve state sleeve)
         at-ms (or (:at-ms (last (:step-log run))) (:cycle-start-ms run))
         message (case kind
-                  :closes-refused (str "Closes could not be sent: " (or (:runner-note run) "see the run") ".")
+                  :closes-refused (str "Closes could not be sent: "
+                                       (str/replace (or (:runner-note run) "see the run") #"[.]$" "") ".")
                   :flatten-exhausted "Flatten stopped with something still open."
-                  :paused-open "The sleeve is paused with positions held; nothing will close them until it is armed again or flattened."
+                  :paused-open (str paused-text (when (live? run) flatten-text))
                   (or (:runner-note run) ""))]
     {:id (str (:id run) "/" (name kind))
      :sleeve-id (:id sleeve)
@@ -87,7 +106,7 @@
      :at-ms at-ms
      :when-label (clock-label at-ms)
      :strategy-name (:name document)
-     :sleeve-label (str (sleeves/account-label state sleeve) " · " (name (:mode sleeve)))
+     :sleeve-label (sleeve-label state sleeve run)
      :message message
      :read? false
      :needs-action? true
@@ -96,10 +115,20 @@
      :dismiss-action nil
      :href (actions/strategy-path (:strategy-id sleeve))}))
 
+(defn- positions-open?
+  "True while positions of the run may be open: a live run by its orders, a
+  paper run by its state."
+  [{:keys [state] :as run}]
+  (if (live? run)
+    (and (not= :flat state)
+         (not (contracts/terminal-run-state? state))
+         (holdings/may-hold? run))
+    (contains? #{:holding :exit-submitted} state)))
+
 (defn- paused-with-open-run?
   [sleeve run]
   (and (not (:armed? sleeve))
-       (contains? #{:holding :exit-submitted} (:state run))
+       (positions-open? run)
        (not (true? (:flatten-requested? run)))))
 
 (defn- sleeve-pending-action
@@ -111,12 +140,20 @@
         {:kind :paused-open :label "Flatten"
          :action [[:actions/strategies-flatten (:id sleeve)]]})))
 
+(defn- asks-in-vain?
+  "True for an entry that asks to press Flatten again when nothing is left to
+  press it for."
+  [pending {:keys [kind]}]
+  (and (= :flatten-exhausted kind) (not= kind (:kind pending))))
+
 (defn- sleeve-rows
   [state sleeve]
   (let [read-ids (set (:attention-read-ids sleeve))]
     (mapcat (fn [run]
               (let [pending (sleeve-pending-action sleeve run)
-                    rows (map #(entry-row state sleeve run pending read-ids %) (:attention run))]
+                    rows (->> (:attention run)
+                              (remove #(asks-in-vain? pending %))
+                              (map #(entry-row state sleeve run pending read-ids %)))]
                 (if (and pending (not-any? #(= (:kind pending) (:kind %)) (:attention run)))
                   (cons (derived-row state sleeve run pending) rows)
                   rows)))

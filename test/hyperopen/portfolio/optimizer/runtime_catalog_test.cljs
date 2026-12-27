@@ -11,7 +11,7 @@
   [path]
   (.readFileSync fs path "utf8"))
 
-(deftest app-runtime-loads-optimizer-owned-catalog-through-portfolio-route-module-test
+(deftest app-runtime-loads-optimizer-owned-catalog-through-optimizer-route-module-test
   (let [actions-source (source "src/hyperopen/app/actions.cljs")
         effects-source (source "src/hyperopen/app/effects.cljs")
         route-runtime-source (source "src/hyperopen/portfolio/route_runtime_module.cljs")
@@ -24,10 +24,10 @@
         "app effect deps should stop requiring the optimizer runtime catalog directly")
     (is (str/includes? route-runtime-source
                        "hyperopen.portfolio.optimizer.runtime-catalog")
-        "the portfolio route runtime module should own the optimizer runtime catalog import")
+        "the optimizer route runtime module should own the optimizer runtime catalog import")
     (is (str/includes? shadow-source
                        "hyperopen.portfolio.route-runtime-module")
-        "shadow-cljs should include the portfolio route runtime module in the portfolio route chunk")))
+        "shadow-cljs should include the route runtime module in the optimizer route chunk")))
 
 (defn- optimizer-handler-key?
   [handler-key]

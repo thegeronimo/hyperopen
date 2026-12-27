@@ -1,8 +1,8 @@
 (ns hyperopen.views.portfolio-view
   (:require [hyperopen.account.context :as account-context]
+            [hyperopen.platform :as platform]
             [hyperopen.portfolio.actions :as portfolio-actions]
             [hyperopen.portfolio.fee-schedule :as fee-schedule]
-            [hyperopen.portfolio.routes :as portfolio-routes]
             [hyperopen.views.account-info-view :as account-info-view]
             [hyperopen.views.chart.d3.hover-state :as chart-hover-state]
             [hyperopen.views.portfolio.account-tabs :as account-tabs]
@@ -10,7 +10,7 @@
             [hyperopen.views.portfolio.fee-schedule :as fee-schedule-view]
             [hyperopen.views.portfolio.funds-locations :as funds-locations]
             [hyperopen.views.portfolio.header :as portfolio-header]
-            [hyperopen.views.portfolio.optimize.view :as optimize-view]
+            [hyperopen.views.portfolio.page-inputs :as page-inputs]
             [hyperopen.views.portfolio.summary-cards :as summary-cards]
             [hyperopen.views.portfolio.volume-history-popover :as volume-history-popover]
             [hyperopen.views.portfolio.vm :as portfolio-vm]))
@@ -49,7 +49,6 @@
 
 (defn portfolio-view [state]
   (let [route (get-in state [:router :path])
-        optimizer-route? (portfolio-routes/portfolio-optimize-route? route)
         fee-schedule-model (fee-schedule/fee-schedule-model state)
         fee-schedule-cache-key (:open? fee-schedule-model)
         hover-active? (chart-hover-state/surface-hover-active? :portfolio)
@@ -62,53 +61,84 @@
                                 (get-in state [:strategies])]
         vault-attribution (get-in state [:portfolio :vault-attribution])
         cached-entry @portfolio-view-cache
-        sections (when-not optimizer-route?
-                   (if (and hover-active?
-                            (not volume-history-open?)
-                            (false? (:volume-history-open? cached-entry))
-                            (= route (:route cached-entry))
-                            (= fee-schedule-cache-key (:fee-schedule-cache-key cached-entry))
-                            (= account-tab-modules (:account-tab-modules cached-entry))
-                            (= custom-range-cache-key (:custom-range-cache-key cached-entry))
-                            (identical? vault-attribution (:vault-attribution cached-entry))
-                            (map? (:sections cached-entry)))
-                     (:sections cached-entry)
-                     (let [next-sections (build-portfolio-view-sections state fee-schedule-model)]
-                       (reset! portfolio-view-cache {:route route
-                                                    :volume-history-open? volume-history-open?
-                                                    :fee-schedule-cache-key fee-schedule-cache-key
-                                                    :account-tab-modules account-tab-modules
-                                                    :custom-range-cache-key custom-range-cache-key
-                                                    :vault-attribution vault-attribution
-                                                    :sections next-sections})
-                       next-sections)))]
-    (if optimizer-route?
-      [:div {:class ["portfolio-optimizer" "w-full" "shrink-0"]
-             :style {:background-color "var(--optimizer-bg)"
-                     :min-height "calc(100vh - 3.5rem)"
-                     :padding-bottom "3.5rem"}
-             :data-role "portfolio-optimizer-route-frame"
-             :data-parity-id "portfolio-root"}
-       (optimize-view/optimizer-view state)]
-      (into
-       [:div {:class ["w-full"
-                      "app-shell-gutter"
-                      "py-4"
-                      "space-y-4"
-                      "md:py-5"]
-              :style {:background-image "radial-gradient(circle at 15% 0%, rgba(0, 212, 170, 0.10), transparent 35%), radial-gradient(circle at 85% 100%, rgba(0, 212, 170, 0.08), transparent 40%)"
-                      :padding-bottom "3.5rem"}
-              :data-parity-id "portfolio-root"}]
-       [(:header sections)
-        (:background-status sections)
-        (:funds-locations sections)
-        (:summary-grid sections)
-        (:account-table sections)
-        (:volume-history-popover sections)
-        (fee-schedule-view/fee-schedule-popover fee-schedule-model)]))))
+        sections (if (and hover-active?
+                          (not volume-history-open?)
+                          (false? (:volume-history-open? cached-entry))
+                          (= route (:route cached-entry))
+                          (= fee-schedule-cache-key (:fee-schedule-cache-key cached-entry))
+                          (= account-tab-modules (:account-tab-modules cached-entry))
+                          (= custom-range-cache-key (:custom-range-cache-key cached-entry))
+                          (identical? vault-attribution (:vault-attribution cached-entry))
+                          (map? (:sections cached-entry)))
+                   (:sections cached-entry)
+                   (let [next-sections (build-portfolio-view-sections state fee-schedule-model)]
+                     (reset! portfolio-view-cache {:route route
+                                                  :volume-history-open? volume-history-open?
+                                                  :fee-schedule-cache-key fee-schedule-cache-key
+                                                  :account-tab-modules account-tab-modules
+                                                  :custom-range-cache-key custom-range-cache-key
+                                                  :vault-attribution vault-attribution
+                                                  :sections next-sections})
+                     next-sections))]
+    (into
+     [:div {:class ["w-full"
+                    "app-shell-gutter"
+                    "py-4"
+                    "space-y-4"
+                    "md:py-5"]
+            :style {:background-image "radial-gradient(circle at 15% 0%, rgba(0, 212, 170, 0.10), transparent 35%), radial-gradient(circle at 85% 100%, rgba(0, 212, 170, 0.08), transparent 40%)"
+                    :padding-bottom "3.5rem"}
+            :data-parity-id "portfolio-root"}]
+     [(:header sections)
+      (:background-status sections)
+      (:funds-locations sections)
+      (:summary-grid sections)
+      (:account-table sections)
+      (:volume-history-popover sections)
+      (fee-schedule-view/fee-schedule-popover fee-schedule-model)])))
+
+(def ^:private max-route-view-age-ms
+  1500)
+
+(def ^:private max-running-clock-age-ms
+  250)
+
+(defonce ^:private route-view-cache
+  (atom nil))
+
+(defn reset-route-view-cache!
+  "Tests only."
+  []
+  (reset! route-view-cache nil))
+
+(defn- inputs-outside-state
+  [state]
+  {:hover-active? (chart-hover-state/surface-hover-active? :portfolio)
+   :viewport-size [(.-innerWidth js/globalThis) (.-innerHeight js/globalThis)]
+   :popover-anchors [(volume-history-popover/page-anchor state)
+                     (fee-schedule-view/page-anchor state)]})
 
 (defn ^:export route-view
+  "The page as last built while nothing it shows has changed, rebuilt after at
+  most `max-route-view-age-ms` for the times and countdowns on it, and sooner
+  while one of them counts seconds."
   [state]
-  (portfolio-view state))
+  (let [now-ms (platform/now-ms)
+        outside (inputs-outside-state state)
+        cached @route-view-cache
+        max-age-ms (if (page-inputs/running-clock-shown? state)
+                     max-running-clock-age-ms
+                     max-route-view-age-ms)]
+    (if (and (some? cached)
+             (= outside (:outside cached))
+             (<= 0 (- now-ms (:built-at-ms cached)) max-age-ms)
+             (page-inputs/unchanged? (:state cached) state))
+      (:view cached)
+      (let [view (portfolio-view state)]
+        (reset! route-view-cache {:state state
+                                  :outside outside
+                                  :built-at-ms now-ms
+                                  :view view})
+        view))))
 
 (goog/exportSymbol "hyperopen.views.portfolio_view.route_view" route-view)

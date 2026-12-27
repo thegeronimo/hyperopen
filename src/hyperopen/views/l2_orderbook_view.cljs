@@ -53,7 +53,7 @@
         trades-content #(trades/trades-panel coin base-symbol
                                              {:cents? (price-unit/outcome-market? coin market)})
         book-content #(cond
-                        loading? (panel/loading-orderbook)
+                        loading? (panel/loading-orderbook coin market orderbook-ui)
                         (and coin orderbook-data) (panel/l2-orderbook-panel coin
                                                                             market
                                                                             orderbook-data

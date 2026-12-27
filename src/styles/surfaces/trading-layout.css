@@ -16,7 +16,10 @@
     --trade-account-saved-height: clamp(
       var(--trade-account-least-height),
       var(--trade-account-want, 0px),
-      max(100% - var(--trade-chart-row-min-height), clamp(12rem, 30vh, 23rem))
+      max(
+        100% - var(--trade-chart-row-min-height),
+        var(--trade-account-default-height, clamp(12rem, 30vh, 23rem))
+      )
     );
   }
 

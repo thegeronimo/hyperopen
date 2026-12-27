@@ -182,6 +182,18 @@
             [:effects/api-remove-api-wallet]]
            remove-effects))))
 
+(deftest a-second-press-does-not-ask-the-wallet-again-test
+  (doseq [modal [{:type :authorize}
+                 {:type :remove :row {:row-kind :named :name "Desk" :address api-wallet-address}}]]
+    (is (= []
+           (actions/confirm-api-wallet-modal
+            {:wallet {:address owner-address}
+             :api-wallets-ui {:form {:name "Desk"
+                                     :address api-wallet-address
+                                     :days-valid ""}
+                              :modal (assoc modal :open? true :submitting? true)}}))
+        (:type modal))))
+
 (deftest confirm-api-wallet-modal-surfaces-validation-errors-test
   (is (= [[:effects/save-many [[[:api-wallets-ui :modal :error]
                                  "Connect your wallet before approving an API wallet."]

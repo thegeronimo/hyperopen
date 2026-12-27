@@ -171,7 +171,8 @@
     :allow-duplicate-heavy-effects? false
     :heavy-effect-ids #{:effects/api-fetch-vault-index
                         :effects/api-fetch-vault-index-with-cache
-                        :effects/api-fetch-vault-summaries}}
+                        :effects/api-fetch-vault-summaries
+                        :effects/fetch-asset-selector-markets}}
 
    :actions/select-account-info-tab
    {:required-phase-order [:projection :persistence :heavy-io]

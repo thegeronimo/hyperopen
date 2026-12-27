@@ -18,6 +18,7 @@
   (:require [clojure.string :as str]
             [hyperopen.platform :as platform]
             [hyperopen.portfolio.optimizer.application.execution :as execution]
+            [hyperopen.portfolio.optimizer.application.execution-recovery :as execution-recovery]
             [hyperopen.portfolio.optimizer.application.view-model.execution-reconcile
              :as reconcile]
             [hyperopen.portfolio.optimizer.coercion :as coercion]
@@ -48,7 +49,7 @@
   (boolean
    (and (optimizer-route? state)
         (coercion/non-blank-text (get-in state [:wallet :address]))
-        (some #(= :resting (:status %)) (latest-ledger-rows state)))))
+        (some #(= :resting (execution-recovery/run-status %)) (latest-ledger-rows state)))))
 
 (defn working-rows?
   "True while any row of the latest ledger attempt still reconciles to a :resting

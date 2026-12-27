@@ -8,16 +8,22 @@
     signal-taken -> entry-pending (basket built, waits for the user's
     approval) -> entry-approved -> entering (children sent as they fall due,
     an imbalance trim after the window) -> holding -> exit-submitted
-    (reduce-only closes from the venue's positions, cap widened each pass)
-    -> flat (a fresh read shows no position and no working order) ->
-    reconciled (venue fills priced the result).
+    (reduce-only closes of what the run opened, cap widened each pass)
+    -> flat (a fresh read shows nothing of the run) -> reconciled (venue
+    fills priced the result).
+
+  A run that never sent an entry order has nothing to close and ends skipped.
 
   `:orders` holds one record per intent cloid with the send outcome; `:fills`
   holds filled sizes at their average price."
   (:require [hyperopen.strategies.contracts :as contracts]
             [hyperopen.strategies.domain.attention :as attention]
             [hyperopen.strategies.domain.cycle :as cycle]
-            [hyperopen.strategies.domain.orders :as orders]))
+            [hyperopen.strategies.domain.holdings :as holdings]
+            [hyperopen.strategies.domain.order-records :as records]
+            [hyperopen.strategies.domain.orders :as orders]
+            [hyperopen.strategies.domain.settlement :as settlement]
+            [hyperopen.strategies.domain.unentered :as unentered]))
 
 (def oracle-handover-offset-ms
   "External pricing is reported to resume about five minutes after the Sunday
@@ -61,12 +67,16 @@
                           (str (count intents) " orders wait for approval"))))))
 
 (defn approve-entry
-  [run now-ms]
-  (if (= :entry-pending (:state run))
-    (-> run
-        (assoc :approval {:state :approved :approved-at-ms now-ms} :state :entry-approved)
-        (cycle/log-step :entry :approved now-ms nil))
-    run))
+  "The user approved the basket. With `account` the run keeps it, and every
+  later send and read of the run uses that one."
+  ([run now-ms] (approve-entry run now-ms nil))
+  ([run now-ms account]
+   (if (= :entry-pending (:state run))
+     (-> run
+         (assoc :approval {:state :approved :approved-at-ms now-ms} :state :entry-approved)
+         (cond-> account (assoc :account (select-keys account [:address :kind :vault-address])))
+         (cycle/log-step :entry :approved now-ms nil))
+     run)))
 
 (defn- attempted? [run intent]
   (contains? (:orders run) (:cloid intent)))
@@ -95,46 +105,45 @@
          :trim (not (trim-expired? intent now-ms))
          true)))
 
+(defn sendable?
+  "True while every one of `intents` may still leave at `now-ms`: an entry
+  child inside the entry window, a trim before its deadline."
+  [run kind intents now-ms]
+  (every? #(still-due? run kind % now-ms) intents))
+
 (defn due-intents
   "Entry (or trim) children whose scheduled instant has passed and that have
   no send outcome yet. Nothing is due until the entry is approved, no entry
   child is due once the entry window has closed, no trim after its deadline,
-  and nothing at all once a flatten has ever been requested."
+  and nothing at all once a flatten has ever been requested or while attempts
+  of the run cannot be read."
   [run kind now-ms]
   (if (or (not (contains? #{:entry-approved :entering} (:state run)))
-          (flatten-latched? run))
+          (flatten-latched? run)
+          (holdings/unreadable? run))
     []
     (filterv #(and (not (attempted? run %))
                    (still-due? run kind % now-ms))
              (get-in run [:intents kind]))))
 
-(defn- order-record [intent outcome now-ms]
-  (merge (select-keys intent [:cloid :coin :side :size :limit-px :kind :attempt-index :child-index :reduce-only?])
-         {:status :unknown :filled-size 0 :sent-at-ms now-ms}
-         (select-keys outcome [:status :filled-size :avg-px :oid :error :mid-at-send :sent-at-ms
-                               :nonce :http-status :delivery])))
-
-(defn- fill-of [record]
-  (when (pos? (or (:filled-size record) 0))
-    {:coin (:coin record) :side (:side record) :size (:filled-size record)
-     :px (:avg-px record) :usd (* (:filled-size record) (or (:avg-px record) 0))
-     :cloid (:cloid record) :kind (:kind record) :at-ms (:sent-at-ms record)}))
-
 (defn apply-placement
   "Record the executor's `outcomes` (`{:cloid :status :filled-size :avg-px
-  :oid :error :mid-at-send}`) for intents of `kind`. Fills move the
-  positions; the state becomes `:entering` for entry and trim sends and
-  stays `:exit-submitted` for closes."
+  :oid :error :mid-at-send}`) for intents of `kind`. The state becomes
+  `:entering` for entry and trim sends and stays `:exit-submitted` for
+  closes."
   [run kind outcomes now-ms]
-  (let [by-cloid (into {} (map (juxt :cloid identity)) (get-in run [:intents kind]))
-        records (keep (fn [o] (when-let [intent (get by-cloid (:cloid o))]
-                                (order-record intent o now-ms)))
-                      outcomes)
-        fills (keep fill-of records)]
-    (cond-> (reduce (fn [r rec] (assoc-in r [:orders (:cloid rec)] rec)) run records)
-      (seq fills) (-> (update-in [:fills kind] (fnil into []) fills)
-                      (update :positions cycle/positions-after fills))
+  (let [by-cloid (into {} (map (juxt :cloid identity)) (get-in run [:intents kind]))]
+    (cond-> (records/with-records run (keep (fn [o] (when-let [intent (get by-cloid (:cloid o))]
+                                                      (records/order-record intent o now-ms)))
+                                            outcomes))
       (contains? #{:entry :trim} kind) (assoc :state :entering))))
+
+(defn record-closes
+  "Record the `intents` and `outcomes` of one closing pass."
+  [run intents outcomes now-ms]
+  (-> run
+      (update-in [:intents :exit] (fnil into []) intents)
+      (apply-placement :exit outcomes now-ms)))
 
 (defn entry-complete?
   "Every entry child has an outcome, or the entry window has closed."
@@ -142,12 +151,16 @@
   (or (every? #(attempted? run %) (get-in run [:intents :entry]))
       (> now-ms (or (:entry-window-end-ms run) 0))))
 
-(defn- filled-rows [run]
+(defn- filled-rows
+  "What the entry orders filled, one row per position."
+  [run]
   (->> (vals (:orders run))
        (filter #(= :entry (:kind %)))
-       (map (fn [{:keys [coin side filled-size avg-px]}]
-              {:coin coin :side side :filled-usd (* (or filled-size 0) (or avg-px 0))
-               :market (get-in run [:markets coin])}))))
+       (group-by (juxt :coin :side))
+       (mapv (fn [[[coin side] records]]
+               {:coin coin :side side :market (get-in run [:markets coin])
+                :filled-size (transduce (map #(or (:filled-size %) 0)) + 0 records)
+                :filled-usd (transduce (map #(* (or (:filled-size %) 0) (or (:avg-px %) 0))) + 0 records)}))))
 
 (defn- unknown-entry-count [run]
   (count (filter #(and (= :entry (:kind %)) (= :unknown (:status %))) (vals (:orders run)))))
@@ -163,9 +176,10 @@
   "After the entry window: trim the larger side when the imbalance exceeds the
   tolerance (reduce-only intents under `:trim`, sent at once), else hold.
   Called again once the trim has an outcome. A trim nobody sent before its
-  deadline is dropped; an entry child without a venue answer means the fills
-  are not known, so the basket is held untrimmed and the exit's venue read
-  decides."
+  deadline is dropped; an entry child without a venue answer, or an attempt
+  that cannot be read, means the fills are not known, so the basket is held
+  untrimmed and the exit's venue read decides. A run that sent no entry order
+  ends here."
   [document run step books now-ms]
   (let [policy (cycle/resolved-policy document (:parameters run))
         trims (get-in run [:intents :trim])
@@ -178,15 +192,15 @@
       (hold-untrimmed run step now-ms :trim-expired
                       (str (count unsent-trims) " trim orders missed their deadline; held as filled"))
 
-      (and (nil? trims) (empty? (filled-rows run)) (zero? (unknown-entry-count run)))
-      (-> run
-          (assoc :state :holding)
-          (cycle/done step)
-          (cycle/log-step (:id step) :nothing-filled now-ms "No entry order filled; nothing to hold."))
+      (not (holdings/entry-sent? run))
+      (unentered/end-run run now-ms)
 
       (and (nil? trims) (pos? (unknown-entry-count run)))
       (hold-untrimmed run step now-ms :unknown-fills
                       (str (unknown-entry-count run) " entry orders have no venue answer; held without a trim, the exit reads the venue"))
+
+      (and (nil? trims) (holdings/unreadable? run))
+      (hold-untrimmed run step now-ms :unknown-fills "Some records of this run cannot be read; held without a trim")
 
       (nil? trims)
       (let [intents (orders/imbalance-trim (filled-rows run) policy (:gross-usd run) books
@@ -223,7 +237,7 @@
   [run step now-ms]
   (-> run
       (assoc :state :exit-submitted :exit-attempt 0 :exit-started-at-ms now-ms)
-      (cycle/log-step (:id step) :closing now-ms "Reduce-only closes from the venue's positions")))
+      (cycle/log-step (:id step) :closing now-ms "Reduce-only closes of what the run opened")))
 
 (defn universe-positions
   "`[{:coin :size :market}]` of the venue's non-zero positions in the run's
@@ -236,10 +250,11 @@
         venue-positions))
 
 (defn exit-intents
-  "Closes for this pass, sized from `venue-positions` at the widened cap."
+  "Closes for this pass at the widened cap: what the run opened, as far as
+  `venue-positions` still show it."
   [document run venue-positions books now-ms]
   (let [policy (cycle/resolved-policy document (:parameters run))]
-    (orders/exit-intents (universe-positions run venue-positions) books policy
+    (orders/exit-intents (holdings/to-close run venue-positions books) books policy
                          (or (:exit-attempt run) 0) {:now-ms now-ms :run-id (:id run)})))
 
 (defn universe-open-orders
@@ -247,20 +262,28 @@
   [run open-orders]
   (filterv #(contains? (:markets run) (:coin %)) open-orders))
 
+(defn- flat-message
+  [run positions]
+  (let [others (count (universe-positions run positions))]
+    (str "Nothing is left to close"
+         (when (pos? others) (str "; positions left open in these markets: " others)))))
+
 (defn apply-exit-read
-  "A fresh account read after a closing pass: flat only when nothing is held
-  in the universe and nothing is working in the universe. Books from the pass
-  become the paper exit prices for the report."
+  "A fresh account read after a closing pass: flat once nothing the run
+  opened is held and none of its orders is working. What else the account
+  has in these markets stays. Books from the pass become the paper exit
+  prices for the report."
   [run step {:keys [positions books] :as read} now-ms]
-  (let [held (universe-positions run positions)
-        open-orders (universe-open-orders run (:open-orders read))
+  (let [held (holdings/to-close run positions books)
+        open-orders (holdings/own-orders run (:open-orders read))
         run* (cond-> (assoc run :venue-positions positions :open-orders open-orders)
                (seq books) (assoc :paper-exit-px (into {} (keep (fn [[coin b]] (when (finite? (:mid b)) [coin (:mid b)]))) books)))]
     (if (and (empty? held) (empty? open-orders))
       (-> run*
           (assoc :state :flat :positions {} :unpriced [])
+          (attention/note-unrecorded (holdings/unrecorded run positions) now-ms)
           (cycle/done step)
-          (cycle/log-step (:id step) :flat now-ms "Venue shows no position and no working order"))
+          (cycle/log-step (:id step) :flat now-ms (flat-message run positions)))
       (-> run*
           (update :exit-attempt (fnil inc 0))
           (assoc :unpriced (into [] (comp (map :coin) (remove #(finite? (get-in books [% :mid])))) held))
@@ -356,6 +379,7 @@
     (-> run
         (assoc :flatten-requested? true
                :flatten-requested-at-ms (or (:flatten-requested-at-ms run) now-ms)
+               :flatten-active-at-ms now-ms
                :flatten-passes 0)
         (cycle/log-step :flatten :requested now-ms "Flatten requested; cancelling and closing"))))
 
@@ -364,25 +388,41 @@
   for the user to press Flatten again."
   5)
 
+(def ^:private nothing-held-text
+  "Ended by the user. The run held nothing, so nothing was closed or cancelled.")
+
 (defn apply-flatten
   "A flatten pass came back: record its cancels and closes, or why nothing
   was sent. The run ends `:aborted` only once the fresh read shows no position
-  and no working order in the universe; otherwise it stays open and asks for
-  another pass (up to `flatten-pass-limit`, refused passes counted), and no
-  entry child is sent meanwhile."
-  [run {:keys [intents outcomes read refused error]} now-ms note]
+  and no working order in the universe while no entry order was under way any
+  more (`:entry-under-way?`), or when the pass was refused because the run
+  holds nothing; otherwise it stays open and asks for another pass (up to
+  `flatten-pass-limit`, refused passes counted), and no entry child is sent
+  meanwhile."
+  [run {:keys [intents outcomes read refused error entry-under-way?]} now-ms note]
   (let [passes (inc (or (:flatten-passes run) 0))
         open-orders (universe-open-orders run (:open-orders read))
         run* (-> run
                  (update-in [:intents :flatten] (fnil into []) intents)
                  (apply-placement :flatten outcomes now-ms)
                  (assoc :flatten-passes passes)
+                 (cond-> (not (attention/flatten-lapsed? run now-ms)) (assoc :flatten-active-at-ms now-ms))
                  (cond-> read (assoc :venue-positions (:positions read) :open-orders open-orders)))
-        held (universe-positions run* (:positions read))]
-    (if (and (some? read) (empty? held) (empty? open-orders))
+        held (universe-positions run* (:positions read))
+        nothing-open? (and (some? read) (empty? held) (empty? open-orders))]
+    (cond
+      (and nothing-open? entry-under-way?)
+      (-> run*
+          (assoc :flatten-passes (dec passes) :flatten-requested? true
+                 :runner-health :ok :runner-note settlement/awaiting-answers-text)
+          (cycle/log-step :flatten :awaiting-answers now-ms settlement/awaiting-answers-text))
+
+      (or nothing-open? (= :run/nothing-held refused))
       (-> run*
           (assoc :positions {} :flatten-requested? false :runner-health :ok :runner-note nil)
-          (abort now-ms note))
+          (abort now-ms (if nothing-open? note nothing-held-text)))
+
+      :else
       (-> run*
           (cond-> (>= passes flatten-pass-limit) (attention/note-flatten-exhausted now-ms flatten-pass-limit))
           (assoc :flatten-requested? (< passes flatten-pass-limit)
@@ -445,5 +485,6 @@
                                                  (max (or (:flatten-passes incoming) 0) (or (:flatten-passes journaled) 0)))))
               (and (flatten-latched? journaled) (not (flatten-latched? incoming)))
               (assoc :flatten-requested-at-ms (:flatten-requested-at-ms journaled)
+                     :flatten-active-at-ms (:flatten-active-at-ms journaled)
                      :flatten-requested? (and (not (contracts/terminal-run-state? (:state incoming)))
                                               (true? (:flatten-requested? journaled)))))}))))

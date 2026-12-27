@@ -41,7 +41,7 @@
                   (fn [runtime* module-id group-key _handler-keys]
                     (is (identical? runtime runtime*))
                     (case [module-id group-key]
-                      [:portfolio :portfolio-optimizer]
+                      [:portfolio-optimizer :portfolio-optimizer]
                       {:portfolio-optimizer
                        {:run-portfolio-optimizer optimizer-run-handler
                         :run-portfolio-optimizer-pipeline optimizer-pipeline-handler}}

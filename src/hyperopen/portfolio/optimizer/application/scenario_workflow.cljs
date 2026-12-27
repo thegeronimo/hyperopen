@@ -1,5 +1,6 @@
 (ns hyperopen.portfolio.optimizer.application.scenario-workflow
-  (:require [hyperopen.portfolio.optimizer.application.run-identity :as run-identity]
+  (:require [hyperopen.portfolio.optimizer.application.execution-sent :as execution-sent]
+            [hyperopen.portfolio.optimizer.application.run-identity :as run-identity]
             [hyperopen.portfolio.optimizer.application.scenario-records :as scenario-records]
             [hyperopen.portfolio.optimizer.application.scenario-state :as state]
             [hyperopen.portfolio.optimizer.application.setup-readiness :as setup-readiness]
@@ -201,6 +202,9 @@
                           :scenario-id scenario-id
                           :draft draft
                           :last-successful-run last-successful-run
+                          :execution-ledger (execution-sent/ledger-of
+                                             state
+                                             (:computed-at-ms last-successful-run))
                           :saved-at-ms started-at-ms})
         scenario-index (scenario-records/upsert-scenario-index
                         (or loaded-index existing-index (default-scenario-index))

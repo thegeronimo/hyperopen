@@ -102,7 +102,8 @@
                                   :private-key "0xold-priv"})
              unlock-promise))
           (.then
-           (fn [_]
+           (fn [unlocked?]
+             (is (false? unlocked?))
              (is (= :ready (get-in @store [:wallet :agent :status])))
              (is (= "0xnew-agent" (get-in @store [:wallet :agent :agent-address])))
              (is (= 1700000001000 (get-in @store [:wallet :agent :last-approved-at])))

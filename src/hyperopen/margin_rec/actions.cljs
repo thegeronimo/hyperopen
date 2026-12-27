@@ -7,7 +7,9 @@
   hyperopen.runtime.effect-order-contract."
   (:require [hyperopen.account.context :as account-context]
             [hyperopen.account.history.position-margin :as position-margin]
+            [hyperopen.account.requests :as account-requests]
             [hyperopen.margin-rec.batch-plan :as batch-plan]
+            [hyperopen.margin-rec.sent-topups :as sent-topups]
             [hyperopen.margin-rec.state :as margin-rec-state]
             [hyperopen.trading-settings :as trading-settings]))
 
@@ -123,13 +125,14 @@
   ([state]
    (toggle-margin-rec-batch-panel state nil))
   ([state anchor]
-   (let [open? (boolean (get-in state (conj margin-rec-state/batch-path :open?)))]
-     [[:effects/save margin-rec-state/batch-path
-       (if open?
-         closed-batch
-         {:open? true
-          :anchor (normalize-anchor anchor)
-          :deselected #{}})]])))
+   [[:effects/save margin-rec-state/batch-path
+     (if (:open? (margin-rec-state/batch-ui state))
+       closed-batch
+       (account-requests/for-this-account
+        state
+        {:open? true
+         :anchor (normalize-anchor anchor)
+         :deselected #{}}))]]))
 
 (defn close-margin-rec-batch-panel
   [_state]
@@ -178,11 +181,19 @@
   `:unlocking` (so a second click can't double-prompt the passkey) and run
   the unlock effect with this action queued as the replay. The panel is left
   open on the locked pass so the replay re-plans from intact selections; it
-  closes only on the ready pass that actually submits."
+  closes only on the ready pass that actually submits.
+
+  Nothing happens without the open panel of this account, whose selections
+  say what may be topped up. The effect holds the positions back that it tops
+  up, see hyperopen.margin-rec.sent-topups."
   [state]
   (let [{:keys [submits]} (margin-rec-batch-plan state)
         agent-status (get-in state [:wallet :agent :status])]
     (cond
+      (not (and (:open? (margin-rec-state/batch-ui state))
+                (account-context/mutations-allowed? state)))
+      []
+
       (empty? submits)
       (close-margin-rec-batch-panel state)
 
@@ -219,9 +230,18 @@
    state
    {:margin-rec-risk-mode (trading-settings/normalize-margin-rec-risk-mode mode)}))
 
+(defn- without-pending-intents
+  [state]
+  (let [intents (get-in state margin-rec-state/intents-path)
+        settled (into {} (remove (comp #{:pending} :status val)) intents)]
+    (when (not= settled (or intents {}))
+      [[:effects/save margin-rec-state/intents-path settled]])))
+
 (defn set-margin-rec-auto-topup
+  "Switching it off also ends what is still to be topped up for orders sent before."
   [state enabled?]
-  (persist-trading-settings state {:margin-rec-auto-topup? (boolean enabled?)}))
+  (into (vec (when-not enabled? (without-pending-intents state)))
+        (persist-trading-settings state {:margin-rec-auto-topup? (boolean enabled?)})))
 
 (defn- submit-for-intent
   [state entry amount]
@@ -235,7 +255,10 @@
 
 (defn- intent-outcome
   "Decide what a pending intent should do against current positions. `pools`
-  holds what earlier intents in this pass left of each collateral pool.
+  holds what earlier intents in this pass left of each collateral pool. An
+  intent waits while another account is looked at, until its order has made the
+  position larger, and while another top-up of the position may be missing in
+  the account data; it is dropped once another account is selected.
   Returns {:intent updated-intent :request request-or-nil :pools pools}."
   [state entries-by-key now-ms pools intent]
   (let [entry (get entries-by-key (:position-key intent))
@@ -250,13 +273,21 @@
       expired?
       {:intent (assoc intent :status :expired :resolved-at now-ms)}
 
-      (nil? entry)
+      (not (account-context/mutations-allowed? state))
       {:intent intent}
 
-      (not (margin-rec-state/intent-matches-position? intent entry))
-      {:intent intent}
+      (account-requests/account-changed? state intent)
+      {:intent (assoc intent
+                      :status :skipped
+                      :skip-reason :account-changed
+                      :resolved-at now-ms)}
 
-      (nil? target)
+      (or (nil? entry)
+          (nil? (:charged-account intent))
+          (not (margin-rec-state/intent-matches-position? intent entry))
+          (not (margin-rec-state/grown-since-order? intent entry))
+          (sent-topups/held? state entry)
+          (nil? target))
       {:intent intent}
 
       :else
@@ -273,22 +304,30 @@
                                          :already-funded
                                          :insufficient-available)
                           :resolved-at now-ms)}
-          (if-let [request (submit-for-intent state entry amount)]
-            {:intent (assoc intent
-                            :status :submitted
-                            :submitted-amount amount
-                            :resolved-at now-ms)
-             :request request
-             :pools (assoc pools pool-key (- available amount))}
-            {:intent (assoc intent
-                            :status :skipped
-                            :skip-reason :request-invalid
-                            :resolved-at now-ms)}))))))
+          (let [request (submit-for-intent state entry amount)]
+            (cond
+              (nil? request)
+              {:intent (assoc intent
+                              :status :skipped
+                              :skip-reason :request-invalid
+                              :resolved-at now-ms)}
+
+              (batch-plan/under-way? state request)
+              {:intent intent}
+
+              :else
+              {:intent (assoc intent
+                              :status :submitted
+                              :submitted-amount amount
+                              :resolved-at now-ms)
+               :request request
+               :pools (assoc pools pool-key (- available amount))})))))))
 
 (defn margin-rec-process-intents
   "One-shot post-fill top-ups. Each pending intent fires at most once, only
-  while fresh, only when the observed position matches the expected post-fill
-  size, and only up to the available collateral."
+  while fresh, only for the account its order was sent for, only when the
+  observed position has grown to the expected post-fill size, and only up to
+  the available collateral."
   [state now-ms]
   (let [intents (get-in state margin-rec-state/intents-path)
         pending (filter (comp #{:pending} :status val) intents)]
@@ -312,10 +351,10 @@
                                    (assoc acc k intent))
                                  intents
                                  changed)
-            requests (keep (comp :request second) outcomes)]
+            topups (filter (comp :request second) outcomes)]
         (if (empty? changed)
           []
           (vec (concat [[:effects/save margin-rec-state/intents-path next-intents]]
-                       (map (fn [request]
+                       (map (fn [[_ {:keys [request]}]]
                               [:effects/api-submit-position-margin request])
-                            requests))))))))
+                            topups))))))))

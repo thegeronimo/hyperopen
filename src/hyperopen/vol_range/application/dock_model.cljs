@@ -17,6 +17,7 @@
             [hyperopen.domain.trading.precision :as precision]
             [hyperopen.vol-range.application.campaign :as campaign]
             [hyperopen.vol-range.application.display :as display]
+            [hyperopen.vol-range.application.grid-store :as grid-store]
             [hyperopen.vol-range.application.lifecycle :as lifecycle]
             [hyperopen.vol-range.application.monitoring-copy :as monitoring-copy]
             [hyperopen.vol-range.application.repair-model :as repair-model]
@@ -201,7 +202,7 @@
      :status status
      :status-label (if (:recovered? grid) "Recovered" (get status-labels status "Checking status"))
      :attention? attention?
-     :needs-attention? (or attention? (= :partially-deployed status))
+     :needs-attention? (lifecycle/needs-attention? grid)
      :closed? (contains? closed-statuses status)
      :outcome (outcome status counts)
      :notice (notice grid status counts)
@@ -280,12 +281,13 @@
   (let [account (some-> (account-context/active-trading-account-address state) str str/lower-case)
         grids (filter #(= account (some-> (get-in % [:scope :account-address]) str str/lower-case))
                       (vals (get-in state [:vol-range :execution :grids])))
-        rows (mapv #(grid-row state %) (sort-by (comp - (fnil identity 0) :created-at-ms) grids))]
+        rows (mapv #(grid-row state %) (sort-by (comp - (fnil identity 0) :created-at-ms) grids))
+        row-of (into {} (map (juxt :grid-id identity)) rows)]
     {:enabled? (boolean (get-in state [:vol-range :execution :enabled?]))
      :syncing? (busy? state [:sync])
      :monitoring (monitoring-copy/line state)
      :rows rows
-     :active-rows (vec (sort-by #(if (:needs-attention? %) 0 1) (remove :closed? rows)))
+     :active-rows (mapv (comp row-of :grid-id) (grid-store/shown-ladders state))
      :closed-rows (filterv :closed? rows)
      :message (status-message state)
      :repair-dialog (repair-model/repair-model state)}))

@@ -14,6 +14,7 @@
   (:require [hyperopen.domain.trading :as trading-domain]
             [hyperopen.portfolio.optimizer.application.execution :as execution]
             [hyperopen.portfolio.optimizer.application.execution-carryover :as carryover]
+            [hyperopen.portfolio.optimizer.application.execution-holdings :as execution-holdings]
             [hyperopen.portfolio.optimizer.coercion :as coercion]))
 
 (def amend-order-types
@@ -110,6 +111,20 @@
            :quantity (:quantity row)}
     (some? (:asset-id target)) (assoc :asset-id (:asset-id target))))
 
+(defn- placed-size
+  "The size the working order was placed with."
+  [row target]
+  (or (parse-positive (get-in row [:request :action :orders 0 :s]))
+      (parse-positive (live-row-field (:live-row target) :origSz))
+      (parse-positive (:quantity row))))
+
+(defn- held-size-now
+  "The size held of the asset once what the working order has traded so far is counted,
+  or nil when it was not noted."
+  [row target]
+  (when-let [placed (placed-size row target)]
+    (execution-holdings/after-fill row (max 0 (- placed (:remaining-size target))))))
+
 (defn- amended-row
   "Re-arms the target ledger row as a fresh :ready row for the replacement order:
   quantity = the live REMAINING size, price = the live native mark (falling back to the
@@ -123,10 +138,12 @@
         signed (case (:side row) :sell -1 1)
         notional (when (and (number? quantity) (number? price))
                    (* signed quantity price))
-        spot? (= :spot (:instrument-type row))]
+        spot? (= :spot (:instrument-type row))
+        held-size (when (number? quantity) (held-size-now row target))]
     (-> row
         (dissoc :request :response :realized :error :reconciled
                 :pre-action-responses :reason :cloid :submit-outcome)
+        (cond-> (some? held-size) (assoc :held-size held-size))
         (assoc :status :ready
                :order-type order-type
                :quantity quantity
@@ -150,7 +167,8 @@
 
   The plan is tagged :kind :amend (a forward mutation — replacement orders stay
   cloid-tagged, unlike reverts), carries the latest ledger's rows with only the target
-  re-armed, and exactly one :cancel-orders entry: the amended oid. It must NOT be merged
+  re-armed, the target as it was under :replaces, for when the exchange no longer has
+  it, and exactly one :cancel-orders entry: the amended oid. It must NOT be merged
   with the session carryover — the carryover holds this run's OTHER live orders, and
   attaching it would cancel them all.
 
@@ -200,4 +218,5 @@
                                                          (or (:delta-notional-usd %) 0))
                                                        ready-rows)))
                       :rows rows*
+                      :replaces row
                       :cancel-orders [(cancel-entry row target)])}))))

@@ -1,5 +1,6 @@
 (ns hyperopen.funding.domain.preview
   (:require [clojure.string :as str]
+            [hyperopen.account.context :as account-context]
             [hyperopen.funding.domain.amounts :as amounts]
             [hyperopen.funding.domain.assets :as assets-domain]
             [hyperopen.funding.domain.availability :as availability]
@@ -126,7 +127,16 @@
                           :amount (:text wire)
                           :toPerp to-perp?}}})))
 
-(defn send-preview
+(defn- main-account-only
+  "The answer to a request that only the main account can make while a subaccount is
+  selected, or nil. Whatever the form says, it cannot be sent."
+  [state request-kind]
+  (when-let [message (account-context/main-account-only-message state request-kind)]
+    {:ok? false
+     :main-account-only? true
+     :display-message message}))
+
+(defn- main-account-send-preview
   [state modal]
   (let [token (amounts/non-blank-text (:send-token modal))
         wire-token (when token
@@ -192,6 +202,11 @@
                           :token wire-token
                           :amount (:text wire)
                           :fromSubAccount ""}}})))
+
+(defn send-preview
+  [state modal]
+  (or (main-account-only state :send)
+      (main-account-send-preview state modal)))
 
 (defn withdraw-destination
   [flow-kind destination-input]
@@ -268,7 +283,7 @@
        :amount amount-text
        :destination destination})))
 
-(defn withdraw-preview
+(defn- main-account-withdraw-preview
   [state modal]
   (let [selected-asset (availability/withdraw-asset state modal)
         flow-kind (:flow-kind selected-asset)
@@ -307,6 +322,11 @@
                                                   destination
                                                   destination-chain
                                                   wire-token)}})))
+
+(defn withdraw-preview
+  [state modal]
+  (or (main-account-only state :withdraw)
+      (main-account-withdraw-preview state modal)))
 
 (defn deposit-preview
   [state modal]

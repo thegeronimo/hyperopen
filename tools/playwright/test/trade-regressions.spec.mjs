@@ -2013,7 +2013,7 @@ test("delayed ETH catalog keeps revised GMX details and grouping after selection
 
 test("asset selector releases nested Replicant roots after close and selection @regression", async ({ page }) => {
   await seedAssetSelectorMarketsCache(page);
-  await stubAssetSelectorMarketInfo(page);
+  await installDelayedEthCatalogFixture(page);
   await visitRoute(page, "/trade");
 
   const openSelector = async () => {
@@ -3632,7 +3632,8 @@ test("asset selector rapid scroll keeps rows visible @regression", async ({ page
   await dispatch(page, [":actions/toggle-asset-dropdown", ":asset-selector"]);
   await waitForIdle(page, { quietMs: 150, timeoutMs: 4_000, pollMs: 50 });
   await expect(page.locator('[data-role="asset-selector-scroll-container"]')).toBeVisible();
-  await expect(page.locator('[data-role="asset-selector-row"]').first()).toBeVisible();
+  const mountedRows = page.locator('[data-role="asset-selector-row"]');
+  await expect.poll(() => mountedRows.count(), "the whole list mounts in idle steps").toBeGreaterThan(200);
 
   const coverageSamples = await page.evaluate(async () => {
     const container = document.querySelector('[data-role="asset-selector-scroll-container"]');
@@ -3699,6 +3700,43 @@ test("asset selector rapid scroll keeps rows visible @regression", async ({ page
   }
   expect(nestedRenderWarnings).toEqual([]);
   expect(pageErrors).toEqual([]);
+});
+
+test("asset selector scrolled before its list has filled paints no empty rows @regression", async ({ page }) => {
+  await seedAssetSelectorMarketsCache(page, 320);
+  await visitRoute(page, "/trade");
+  await waitForIdle(page, { quietMs: 300, timeoutMs: 6_000, pollMs: 50 });
+  const rows = page.locator('[data-role="asset-selector-row"]');
+  const holdIdleSteps = () => { window.requestIdleCallback = () => 0; };
+  await page.evaluate(holdIdleSteps);
+
+  await dispatch(page, [":actions/toggle-asset-dropdown", ":asset-selector"]);
+  await expect(rows.first()).toBeVisible();
+  expect(await rows.count()).toBeLessThan(60);
+
+  await page.evaluate(() => {
+    const list = document.querySelector('[data-role="asset-selector-scroll-container"]');
+    window.__selectorFrames = [];
+    const sample = () => {
+      const box = list.getBoundingClientRect();
+      const rowAt = (part) => document
+        .elementFromPoint(box.left + 40, box.top + box.height * part)
+        ?.closest('[data-role="asset-selector-row"]');
+      window.__selectorFrames.push({
+        scrollTop: Math.round(list.scrollTop),
+        emptyPoints: [0.1, 0.3, 0.5, 0.7, 0.9].filter((part) => !rowAt(part)).length
+      });
+      requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
+  await rows.nth(3).hover();
+  await page.mouse.wheel(0, 3_000);
+  const frames = () => page.evaluate(() => window.__selectorFrames);
+  await expect.poll(async () => (await frames()).at(-1).scrollTop).toBeGreaterThan(2_000);
+
+  expect(await rows.count()).toBeGreaterThan(200);
+  expect((await frames()).filter(({ emptyPoints }) => emptyPoints > 0)).toEqual([]);
 });
 
 test("funding modal deposit flow selects USDC @regression", async ({ page }) => {
@@ -3825,8 +3863,15 @@ test("funding tooltip transitions from live position to hypothetical estimate @r
     const x = rect.left + rect.width / 2;
     const y = rect.top + rect.height / 2;
     const hit = document.elementFromPoint(x, y);
+    const volatility = document.querySelector('[data-role="market-volatility-trigger"]').getBoundingClientRect();
+    const overVolatility = document.elementFromPoint(
+      volatility.left + volatility.width / 2,
+      volatility.top + volatility.height / 2
+    );
 
     return {
+      coversVolatility: element.contains(overVolatility),
+      hitOverVolatility: overVolatility?.getAttribute("data-role") ?? overVolatility?.tagName,
       fullyWithinViewport:
         rect.left >= 0 &&
         rect.top >= 0 &&
@@ -3850,6 +3895,7 @@ test("funding tooltip transitions from live position to hypothetical estimate @r
   expect(layering.style.width).not.toBe("");
   expect(layering.fullyWithinViewport).toBe(true);
   expect(layering.centerHitBelongsToTooltip, JSON.stringify(layering)).toBe(true);
+  expect(layering.coversVolatility, JSON.stringify(layering)).toBe(true);
   await expect(positionSection).toHaveAttribute("data-position-mode", "live");
   await expect(tooltip.getByRole("heading", { name: "Your position" })).toBeVisible();
   await expect(tooltip.getByRole("button", { name: "Edit estimate" })).toBeVisible();

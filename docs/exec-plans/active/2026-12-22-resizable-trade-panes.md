@@ -34,6 +34,7 @@ Repo artifacts:
 - [x] (2026-12-22) `npm run gates` and a release build, with the pane spec run against both.
 - [x] (2026-12-22) Trial merge with `main` at `a01a0b7e8` in a scratch copy, with the gates and the browser specs of both sides. See "Landing on `main`".
 - [x] (2026-12-22) Committed on the feature branch, as the owner asked.
+- [x] (2026-12-27) `main` at `066f8d035` merged into the feature branch, as the owner asked. See "Landing on `main`".
 - [ ] Land on `main` when the owner asks for it.
 
 ## Sizing rules
@@ -150,7 +151,11 @@ While this was built, `main` got position risk, Net size in the order book and V
 - `pane_layout.cljs` has to know that default too (the window less 464 px, between 320 and 576 px). Without it the arrow keys, the snapping and the Default entry of the menu start from the wrong height. The upper limit in `trading-layout.css` needs it as a variable.
 - `tab_actions.cljs` comes to 502 lines, and the limit is 500.
 
-With these changes and tests for them, the gates pass and so do `position-risk`, `trade-panes` and `outcome-markets`. Net size fits at every width the order book can take, and the Volatility panel opens whole over the narrowest chart. If `main` has moved on since, look for new popups in the market bar and for anything else that sets the height of a pane.
+On 2026-12-27 `main` at `066f8d035` was merged into the feature branch, with the changes above and tests for them. The newer commits needed three more:
+
+- `l2_orderbook_view.cljs`: while a book loads, its header with the grouping menu stays, also when the trades stand beside it.
+- `list_window.cljs`: `main` now adds the rows of the market list in steps and took the list for 256 px tall. It can be 640 px here, and the last step added nothing. The steps now count the rows in view.
+- `trade_view.cljs` came to 535 lines, and its limit is 530. What only outcome markets read moved to `trade_view/outcome_slices.cljs`.
 
 ## Outcomes & Retrospective
 

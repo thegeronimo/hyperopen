@@ -1,5 +1,6 @@
 (ns hyperopen.views.account-info.tabs.balances.desktop
-  (:require [hyperopen.views.account-info.shared :as shared]
+  (:require [hyperopen.views.account-info.holding-detail :as holding]
+            [hyperopen.views.account-info.shared :as shared]
             [hyperopen.views.account-info.table :as table]
             [hyperopen.views.account-info.tabs.balances.moves :as balances-moves]
             [hyperopen.views.account-info.tabs.balances.shared :as balances-shared]))
@@ -102,12 +103,13 @@
                 chip])
              (balances-shared/gas-reserve-note row)]
             [:div.text-left.font-semibold.num (balances-shared/balance-usd-value-text row)]
-            [:div.text-left.font-medium.num.pr-4
+            [:div {:class ["flex" "items-center" "gap-1.5" "text-left" "font-medium" "num"]}
              (balances-shared/balance-pnl-node {:coin coin
                                                 :selection-coin selection-coin
                                                 :pnl-value pnl-value
                                                 :pnl-pct pnl-pct
-                                                :contract-id contract-id})]]
+                                                :contract-id contract-id})
+             (holding/button row false)]]
            (concat
             (when-not read-only?
               [[:div.pl-2.text-left

@@ -2,6 +2,9 @@
 
 (goog-define APP_VERSION "0.1.0")
 
+(goog-define POSITION_RISK true)
+(goog-define MARKET_VOLATILITY true)
+
 (goog-define VOL_RANGE_PREVIEW true)
 
 (goog-define VOL_RANGE_EXECUTION true)

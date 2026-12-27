@@ -266,13 +266,13 @@
          (actions/set-vault-detail-returns-benchmark-search {} 42)))
   (is (= [[:effects/save [:vaults-ui :detail-returns-benchmark-suggestions-open?] true]]
          (actions/set-vault-detail-returns-benchmark-suggestions-open
-          {:vaults {:merged-index-rows [{:vault-address "0xabc"}]}}
+          {:vaults {:merged-index-rows [{:vault-address "0xabc"}]} :asset-selector {:phase :full}}
           true)))
   (is (= [[:effects/save [:vaults-ui :detail-returns-benchmark-suggestions-open?] true]
           [:effects/api-fetch-vault-index-with-cache]
           [:effects/api-fetch-vault-summaries]]
          (actions/set-vault-detail-returns-benchmark-suggestions-open
-          {:vaults {}}
+          {:vaults {} :asset-selector {:phase :full}}
           true)))
   (is (= [[:effects/save-many [[[:vaults-ui :detail-returns-benchmark-coins] ["ETH"]]
                                [[:vaults-ui :detail-returns-benchmark-coin] "ETH"]
@@ -339,7 +339,7 @@
               :amount-input ""
               :withdraw-all? false
               :submitting? false
-              :error nil}]]
+              :error nil :charged-account {:owner leader-address :vault nil}}]]
            (actions/open-vault-transfer-modal base-state vault-address :deposit)))
     (is (= [[:effects/save [:vaults-ui :vault-transfer-modal]
              {:open? false

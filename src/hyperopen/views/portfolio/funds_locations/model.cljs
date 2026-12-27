@@ -185,19 +185,19 @@
            " in "
            (str/join " and " parts)))))
 
-(defn- unknown-vaults
-  "`[status-text tone]` while Total Equity is unknown because the vault
-   equity is, or nil."
+(defn- unknown-total-equity
+  "`[status-text tone]` while Total Equity is unknown, or nil."
   [summary vault-status]
   (when-not (number? (:total-equity summary))
-    (if (= :unavailable vault-status)
-      ["Vault balances unavailable" :warn]
-      ["Vault balances loading" :muted])))
+    (case vault-status
+      :unavailable ["Vault balances unavailable" :warn]
+      :loading ["Vault balances loading" :muted]
+      ["Balances loading" :muted])))
 
 (defn- total-card
   [summary unified? core-status vault-status {:keys [status usd]}]
   (if-let [[status-text tone] (or (unknown-total core-status status)
-                                  (unknown-vaults summary vault-status))]
+                                  (unknown-total-equity summary vault-status))]
     {:value-text unknown-text
      :known? false
      :status-text status-text

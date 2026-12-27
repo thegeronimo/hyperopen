@@ -1,6 +1,7 @@
 (ns hyperopen.portfolio.optimizer.universe-from-holdings-actions-test
-  (:require [cljs.test :refer-macros [deftest is]]
-            [hyperopen.portfolio.optimizer.actions :as actions]))
+  (:require [cljs.test :refer-macros [deftest is testing]]
+            [hyperopen.portfolio.optimizer.actions :as actions]
+            [hyperopen.portfolio.optimizer.arrived-holdings :as arrived-holdings]))
 
 (def ^:private selection-prefetch-effect
   [:effects/load-portfolio-optimizer-history
@@ -136,6 +137,29 @@
            (mapv :instrument-id spot-excluded-universe)))
     (is (= ["perp:BTC" "spot:PURR/USDC"]
            (mapv :instrument-id spot-included-universe)))))
+
+(deftest a-draft-takes-over-the-holdings-once-enough-of-them-is-there-test
+  (let [taken-over (fn [state]
+                     (mapv :instrument-id
+                           (-> (actions/set-portfolio-optimizer-universe-from-current state)
+                               effect-values-by-path
+                               (get [:portfolio :optimizer :draft :universe]))))
+        edited (-> (holdings-state-with-spot true)
+                   (assoc :wallet {:address "0x1111111111111111111111111111111111111111"})
+                   (assoc-in [:portfolio :optimizer :draft :universe]
+                             [{:instrument-id "perp:ETH"}])
+                   arrived-holdings/with-arrived-holdings)
+        untouched (assoc-in edited [:portfolio :optimizer :draft] nil)
+        held ["perp:BTC" "spot:PURR/USDC"]]
+    (is (= ["perp:BTC"] (taken-over untouched)) "a new draft leaves spot tokens out")
+    (is (= held (taken-over edited)))
+    (doseq [part arrived-holdings/awaited-parts-with-spot-tokens]
+      (testing part
+        (is (= [] (taken-over (arrived-holdings/without-part untouched part)))
+            "an untouched draft is filled once, so it waits for everything")
+        (is (= (if (contains? #{:venue-list :venue} part) held [])
+               (taken-over (arrived-holdings/without-part edited part)))
+            "any other waits for the value of the account")))))
 
 (deftest auto-preseed-seeds-universe-on-fresh-optimize-new-draft-with-holdings-test
   (let [state (assoc-in (holdings-state-with-spot true)

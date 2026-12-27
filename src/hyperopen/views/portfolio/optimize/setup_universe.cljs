@@ -331,6 +331,9 @@
                              (omission-reason-copy reason))])
                      omitted))])])))
 
+(def ^:private holdings-load-held-up-copy
+  "Available once your account has loaded")
+
 (defn universe-section
   ([state draft]
    (universe-section state draft nil))
@@ -347,6 +350,7 @@
                  readiness
                  selected-rows
                  universe-source
+                 holdings-load-held-up?
                  no-importable-holdings?
                  twin-underlyings
                  search-duplicate-summary]} model
@@ -378,17 +382,22 @@
             :data-role "portfolio-optimizer-universe-source-strip"}
       [:button {:type "button"
                 :class (cond-> ["border-r" "border-base-300" "px-2" "py-2"
-                                "hover:text-warning"]
+                                "hover:text-warning"
+                                "disabled:cursor-not-allowed" "disabled:opacity-40"
+                                "disabled:text-trading-muted"]
                          holdings-active?
                          (conj "border-warning/60" "bg-warning/10" "text-warning"))
                 :data-role "portfolio-optimizer-universe-use-current"
                 :data-active (when holdings-active? "true")
+                :disabled (boolean holdings-load-held-up?)
+                :title (when holdings-load-held-up? holdings-load-held-up-copy)
                 :on {:click [[:actions/set-portfolio-optimizer-universe-from-current]]}}
        (if holdings-active? "My holdings" "Load my holdings")
        [:span {:class ["sr-only"]}
-        (if holdings-active?
-          "Refresh the universe from your current holdings"
-          "Load my current holdings into the universe")]]
+        (cond
+          holdings-load-held-up? holdings-load-held-up-copy
+          holdings-active? "Refresh the universe from your current holdings"
+          :else "Load my current holdings into the universe")]]
       (when vault-view-source?
         [:span {:class ["border-r" "border-base-300" "px-2" "py-2"
                         "border-warning/60" "bg-warning/10" "text-warning"]

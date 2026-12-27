@@ -206,6 +206,7 @@
                                           :message "Submit?"
                                           :request {:action {:type "order"}}
                                           :path-values [[[:order-form-runtime :error] nil]
-                                                        [[:order-form :size] "1"]]}}
+                                                        [[:order-form :size] "1"]]
+                                          :charged-account {:owner nil :vault nil}}}
              @store))
       (is (empty? @submit-calls)))))

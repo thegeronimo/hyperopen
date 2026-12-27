@@ -4,6 +4,7 @@
             [hyperopen.strategies.contracts :as contracts]
             [hyperopen.strategies.domain.cycle :as cycle]
             [hyperopen.strategies.domain.live-cycle :as live-cycle]
+            [hyperopen.strategies.domain.unentered :as unentered]
             [hyperopen.strategies.fixtures :as fx]))
 
 (def coins ["xyz:A" "xyz:B" "xyz:C" "xyz:D"])
@@ -75,6 +76,16 @@
           (is (= [] (get-in held [:intents :trim])) "a balanced basket needs no trim")
           (is (s/valid? ::contracts/run held) (s/explain-str ::contracts/run held)))))))
 
+(deftest an-approval-fixes-the-account-of-the-run-test
+  (let [{:keys [saturday-12-00]} fx/january
+        account {:address "0xowner" :kind :main :vault-address nil}
+        pending (live-cycle/begin-entry fx/document sleeve (signal-taken-run) (:entry steps) saturday-12-00)
+        approved (live-cycle/approve-entry pending (+ saturday-12-00 1000) (assoc account :label "Main account"))]
+    (is (nil? (:account pending)) "a basket that waits follows the account of the sleeve")
+    (is (= account (:account approved)))
+    (is (= approved (live-cycle/approve-entry approved (+ saturday-12-00 2000) (assoc account :address "0xother")))
+        "an approved run keeps its account")))
+
 (deftest live-entry-trims-an-imbalanced-fill-test
   (let [{:keys [saturday-12-00]} fx/january
         run (signal-taken-run)
@@ -98,6 +109,26 @@
                  (live-cycle/apply-placement r :trim trim-outcomes (+ saturday-12-00 601000))
                  (live-cycle/finish-entry fx/document r (:entry steps) (snapshots signal-mids) (+ saturday-12-00 602000)))]
       (is (= :holding (:state held))))))
+
+(deftest a-position-opened-by-two-orders-is-trimmed-once-test
+  (let [{:keys [saturday-12-00]} fx/january
+        approved (-> (live-cycle/begin-entry fx/document sleeve (signal-taken-run) (:entry steps) saturday-12-00)
+                     (live-cycle/approve-entry saturday-12-00))
+        halves (fn [intent]
+                 (let [half (update intent :size / 2)]
+                   [half (assoc half :child-index 1 :cloid (str (:cloid intent) "b"))]))
+        trims (fn [run]
+                (let [outcomes (mapv #(if (= :buy (:side %))
+                                        {:cloid (:cloid %) :status :filled :filled-size (:size %) :avg-px (get signal-mids (:coin %))}
+                                        {:cloid (:cloid %) :status :rejected :filled-size 0})
+                                     (get-in run [:intents :entry]))]
+                  (-> (live-cycle/apply-placement run :entry outcomes saturday-12-00)
+                      (as-> r (live-cycle/finish-entry fx/document r (:entry steps) (snapshots signal-mids) (+ saturday-12-00 600000)))
+                      (get-in [:intents :trim]))))
+        whole (trims approved)]
+    (is (seq whole))
+    (is (= (sort-by :cloid whole)
+           (sort-by :cloid (trims (update-in approved [:intents :entry] #(into [] (mapcat halves) %))))))))
 
 (defn- holding-run []
   (let [{:keys [saturday-12-00]} fx/january
@@ -136,9 +167,13 @@
         (is (= :flat (:state flat)))
         (is (contains? (:steps-done flat) :exit))
         (is (= (get exit-mids "xyz:A") (get-in flat [:paper-exit-px "xyz:A"])))
-        (testing "working orders alone keep it open"
-          (is (= :exit-submitted (:state (live-cycle/apply-exit-read (assoc flat :state :exit-submitted) (:exit steps)
-                                                                     {:positions {} :open-orders [{:coin "xyz:A" :oid 7}]} sunday-20-00)))))
+        (testing "a working order of the run alone keeps it open, one of the user does not"
+          (let [read-with (fn [open-order]
+                            (:state (live-cycle/apply-exit-read (assoc flat :state :exit-submitted) (:exit steps)
+                                                                {:positions {} :open-orders [open-order]} sunday-20-00)))]
+            (is (= :exit-submitted (read-with {:coin "xyz:A" :cloid (:cloid (first intents))})))
+            (is (= :exit-submitted (read-with {:coin "xyz:A" :oid (str "1" (:cloid (first intents)))})))
+            (is (= :flat (read-with {:coin "xyz:A" :oid 7})))))
         (testing "reconcile prices the result from the venue's fills"
           (let [orders (vals (:orders flat))
                 fills (mapv (fn [{:keys [cloid coin filled-size avg-px kind]}]
@@ -223,8 +258,9 @@
     (is (= 1 (:flatten-requested-at-ms residual)))
     (is (empty? (live-cycle/due-intents (assoc residual :state :entering) :entry 0)))
     (is (= (assoc residual :state :aborted) (live-cycle/request-flatten (assoc residual :state :aborted) 9)) "a terminal run takes no request")
-    (is (= [0 1] ((juxt :flatten-passes :flatten-requested-at-ms) (live-cycle/request-flatten residual 9)))
+    (is (= [0 1 9] ((juxt :flatten-passes :flatten-requested-at-ms :flatten-active-at-ms) (live-cycle/request-flatten residual 9)))
         "pressing Flatten again restarts the passes and keeps the first latch")
+    (is (= 4 (:flatten-active-at-ms (live-cycle/apply-flatten residual {:intents [] :outcomes []} 4 "Flattened by the user"))))
     (testing "a failed read after the sends never ends the run"
       (let [unread (live-cycle/apply-flatten run {:intents [] :outcomes [] :read nil} 1 "Flattened by the user")]
         (is (= :holding (:state unread)))
@@ -235,6 +271,15 @@
                                             1 "Flattened by the user")]
         (is (false? (:flatten-requested? limit)))
         (is (= :holding (:state limit)))))
+    (testing "a flat read does not end it while an entry order can still be carried out"
+      (let [early (live-cycle/apply-flatten residual {:intents [] :outcomes [] :entry-under-way? true
+                                                      :read {:positions {} :open-orders []}} 2 "Flattened by the user")
+            busy (live-cycle/apply-flatten residual {:intents [] :outcomes [] :entry-under-way? true
+                                                     :read {:positions {"xyz:A" 1.0} :open-orders []}} 2 "Flattened by the user")]
+        (is (= [:holding true 1] ((juxt :state :flatten-requested? :flatten-passes) early)) "waiting is not a pass")
+        (is (= [:ok "Some orders were sent without an answer. Waiting until it is certain what they did."]
+               ((juxt :runner-health :runner-note) early)))
+        (is (= 2 (:flatten-passes busy)) "one that closed something is")))
     (testing "a flat read aborts the run"
       (let [flat (live-cycle/apply-flatten residual {:intents [] :outcomes [] :read {:positions {} :open-orders []}} 2 "Flattened by the user")]
         (is (= :aborted (:state flat)))
@@ -281,7 +326,7 @@
         (is (nil? (:refused result)))
         (is (true? (:flatten-requested? run)))
         (is (= 0 (:flatten-passes run)))
-        (is (= 3 (:flatten-requested-at-ms run)) "the first latch stays")
+        (is (= [3 9] ((juxt :flatten-requested-at-ms :flatten-active-at-ms) run)) "the first latch stays")
         (is (= 11 (:revision run)))
         (is (= {:refused :run/stale} (live-cycle/reconcile-commit spent behind-press 9)) "without the press mark it is just a stale commit")))
     (testing "a behind commit that carries order records the journal lacks gives them to the journal's run"
@@ -295,7 +340,7 @@
     (testing "the latch and the journal's order records are carried forward"
       (let [journaled (-> run (live-cycle/request-flatten 3) (assoc-in [:orders "0xnew"] {:cloid "0xnew" :status :unknown}))
             {:keys [run]} (live-cycle/reconcile-commit journaled (assoc run :state :exit-submitted) now)]
-        (is (= 3 (:flatten-requested-at-ms run)))
+        (is (= [3 3] ((juxt :flatten-requested-at-ms :flatten-active-at-ms) run)))
         (is (true? (:flatten-requested? run)))
         (is (contains? (:orders run) "0xnew"))
         (is (= :exit-submitted (:state run)))))
@@ -311,10 +356,10 @@
         (is (= 3 (:flatten-requested-at-ms run)))))
     (is (= (assoc run :state :flat) (live-cycle/request-flatten (assoc run :state :flat) 9)) "a flat run takes no request")))
 
-(deftest flatness-counts-only-the-universe-test
+(deftest flatness-counts-only-what-the-run-opened-test
   (let [run (holding-run)
         foreign [{:coin "xyz:ZZZ" :oid 1}]
-        own [{:coin "xyz:A" :oid 2}]]
+        own [{:coin "xyz:A" :oid 2 :cloid (first (keys (:orders run)))}]]
     (is (= :flat (:state (live-cycle/apply-exit-read (live-cycle/begin-exit run (:exit steps) 1) (:exit steps)
                                                       {:positions {"xyz:ZZZ" 5.0} :open-orders foreign} 2)))
         "positions and orders outside the universe do not keep the run open")
@@ -330,3 +375,45 @@
 
 (deftest abort-drops-the-hold-test
   (is (nil? (:held-step (live-cycle/abort {:id "r" :state :holding :held-step {:step-id :exit}} 1 "Flattened by the user")))))
+
+(deftest a-run-that-sent-no-entry-order-ends-without-closing-test
+  (let [{:keys [saturday-12-00]} fx/january
+        approved (-> (live-cycle/begin-entry fx/document sleeve (signal-taken-run) (:entry steps) saturday-12-00)
+                     (live-cycle/approve-entry saturday-12-00))
+        finish (fn [run] (live-cycle/finish-entry fx/document run (:entry steps) (snapshots signal-mids) (+ saturday-12-00 600001)))
+        held (assoc approved :state :holding)]
+    (testing "after the window"
+      (let [ended (finish approved)]
+        (is (= [:skipped "No entry order was sent, so there is nothing to close."] ((juxt :state :skip-reason) ended)))
+        (is (= [:missed-entry] (mapv :kind (:attention ended))))
+        (is (s/valid? ::contracts/run ended) (s/explain-str ::contracts/run ended))))
+    (testing "orders that were all refused leave a run that holds nothing"
+      (let [refused (live-cycle/apply-placement approved :entry (mapv #(hash-map :cloid (:cloid %) :status :rejected :filled-size 0)
+                                                                      (get-in approved [:intents :entry])) saturday-12-00)]
+        (is (= [:holding []] ((juxt :state (comp :trim :intents)) (finish refused))))))
+    (testing "attempts that cannot be read are no proof"
+      (let [unreadable (assoc approved :unreadable-attempts 1)]
+        (is (= [] (live-cycle/due-intents unreadable :entry saturday-12-00)) "nothing more is sent")
+        (is (= [:holding []] ((juxt :state (comp :trim :intents)) (finish unreadable))))
+        (is (false? (unentered/unentered? (assoc held :unreadable-attempts 1))))))
+    (testing "a stored run that is held or closing"
+      (is (true? (unentered/unentered? held)))
+      (is (true? (unentered/unentered? (assoc held :state :exit-submitted))))
+      (is (false? (unentered/unentered? (holding-run))))
+      (is (false? (unentered/unentered? (assoc held :provenance :paper))))
+      (is (false? (unentered/unentered? approved)) "its orders may still go out")
+      (is (nil? (:held-step (unentered/end-run (assoc held :held-step {:step-id :exit}) 1)))))
+    (testing "Flatten ends it without a read"
+      (let [ended (live-cycle/apply-flatten (live-cycle/request-flatten held 1) {:refused :run/nothing-held :intents [] :outcomes []} 2 "Flattened by the user")]
+        (is (= [:aborted false :ok nil] ((juxt :state :flatten-requested? :runner-health :runner-note) ended)))
+        (is (= "Ended by the user. The run held nothing, so nothing was closed or cancelled." (:abort-reason ended)))))))
+
+(deftest the-log-says-what-stays-open-test
+  (let [run (live-cycle/begin-exit (holding-run) (:exit steps) 1)
+        closed (live-cycle/record-closes run
+                                         (mapv (fn [[coin size]] {:cloid (str "x" coin) :coin coin :kind :exit :size (js/Math.abs size) :side (if (pos? size) :sell :buy)}) (:positions run))
+                                         (mapv (fn [[coin size]] {:cloid (str "x" coin) :status :filled :filled-size (js/Math.abs size) :avg-px 100}) (:positions run)) 2)
+        note-after (fn [positions] (:note (last (:step-log (live-cycle/apply-exit-read closed (:exit steps) {:positions positions :open-orders []} 3)))))]
+    (is (= 4 (count (get-in closed [:intents :exit]))))
+    (is (= "Nothing is left to close" (note-after {})))
+    (is (= "Nothing is left to close; positions left open in these markets: 1" (note-after {"xyz:A" 1.0 "xyz:ZZZ" 5.0})))))

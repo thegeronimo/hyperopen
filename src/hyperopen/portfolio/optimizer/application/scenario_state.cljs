@@ -1,5 +1,6 @@
 (ns hyperopen.portfolio.optimizer.application.scenario-state
-  (:require [hyperopen.portfolio.optimizer.application.scenario-records :as scenario-records]
+  (:require [hyperopen.portfolio.optimizer.application.execution-sent :as execution-sent]
+            [hyperopen.portfolio.optimizer.application.scenario-records :as scenario-records]
             [hyperopen.portfolio.optimizer.contracts :as contracts]))
 
 (defn error-message
@@ -224,6 +225,9 @@
          (assoc-in contracts/ui-target-sigma-draft-path nil)
          (assoc-in contracts/ui-objective-menu-target-sigma-path nil)
          (assoc-in contracts/last-successful-run-path (:saved-run scenario-record))
+         (update-in contracts/execution-sent-path
+                    execution-sent/remember-all
+                    (:execution-ledger scenario-record))
          (assoc-in contracts/active-scenario-path
                    (active-scenario-state scenario-id
                                           (:status scenario-record)

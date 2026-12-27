@@ -9,10 +9,13 @@
   `geometry` is the window: `:width` and `:height` of the grid's box plus
   `:viewport-width` and `:viewport-height`. `:text-scale` is how much larger
   than usual the browser's text is; heights that hold text grow with it.
+  `:account-detail?` says that the account panel shows a risk detail, which
+  has a taller default.
 
   `sizes` is what is on screen: `:book-width` and `:account-height` in px, and
   `:account-hidden?`."
-  (:require [hyperopen.ui.pane-line-steps :as steps]))
+  (:require [hyperopen.position-risk.controls :as risk]
+            [hyperopen.ui.pane-line-steps :as steps]))
 
 (def storage-key
   "hyperopen:trade-panes:v1")
@@ -35,6 +38,9 @@
    :account-least-narrow 192
    :account-default-least 192
    :account-default-most 368
+   :account-detail-least 320
+   :account-detail-most 576
+   :above-account-detail 464
    :tabs-only 50
    :tabs-only-below 96
    :table-head 32
@@ -76,14 +82,21 @@
   [geometry]
   (steps/measured? geometry [:width :height :viewport-width :viewport-height]))
 
+(defn on-page
+  "`geometry` for the page as `state` has it."
+  [geometry state]
+  (cond-> geometry
+    (risk/detail-open? state) (assoc :account-detail? true)))
+
 (defn window-geometry
   "The measured geometry, or the window's width alone when that has changed
   since, or nothing is measured yet."
   [state viewport-width]
   (let [measured (get-in state [:trade-ui :pane-geometry])]
-    (if (and (measured? measured) (= viewport-width (:viewport-width measured)))
-      measured
-      {:width viewport-width :viewport-width viewport-width})))
+    (on-page (if (and (measured? measured) (= viewport-width (:viewport-width measured)))
+               measured
+               {:width viewport-width :viewport-width viewport-width})
+             state)))
 
 (defn- book-limits
   [{:keys [width]}]
@@ -91,10 +104,14 @@
    :most (max book-min-px (- (or width 0) ticket-px chart-min-width-px))})
 
 (defn- account-default
-  [{:keys [viewport-height] :as geometry}]
-  (steps/clamp (text-height geometry :account-default-least)
-               (steps/round (* 0.3 viewport-height))
-               (text-height geometry :account-default-most)))
+  [{:keys [viewport-height account-detail?] :as geometry}]
+  (if account-detail?
+    (steps/clamp (text-height geometry :account-detail-least)
+                 (- viewport-height (text-height geometry :above-account-detail))
+                 (text-height geometry :account-detail-most))
+    (steps/clamp (text-height geometry :account-default-least)
+                 (steps/round (* 0.3 viewport-height))
+                 (text-height geometry :account-default-most))))
 
 (defn- account-limits
   [{:keys [height] :as geometry}]

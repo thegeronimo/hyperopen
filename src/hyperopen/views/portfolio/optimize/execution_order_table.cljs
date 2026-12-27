@@ -6,6 +6,7 @@
   each namespace within the size budget; shared pure helpers live in
   hyperopen.views.portfolio.optimize.execution-shared. Only `order-table` is public."
   (:require [clojure.string :as str]
+            [hyperopen.portfolio.optimizer.application.execution-recovery :as recovery]
             [hyperopen.views.portfolio.optimize.execution-shared :as shared]
             [hyperopen.views.portfolio.optimize.format :as opt-format]))
 
@@ -132,8 +133,11 @@
     :failed (let [message (get-in row [:error :message])]
               [:span {:class ["text-trading-red"]
                       :title (when message (str message))}
-               (str "rejected"
-                    (when (:reason row) (str " · " (opt-format/keyword-label (:reason row)))))
+               (cond
+                 (recovery/unconfirmed? row) "not confirmed"
+                 (recovery/never-sent? row) "not sent"
+                 :else (str "rejected"
+                            (when (:reason row) (str " · " (opt-format/keyword-label (:reason row))))))
                (when message
                  [:span {:class ["block" "font-mono" "text-[0.62rem]"
                                  "text-trading-red/80"]
@@ -335,12 +339,13 @@
           [:div {:class ["flex" "flex-wrap" "items-center" "gap-2"]}
            [:span {:class ["font-mono" "text-[0.65rem]" "text-warning"]}
             "Exit — closes this held position to zero (not an optimizer target)."]
-           [:button {:type "button"
-                     :class ["font-mono" "text-[0.65rem]" "text-warning" "underline"]
-                     :data-role "portfolio-optimizer-execution-exit-revert"
-                     :on {:click [[:actions/set-portfolio-optimizer-execution-exit
-                                   [(:instrument-id row)] false]]}}
-            "↺ keep holding — remove this close"]])
+           (when-not (:exit-fixed? row)
+             [:button {:type "button"
+                       :class ["font-mono" "text-[0.65rem]" "text-warning" "underline"]
+                       :data-role "portfolio-optimizer-execution-exit-revert"
+                       :on {:click [[:actions/set-portfolio-optimizer-execution-exit
+                                     [(:instrument-id row)] false]]}}
+              "↺ keep holding — remove this close"])])
         (when source
           [:p {:class ["font-mono" "text-[0.65rem]" "text-trading-muted/70"]}
            (str "Cost basis · " source)])]
@@ -573,20 +578,26 @@
   (let [relevant? (some #(and (= :perp (:instrument-type %))
                               (or (:exit? %) (:exitable? %)))
                         rows)
-        auto? (boolean (:auto-exit-excluded? model))]
+        auto? (boolean (:auto-exit-excluded? model))
+        refusal (:exits-refusal model)]
     (when (and (editable? model) relevant?)
       [:div {:class ["border-t" "border-base-300" "px-4" "py-2"]}
-       [:label {:class ["flex" "w-fit" "cursor-pointer" "items-center" "gap-1.5"
-                        "font-mono" "text-[0.7rem]" "text-trading-muted"]
-                :title (str "When on, opening this tab pre-stages closing orders (sell "
-                            "longs, buy back shorts) for perp positions you removed from "
-                            "the allocation. Spot holdings and assets dropped by the "
-                            "engine for data reasons are never auto-closed. Saved in this "
-                            "browser as your preference.")
+       [:label {:class (into ["flex" "w-fit" "items-center" "gap-1.5"
+                              "font-mono" "text-[0.7rem]" "text-trading-muted"]
+                             (if refusal
+                               ["cursor-not-allowed" "opacity-50"]
+                               ["cursor-pointer"]))
+                :title (or refusal
+                           (str "When on, opening this tab pre-stages closing orders (sell "
+                                "longs, buy back shorts) for perp positions you removed from "
+                                "the allocation. Spot holdings and assets dropped by the "
+                                "engine for data reasons are never auto-closed. Saved in this "
+                                "browser as your preference."))
                 :data-role "portfolio-optimizer-execution-auto-exit"}
         [:input {:type "checkbox"
                  :class ["optimizer-checkbox"]
                  :checked auto?
+                 :disabled (some? refusal)
                  :on {:change [[:actions/set-portfolio-optimizer-execution-auto-exit
                                 (not auto?)]]}}]
         "Close perp positions removed from the allocation"]])))

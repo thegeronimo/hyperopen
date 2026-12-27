@@ -2,6 +2,7 @@
   (:require [cljs.test :refer-macros [async deftest is]]
             [hyperopen.portfolio.optimizer.fixtures :as fixtures]
             [hyperopen.runtime.effect-adapters.portfolio-optimizer :as portfolio-optimizer-adapters]
+            [hyperopen.runtime.effect-adapters.portfolio-optimizer.execution-records :as execution-records]
             [hyperopen.test-support.async :as async-support]))
 
 (def ready-plan
@@ -50,6 +51,7 @@
                       (let [t (first @ticks)]
                         (swap! ticks rest)
                         t))
+                    portfolio-optimizer-adapters/*request-open-orders!* fixtures/nothing-open!
                     portfolio-optimizer-adapters/*submit-order!*
                     (fn [_store submitted-address action]
                       (swap! submitted conj [submitted-address action])
@@ -99,6 +101,7 @@
                                                       :plan ready-plan}}}})]
       (with-redefs [portfolio-optimizer-adapters/*now-ms*
                     (fn [] (let [t (first @ticks)] (swap! ticks rest) t))
+                    portfolio-optimizer-adapters/*request-open-orders!* fixtures/nothing-open!
                     portfolio-optimizer-adapters/*submit-order!*
                     (fn [_store _address _action]
                       (js/Promise.resolve
@@ -143,6 +146,7 @@
                       (let [t (first @ticks)]
                         (swap! ticks rest)
                         t))
+                    portfolio-optimizer-adapters/*request-open-orders!* fixtures/nothing-open!
                     portfolio-optimizer-adapters/*submit-order!*
                     (fn [_store _address _action]
                       (js/Promise.resolve
@@ -209,6 +213,7 @@
                       (let [t (first @ticks)]
                         (swap! ticks rest)
                         t))
+                    portfolio-optimizer-adapters/*request-open-orders!* fixtures/nothing-open!
                     portfolio-optimizer-adapters/*submit-order!*
                     (fn [_store _address action]
                       (swap! submitted conj action)
@@ -220,7 +225,9 @@
                          {:status "ok"
                           :response {:data {:statuses [{:resting {:oid 42}}]}}})))
                     portfolio-optimizer-adapters/*dispatch!*
-                    (fn [_ _ _] nil)]
+                    (fn [_ _ _] nil)
+                    portfolio-optimizer-adapters/*refresh-account-open-orders!*
+                    (fn [_store] nil)]
         (-> (portfolio-optimizer-adapters/execute-portfolio-optimizer-plan-effect
              nil
              store
@@ -255,6 +262,7 @@
                       (let [t (first @ticks)]
                         (swap! ticks rest)
                         t))
+                    portfolio-optimizer-adapters/*request-open-orders!* fixtures/nothing-open!
                     portfolio-optimizer-adapters/*submit-order!*
                     (fn [_store _address _action]
                       (js/Promise.resolve
@@ -262,7 +270,9 @@
                         :response {:data {:statuses [{:resting {:oid 7}}]}}}))
                     portfolio-optimizer-adapters/*dispatch!*
                     (fn [runtime-store ctx effects]
-                      (swap! dispatches conj [runtime-store ctx effects]))]
+                      (swap! dispatches conj [runtime-store ctx effects]))
+                    portfolio-optimizer-adapters/*refresh-account-open-orders!*
+                    (fn [_store] nil)]
         (-> (portfolio-optimizer-adapters/execute-portfolio-optimizer-plan-effect
              nil
              store
@@ -279,14 +289,18 @@
                      (done)))
             (.catch (async-support/unexpected-error done)))))))
 
-(deftest execute-portfolio-optimizer-plan-effect-routes-selected-subaccount-test
+(deftest execute-portfolio-optimizer-plan-effect-stays-with-the-account-it-started-for-test
   (async done
     (let [submitted (atom [])
           dispatches (atom [])
           ticks (atom [1000 1100])
           owner-address "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           subaccount-address "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-          plan (dissoc ready-plan :scenario-id)
+          eth-row (-> (first (:rows ready-plan))
+                      (assoc :row-id "perp:ETH" :instrument-id "perp:ETH" :coin "ETH")
+                      (assoc-in [:intent :instrument-id] "perp:ETH"))
+          plan (-> (dissoc ready-plan :scenario-id)
+                   (update :rows conj eth-row))
           store (atom {:wallet {:address owner-address
                                 :agent {:status :ready}}
                        :account-context {:subaccounts
@@ -298,6 +312,10 @@
                                         {"perp:BTC" {:coin "BTC"
                                                      :market-type :perp
                                                      :asset-id 0
+                                                     :szDecimals 4}
+                                         "perp:ETH" {:coin "ETH"
+                                                     :market-type :perp
+                                                     :asset-id 1
                                                      :szDecimals 4}}}
                        :portfolio {:optimizer
                                    {:execution-modal {:open? true
@@ -308,9 +326,13 @@
                       (let [t (first @ticks)]
                         (swap! ticks rest)
                         t))
+                    portfolio-optimizer-adapters/*request-open-orders!* fixtures/nothing-open!
                     portfolio-optimizer-adapters/*submit-order!*
                     (fn [_store submitted-address action & [options]]
                       (swap! submitted conj [submitted-address action options])
+                      (swap! store assoc-in
+                             [:account-context :subaccounts :selected-address]
+                             nil)
                       (js/Promise.resolve
                        {:status "ok"
                         :response {:data {:statuses ["success"]}}}))
@@ -322,12 +344,19 @@
              store
             plan)
             (.then (fn [ledger]
-                     (let [[submitted-address action options] (first @submitted)]
-                       (is (= :executed (:status ledger)))
-                       (is (= owner-address submitted-address))
-                       (is (= "order" (:type action)))
-                       (is (= {:vault-address subaccount-address}
-                              options)))
+                     (is (= :executed (:status ledger)))
+                     (is (= [[owner-address "order" 0 {:vault-address subaccount-address}]
+                             [owner-address "order" 1 {:vault-address subaccount-address}]]
+                            (mapv (fn [[submitted-address action options]]
+                                    [submitted-address
+                                     (:type action)
+                                     (get-in action [:orders 0 :a])
+                                     options])
+                                  @submitted)))
+                     (is (= [subaccount-address subaccount-address]
+                            [(:account-address ledger)
+                             (get-in @store [:portfolio :optimizer :execution :history 0
+                                             :account-address])]))
                      (is (= [[store nil [[:actions/load-user-data subaccount-address]
                                           [:actions/refresh-order-history]]]]
                             @dispatches))
@@ -358,6 +387,7 @@
                                                                  :submitting? true
                                                                  :plan plan}}}})]
       (with-redefs [portfolio-optimizer-adapters/*now-ms* (constantly 1000)
+                    portfolio-optimizer-adapters/*request-open-orders!* fixtures/nothing-open!
                     portfolio-optimizer-adapters/*submit-order!*
                     (fn [_store _address _action]
                       (js/Promise.resolve
@@ -419,9 +449,10 @@
                                                                  :plan ready-plan}}}})]
       (with-redefs [portfolio-optimizer-adapters/*now-ms*
                     (fn []
-                      (let [t (first @ticks)]
-                        (swap! ticks rest)
+                      (let [[t & later] @ticks]
+                        (when later (reset! ticks later))
                         t))
+                    portfolio-optimizer-adapters/*request-open-orders!* fixtures/nothing-open!
                     portfolio-optimizer-adapters/*submit-order!*
                     (fn [_store _address _action]
                       (js/Promise.resolve
@@ -448,6 +479,8 @@
              nil
              store
              ready-plan)
+            (.then (fn [ledger]
+                     (.then (execution-records/saved! store) (constantly ledger))))
             (.then (fn [ledger]
                      (let [[saved-scenario-id saved-record] (first @saved-scenarios)
                            [saved-address saved-index] (first @saved-indexes)]
@@ -490,6 +523,7 @@
                                           (let [t (first @ticks)]
                                             (swap! ticks rest)
                                             t))
+                                        portfolio-optimizer-adapters/*request-open-orders!* fixtures/nothing-open!
                                         portfolio-optimizer-adapters/*submit-order!*
                                         (fn [_store _address _action]
                                           (js/Promise.resolve response))

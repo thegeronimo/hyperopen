@@ -300,6 +300,95 @@ test.describe("ticket with a position @regression", () => {
     });
   });
 
+  const PAIRS = [usdcBalance("1000"), outcomeBalance(GAME, 0, 100, 50), outcomeBalance(GAME, 1, 40, 10)];
+  const DESK_PAIRS = [usdcBalance("10"), outcomeBalance(GAME, 0, 60, 30), outcomeBalance(GAME, 1, 7, 2)];
+  const SUBACCOUNT = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd";
+  const pairs = (page) => page.locator("#outcome-ticket-merge-pairs");
+  const merges = async (page) =>
+    ((await debugCall(page, "exchangeSimulatorSnapshot"))?.calls ?? [])
+      .map((call) => call?.request)
+      .filter((request) => request?.action?.type === "userOutcome")
+      .map(({ action, vaultAddress }) => ({ ...action.mergeOutcome, vaultAddress: vaultAddress ?? null }));
+
+  async function selectSubaccount(page, balances) {
+    await page.evaluate(({ owner, subaccount, rows }) => {
+      const c = globalThis.cljs.core;
+      const store = globalThis.hyperopen.system.store;
+      const path = (...parts) => c.PersistentVector.fromArray(parts.map((part) => c.keyword(part)), true);
+      const opts = c.PersistentArrayMap.fromArray([c.keyword("keywordize-keys"), true], true);
+      const row = { "sub-account-user": subaccount, master: owner, name: "Desk", "spot-state": { balances: rows } };
+      let state = c.assoc_in(c.deref(store), path("account-context", "subaccounts", "rows"), c.js__GT_clj([row], opts));
+      state = c.assoc_in(state, path("spot", "clearinghouse-state"), c.js__GT_clj({ balances: rows }, opts));
+      state = c.assoc_in(state, path("account-context", "subaccounts", "selected-address"), subaccount);
+      c.reset_BANG_(store, state);
+    }, { owner: "0x1111111111111111111111111111111111111111", subaccount: SUBACCOUNT, rows: balances });
+    await settle(page);
+  }
+
+  for (const [account, vaultAddress, held, most] of [
+    ["the main account", null, "You hold 100 DET · 40 WAS", "40"],
+    ["a subaccount", SUBACCOUNT, "You hold 60 DET · 7 WAS", "7"]
+  ]) {
+    test(`Merge pairs opens, shows what comes back and sends one merge for ${account}`, async ({ page }) => {
+      const world = await boot(page, { balances: PAIRS });
+      if (vaultAddress) await selectSubaccount(page, DESK_PAIRS);
+      await pickFromList(page, GAME_TITLE, "DET");
+      await expect(ticketOf(page)).toContainText(held);
+
+      await modeTab(page, "Merge pairs").click();
+      await expect(modeTab(page, "Merge pairs")).toHaveAttribute("aria-selected", "true");
+      await expect(pairs(page)).toHaveValue(most);
+      await pairs(page).fill("3");
+      await expect(ticketOf(page)).toContainText("You receive");
+      await expect(submitOf(page)).toContainText("Merge 3 pairs");
+      expect(await merges(page)).toEqual([]);
+
+      await submitOf(page).evaluate((button) => {
+        button.click();
+        button.click();
+      });
+      await expect.poll(() => merges(page)).toEqual([{ outcome: GAME, amount: "3", vaultAddress }]);
+      await expect(modeTab(page, "Buy")).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByText("Merged 3 pairs.").first()).toBeVisible();
+      expect(await merges(page)).toHaveLength(1);
+      expect(world.exchangeRequests).toHaveLength(0);
+    });
+  }
+
+  test("Merge on the Outcomes tab opens the merge ticket and sends nothing by itself", async ({ page }) => {
+    const world = await boot(page, { balances: PAIRS });
+    await dispatch(page, [":actions/select-account-info-tab", ":outcomes"]);
+    await page.locator('[data-role="outcome-merge"]').first().click();
+    await settle(page, 400);
+    await expect(modeTab(page, "Merge pairs")).toHaveAttribute("aria-selected", "true");
+    await expect(pairs(page)).toHaveValue("40");
+    await modeTab(page, "Buy").click();
+    await expect(pairs(page)).toHaveCount(0);
+    expect(await merges(page)).toEqual([]);
+    await expectNoOrderSent(page, world);
+  });
+
+  test("a limit price is shown as it is typed", async ({ page }) => {
+    await boot(page, { balances: PAIRS });
+    await pickFromList(page, GAME_TITLE, "DET");
+    await ticketOf(page).getByRole("tab", { name: "Limit", exact: true }).click();
+    const limit = page.locator("#outcome-ticket-limit-price");
+    await limit.fill("");
+    let typed = "";
+    for (const key of "68.05") {
+      await page.keyboard.type(key);
+      typed += key;
+      await settle(page, 100);
+      await expect(limit).toHaveValue(typed);
+    }
+    const price = await page.evaluate(() => {
+      const c = globalThis.cljs.core;
+      const path = c.PersistentVector.fromArray(["order-form", "price"].map((part) => c.keyword(part)), true);
+      return c.get_in(c.deref(globalThis.hyperopen.system.store), path);
+    });
+    expect(Number(price)).toBeCloseTo(0.6805, 6);
+  });
+
   test("a blank limit price blocks submit and names what is missing", async ({ page }) => {
     const world = await boot(page, { balances: BALANCES });
     await pickFromList(page, GAME_TITLE, "DET");

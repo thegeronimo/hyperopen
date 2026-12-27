@@ -24,7 +24,7 @@
 
 - `hyperopen.funding.actions`, `hyperopen.funding.effects` and everything they require ship in the lazy `:funding_modal` shadow module, with the modal views. `hyperopen.runtime.funding-module` exports the module's action handlers, workflow effect handlers and Transfer capacity index.
 - `:main` reaches them only through `hyperopen.funding-modules.runtime`: an action dispatched before the module loads emits `:effects/load-funding-module-then-dispatch`, which loads the module and dispatches the same action once. The module loader retries a failed fetch on its own, and dispatches queue on the pending load. If the load finally rejects, the queued action shows an error toast, and the next dispatch starts a new load.
-- What stays eager: `hyperopen.funding.domain.modal-defaults` (the app default state), `hyperopen.funding.repay` (Balances-tab repay action and effect), `history-cache` and `predictability` (trade-route funding tooltip), plus the domain namespaces that eager views require directly.
+- What stays eager: `hyperopen.funding.domain.modal-defaults` (the app default state), `hyperopen.funding.repay` (Balances-tab repay action and effect), `dialog-claim` and `submit-outcome` (shared with it and the Earn dialog), `history-cache` and `predictability` (trade-route funding tooltip), plus the domain namespaces that eager views require directly.
 - Never require `hyperopen.funding.actions`, `hyperopen.funding.effects` or `funding.application.*` from a `:main` namespace. That pulls the workflow back into the boot bundle.
 
 ## Dependency Rules
@@ -55,6 +55,16 @@
   `hyperopen.funding.application.modal-state-test`,
   `hyperopen.funding.application.modal-vm-test`,
   `hyperopen.funding.application.lifecycle-polling-test`,
+  `hyperopen.funding.submit-guard-test`,
+  `hyperopen.funding.submit-outcome-test`,
+  `hyperopen.funding.repay-once-test`,
+  `hyperopen.funding.domain.wallet-error-test`,
+  `hyperopen.funding.application.account-switch-test`,
+  `hyperopen.funding.application.dialog-ownership-test`,
+  `hyperopen.funding.application.lost-answers-test`,
+  `hyperopen.funding.application.hyperevm-lost-answers-test`,
+  `hyperopen.funding.application.deposit-once-test`,
+  `hyperopen.funding.application.usdt-deposit-once-test`,
   `hyperopen.funding.application.submit-effects-test`,
   `hyperopen.funding.application.submit-effects-transfer-guard-test`,
   `hyperopen.funding.application.submit-effects-gas-topup-test`,
@@ -66,6 +76,7 @@
   `hyperopen.funding.effects.hyperevm-runtime-test`,
   `hyperopen.funding.domain.transfer-run-test`,
   `hyperopen.funding.infrastructure.wallet-rpc-test`,
+  `hyperopen.funding.infrastructure.no-answer-test`,
   `hyperopen.funding.application.transfer-commands-test`,
   `hyperopen.funding.application.transfer-capacity-refresh-test`,
   `hyperopen.funding.application.modal-vm.transfer-test`,
@@ -96,6 +107,23 @@
   HyperEVM transactions are built in `hyperopen.hyperevm.domain.txs`, and every
   modal write from a HyperEVM run must go through `hyperevm-run-state/update-run!`,
   which drops writes from a flow the modal no longer shows.)
+- New request that changes an account:
+  The action returns nothing to send unless `hyperopen.funding.submit-guard` lets it.
+  That namespace also ties each dialog to its account, a deposit dialog to the wallet.
+  A transfer dialog opened without a wallet gets its accounts with the first use
+  (`application.transfer-commands/with-own-accounts`).
+  The effect claims its dialog with `application.submit-dialog/claim!` and writes the
+  answer through that namespace, which leaves any dialog opened since alone. An error
+  keeps the form filled in only when `submit-outcome/same-again-is-safe?` says so. An
+  error that no dialog shows any more goes into `submit-outcome/lasting-toast`. A
+  wallet has one deposit at a time (`application.deposit-note`), and
+  `domain.deposit-outcome` says what is known of one that did not end well.
+  `domain.wallet-error/turned-down?` is the only place that decides whether an error
+  of the wallet means that nothing was sent. A gas top-up that may be on its way is
+  remembered outside the dialog (`hyperopen.hyperevm.domain.gas-topup`).
+- New question to a wallet or to a quote service:
+  Without a prompt it needs a time limit (`wallet-rpc/read-from-wallet!`,
+  `hyperopen.platform.time-limit`). One that never ends would hold every later deposit.
 - New Hyperunit, wallet, or route transport integration:
   `hyperopen.funding.infrastructure.*`
 - New stable action or effect entrypoint:

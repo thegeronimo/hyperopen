@@ -9,8 +9,10 @@
   back as an invalid run, is reported under `:unreadable`."
   (:require [cljs.reader :as reader]
             [cljs.spec.alpha :as s]
+            [clojure.string :as str]
             [hyperopen.platform.indexed-db :as idb]
-            [hyperopen.strategies.contracts :as contracts]))
+            [hyperopen.strategies.contracts :as contracts]
+            [hyperopen.strategies.domain.attempts :as attempts]))
 
 (defn- print-edn [value]
   (binding [*print-length* nil *print-level* nil *print-meta* false]
@@ -111,8 +113,14 @@
 (defn- read-edn [row]
   (try (reader/read-string (:edn row)) (catch :default _ nil)))
 
+(defn- attempt-rows [rows run-id]
+  (let [prefix (str run-id "/attempt/")]
+    (filter #(or (and (row-kind? "attempt" %) (= run-id (:run-id %)))
+                 (str/starts-with? (str (:record-id %)) prefix))
+            rows)))
+
 (defn- attempts-of [rows run-id]
-  (into [] (comp (filter #(row-kind? "attempt" %)) (filter #(= run-id (:run-id %))) (keep read-edn)) rows))
+  (into [] (comp (map read-edn) (filter map?)) (attempt-rows rows run-id)))
 
 (defn attempted-cloids
   "Every cloid named by a committed send attempt of `run-id` in `rows`."
@@ -166,24 +174,40 @@
              :flatten-requested? (not (or (contracts/terminal-run-state? (:state run)) (= :flat (:state run))))
              :flatten-passes 0))))
 
+(defn read-journal
+  "Everything `rows` hold about `run-id`: `{:run run-or-nil :attempted-cloids
+  #{cloid} :attempt-counts {kind n} :unanswered {cloid record} :unsettled
+  [order] :unreadable-attempts n}`."
+  [rows run-id]
+  (let [run (journaled-run rows run-id)
+        attempts (attempts-of rows run-id)]
+    {:run run
+     :attempted-cloids (attempted-cloids rows run-id)
+     :attempt-counts (attempt-counts rows run-id)
+     :unanswered (attempts/unanswered run attempts)
+     :unsettled (attempts/unsettled run attempts)
+     :unreadable-attempts (+ (- (count (attempt-rows rows run-id)) (count attempts))
+                             (attempts/not-understood run attempts))}))
+
 (defn load-run!
-  "Promise of `{:run run-or-nil :attempted-cloids #{cloid} :attempt-counts
-  {kind n}}` for `run-id`, read fresh from the journal. Rejects when the
-  journal cannot be read."
+  "Promise of `read-journal` for `run-id`, read fresh from the journal.
+  Rejects when the journal cannot be read."
   ([run-id] (load-run! run-id {}))
   ([run-id opts]
    (-> (idb/get-all-json-strict! idb/strategies-journal-store opts)
-       (.then (fn [rows]
-                {:run (journaled-run rows run-id)
-                 :attempted-cloids (attempted-cloids rows run-id)
-                 :attempt-counts (attempt-counts rows run-id)})))))
+       (.then (fn [rows] (read-journal rows run-id))))))
 
 (defn decode-run-rows-with-requests
   "`decode-run-rows`, with every run carrying its committed kill-switch
-  request, so a reload never forgets a Flatten whose run commit did not land."
+  request and the orders that were tried without an answer, so a reload never
+  forgets a Flatten whose run commit did not land or an order that may exist."
   [rows]
   (let [decoded (decode-run-rows rows)]
-    (assoc decoded :runs (into {} (map (fn [[id _]] [id (journaled-run rows id)])) (:runs decoded)))))
+    (assoc decoded :runs (into {}
+                               (map (fn [[id _]]
+                                      (let [{:keys [run] :as journaled} (read-journal rows id)]
+                                        [id (attempts/with-attempts run journaled)])))
+                               (:runs decoded)))))
 
 (defn load-runs!
   "Promise of `{:runs {run-id run} :unreadable [record-id ...]}`. Rejects when

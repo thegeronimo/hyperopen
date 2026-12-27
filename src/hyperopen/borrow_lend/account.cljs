@@ -4,11 +4,16 @@
   maximum amount for each modal operation. Pure functions of app state."
   (:require [clojure.string :as str]
             [hyperopen.account.context :as account-context]
+            [hyperopen.account.requests :as account-requests]
             [hyperopen.borrow-lend.model :as model]
             [hyperopen.domain.trading.core :as trading-core]
             [hyperopen.utils.parse :as parse-utils]))
 
 (def ^:private default-wei-decimals 8)
+
+(def ^:private lending-token-names
+  "The lending tokens by spot token index, for the time before spotMeta loads."
+  {0 "USDC" 150 "HYPE" 197 "UBTC" 268 "USDT0" 360 "USDH"})
 
 (defn- finite? [x] (and (number? x) (js/isFinite x)))
 
@@ -32,6 +37,12 @@
   [state]
   (account-context/effective-account-address state))
 
+(defn request-under-way?
+  "True while the open dialog, or one that was closed since, waits for its answer."
+  [state]
+  (or (true? (get-in state [:borrow-lend-ui :modal :submitting?]))
+      (account-requests/under-way? state :borrow-lend)))
+
 (defn portfolio-margin?
   [state]
   (trading-core/portfolio-margin-abstraction? (get-in state [:account :abstraction-raw])))
@@ -52,6 +63,7 @@
 (defn token-symbol
   [state token]
   (or (some-> (token-meta state token) (as-> t (or (:name t) (get t "name"))))
+      (get lending-token-names token)
       (str "Token " token)))
 
 (defn- wei-decimals

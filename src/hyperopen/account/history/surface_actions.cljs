@@ -95,17 +95,21 @@
   (let [open? (boolean (get-in state [:account-info :positions :filter-open?]))]
     [[:effects/save [:account-info :positions :filter-open?] (not open?)]]))
 
-(defn set-positions-direction-filter [_state direction-filter]
+(defn set-positions-direction-filter [state direction-filter]
   (let [direction* (normalize-positions-direction-filter direction-filter)]
-    [[:effects/save-many [[[:account-info :positions :direction-filter] direction*]
-                          [[:account-info :positions :filter-open?] false]]]]))
+    [[:effects/save-many (cond-> [[[:account-info :positions :direction-filter] direction*]
+                                  [[:account-info :positions :filter-open?] false]]
+                           (get-in state [:account-info :positions :expanded-risk])
+                           (conj [[:account-info :positions :expanded-risk] nil]))]]))
 
-(defn set-account-info-coin-search [_state tab search-value]
+(defn set-account-info-coin-search [state tab search-value]
   (let [tab* (history-shared/normalize-account-info-tab tab)
         search* (history-shared/normalize-coin-search-value search-value)]
     (case tab*
       :positions
-      [[:effects/save [:account-info :positions :coin-search] search*]]
+      (cond-> [[:effects/save [:account-info :positions :coin-search] search*]]
+        (get-in state [:account-info :positions :expanded-risk])
+        (conj [:effects/save [:account-info :positions :expanded-risk] nil]))
 
       :open-orders
       [[:effects/save [:account-info :open-orders :coin-search] search*]]

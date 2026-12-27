@@ -59,7 +59,8 @@
      (assoc (if (= arity 2)
               (position-reduce/from-position-row row)
               (position-reduce/from-position-row row anchor))
-            :locale (get-in state [:ui :locale]))]
+            :locale (get-in state [:ui :locale])
+            :charged-account {:owner nil :vault nil})]
     [[:positions-ui :tpsl-modal] (position-tpsl/default-modal-state)]
     [[:positions-ui :margin-modal] (position-margin/default-modal-state)]]])
 

@@ -55,6 +55,15 @@
   (testing "the live region stays mounted with no message"
     (is (some? (hiccup/find-by-data-role (panel (state-with [] {:enabled? false})) "vol-ladder-status-message")))))
 
+(deftest the-focus-goes-with-a-ladder-that-has-left-test
+  (let [html (panel (state-with (for [id ["g1" "g2"]]
+                                  (assoc (response (sent-grid) #{}) :grid-id id))))
+        cards (rows html)]
+    (is (= #{"g1" "g2"} (set (map #(get-in % [1 :data-grid-id]) cards))))
+    (is (= (map #(get-in % [1 :data-grid-id]) cards)
+           (map #(get-in % [1 :replicant/key]) cards))
+        "It does not pass to the one that moves up.")))
+
 (deftest live-row-test
   (let [html (panel (state-with [(response (sent-grid) #{})]))
         t (text html)

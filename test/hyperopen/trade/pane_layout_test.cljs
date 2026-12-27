@@ -34,6 +34,20 @@
   (is (= 192 (:account-height (panes/sizes short-window {})))
       "a short window keeps the 192 px panel it has today"))
 
+(deftest an-open-risk-detail-has-a-taller-default-test
+  (let [detail-open {:account-info {:selected-tab :positions
+                                    :positions {:risk? true :expanded-risk "BTC"}}}
+        roomy (panes/on-page desktop detail-open)
+        cramped (panes/on-page short-window detail-open)
+        height #(:account-height (panes/sizes %1 %2))]
+    (is (= desktop (panes/on-page desktop {})))
+    (is (= 436 (height roomy {})))
+    (is (= 320 (height cramped {})))
+    (is (= {} (after roomy {:account-share 0.3} (panes/sizes roomy {})))
+        "dragged back to that default, nothing stays saved")
+    (is (= (height desktop {:account-share 0.3}) (height roomy {:account-share 0.3}))
+        "a height the trader chose stays")))
+
 (deftest drag-moves-one-pane-by-the-pointer-test
   (is (= (assoc defaults :book-width 412)
          (panes/drag desktop defaults :book -132 40)))

@@ -83,7 +83,7 @@
 
 (defn- gas-fix
   [{:keys [hyperevm-moves-blocked-message]} state modal]
-  (let [{:keys [status error]} (:transfer-gas-topup modal)
+  (let [{:keys [status error same-again?]} (:transfer-gas-topup modal)
         status* (let [status (as-keyword status)]
                   (if (contains? #{:submitting :sent :failed} status) status :idle))
         spot-hype (some->> (hype-token state) (transfer-balances/spot-available-text state))
@@ -111,7 +111,7 @@
                          (str "From your " (transfer-balances/display-amount spot-hype)
                               " HYPE on Spot · no network switch · a few seconds")
                          "From your HYPE on Spot · no network switch · a few seconds"))
-     :disabled? (boolean (or busy? reason))
+     :disabled? (boolean (or busy? reason (false? same-again?)))
      :reason reason}))
 
 (def capability-retry-label

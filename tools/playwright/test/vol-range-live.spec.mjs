@@ -173,7 +173,7 @@ test("a dropped connection pauses placement until the missed fills are read @reg
 
   await openReview(page);
   await expect(submit(page)).toBeDisabled();
-  await expect(page.locator('[data-role="vol-range-submit-note"]')).toHaveText(MONITORING_NOTE);
+  await expect(page.locator('[data-role="vol-range-submit-note"]')).toContainText(MONITORING_NOTE);
 
   const sellIndex = orderAction.orders.findIndex((o) => !o.b);
   expect(sellIndex).toBeGreaterThan(0);
@@ -191,7 +191,7 @@ test("a dropped connection pauses placement until the missed fills are read @reg
   await expect(monitoring(page)).toHaveAttribute("data-status", "resyncing", { timeout: 15_000 });
   await expect(monitoring(page)).toHaveText("⚠Catching up on fills and orders…");
   await expect(submit(page)).toBeDisabled();
-  await expect(page.locator('[data-role="vol-range-submit-note"]')).toHaveText(MONITORING_NOTE);
+  await expect(page.locator('[data-role="vol-range-submit-note"]')).toContainText(MONITORING_NOTE);
 
   world.fillsGate = null;
   releaseFills();

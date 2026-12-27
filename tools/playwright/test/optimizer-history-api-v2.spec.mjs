@@ -1,6 +1,10 @@
 import { expect, test } from "../support/guarded_test.mjs";
 import { visitRoute, waitForIdle } from "../support/hyperopen.mjs";
-import { seedOptimizerMarkets } from "../support/optimizer_state.mjs";
+import {
+  isLegacyOptimizerHistoryRequest,
+  keyword,
+  seedOptimizerMarkets
+} from "../support/optimizer_state.mjs";
 
 test("optimizer history API v2 loads rows without legacy history fanout @regression", async ({ page }) => {
   test.setTimeout(90_000);
@@ -106,7 +110,7 @@ test("optimizer history API v2 loads rows without legacy history fanout @regress
     if (request.method() === "POST") {
       try {
         const payload = request.postDataJSON();
-        if (payload?.type === "candleSnapshot" || payload?.type === "fundingHistory") {
+        if (isLegacyOptimizerHistoryRequest(payload)) {
           legacyHistoryRequests.push(payload);
         }
       } catch {
@@ -122,7 +126,7 @@ test("optimizer history API v2 loads rows without legacy history fanout @regress
   await seedOptimizerMarkets(page, [
     {
       key: "perp:ETH",
-      "market-type": "perp",
+      "market-type": keyword("perp"),
       coin: "ETH",
       symbol: "ETH-USDC",
       name: "Ether"
@@ -275,7 +279,7 @@ test("optimizer history API v2 uses aligned returns when point rows are sparse @
     if (request.method() === "POST") {
       try {
         const payload = request.postDataJSON();
-        if (payload?.type === "candleSnapshot" || payload?.type === "fundingHistory") {
+        if (isLegacyOptimizerHistoryRequest(payload)) {
           legacyHistoryRequests.push(payload);
         }
       } catch {
@@ -291,14 +295,14 @@ test("optimizer history API v2 uses aligned returns when point rows are sparse @
   await seedOptimizerMarkets(page, [
     {
       key: "perp:ETH",
-      "market-type": "perp",
+      "market-type": keyword("perp"),
       coin: "ETH",
       symbol: "ETH-USDC",
       name: "Ether"
     },
     {
       key: "perp:BTC",
-      "market-type": "perp",
+      "market-type": keyword("perp"),
       coin: "BTC",
       symbol: "BTC-USDC",
       name: "Bitcoin"

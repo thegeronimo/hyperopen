@@ -109,9 +109,10 @@
      :pending-subscription (:pending-subscription
                             @#'hyperopen.wallet.address-watcher/address-watcher-state)}))
 
-(defn- latest-effective-transition
+(defn- pending-effective-transition
   [states]
-  (some-> (expected-effective-transitions states) last vector))
+  (when-let [transitions (seq (expected-effective-transitions states))]
+    [[(first (first transitions)) (second (last transitions))]]))
 
 (deftest address-change-listener-transition-matrix-tracks-effective-account-across-modes-test
   (doseq [{:keys [label old-mode new-mode expected]} [{:label "connected -> spectate"
@@ -156,7 +157,7 @@
     (is (:pass? result)
         (pr-str (dissoc result :result)))))
 
-(deftest address-change-listener-replays-latest-pending-effective-transition-after-websocket-connect-test
+(deftest address-change-listener-replays-pending-effective-transitions-as-one-after-websocket-connect-test
   (let [mode-gen (gen/elements [:disconnected
                                 :connected-a
                                 :connected-b
@@ -169,7 +170,7 @@
           (let [states (mapv lifecycle-state modes)
                 {:keys [calls pending-subscription]}
                 (replayed-pending-transitions-for-states states)]
-            (and (= (or (latest-effective-transition states) [])
+            (and (= (or (pending-effective-transition states) [])
                     calls)
                  (nil? pending-subscription))))
         result (tc/quick-check 120 property)]

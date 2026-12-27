@@ -2,6 +2,7 @@
   (:require [clojure.string :as str]
             [hyperopen.portfolio.optimizer.application.current-portfolio :as current-portfolio]
             [hyperopen.portfolio.optimizer.application.history-loader.api-v2.sparse-lane :as sparse-lane]
+            [hyperopen.portfolio.optimizer.application.holdings-readiness :as holdings-readiness]
             [hyperopen.portfolio.optimizer.application.setup-readiness :as setup-readiness]
             [hyperopen.portfolio.optimizer.application.universe-candidates :as universe-candidates]
             [hyperopen.portfolio.optimizer.application.universe-duplicates :as universe-duplicates]
@@ -491,14 +492,22 @@
                                 instrument)
        "pending"))
 
+(defn- holdings-load-held-up?
+  "True while a load of the holdings into an edited draft would do nothing,
+  because the value of the account is not known yet. An untouched draft says
+  that it is loading."
+  [state draft]
+  (not (or (optimizer-defaults/untouched-draft? draft)
+           (holdings-readiness/draft-fillable? state false))))
+
 (defn- no-importable-holdings?
-  "True when the account snapshot HAS arrived but a holdings import would add
+  "True when the holdings HAVE arrived but importing them would add
   nothing — perp exposures always import; spot exposures import only when the
   draft's constraints include spot assets. Without this fact the empty state
   keeps promising \"holdings load automatically\" (and the Load-my-holdings
   button keeps no-oping) with zero feedback on a positionless account."
   [state]
-  (let [arrived? (:perp? (current-portfolio/holdings-sources-signature state))
+  (let [arrived? (holdings-readiness/arrived? state)
         include-spot? (true? (get-in state
                                      (conj contracts/draft-constraints-path
                                            :include-spot?)))
@@ -617,6 +626,7 @@
                             (not= :all quote-filter))
       :universe-source (or (get-in draft [:metadata :universe-source])
                            (when (seq universe) {:kind :custom}))
+      :holdings-load-held-up? (holdings-load-held-up? state draft)
       :no-importable-holdings? (when (empty? universe)
                                  (no-importable-holdings? state))})))
 

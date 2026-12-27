@@ -1,6 +1,7 @@
 (ns hyperopen.wallet.core
   (:require [clojure.string :as str]
             [hyperopen.wallet.agent-lockbox :as agent-lockbox]
+            [hyperopen.wallet.agent-runtime.state-projection :as agent-state]
             [hyperopen.wallet.agent-session :as agent-session]
             [hyperopen.wallet.provider-registry :as provider-registry]))
 
@@ -152,11 +153,20 @@
               :error nil
               :providers (:providers wallet-state)
               :selected-provider-id (:selected-provider-id wallet-state)
-              :agent (agent-session/default-agent-state :storage-mode storage-mode
-                                                        :local-protection-mode local-protection-mode
-                                                        :passkey-supported? passkey-supported?)}))))
+              :agent (agent-state/in-place-of
+                      (agent-session/default-agent-state :storage-mode storage-mode
+                                                         :local-protection-mode local-protection-mode
+                                                         :passkey-supported? passkey-supported?)
+                      (:agent wallet-state))}))))
+
+(defn- asked-about-the-key?
+  "True while the wallet or the passkey is asked about the trading key."
+  [{:keys [agent]}]
+  (contains? #{:approving :unlocking} (:status agent)))
 
 (defn set-connected!
+  "Notes that `addr` is connected. When it is connected already and is being asked about
+  its trading key, the question stays open, so that its answer still counts."
   [store addr & {:keys [notify-connected?]
                  :or {notify-connected? false}}]
   (swap! store update-in [:wallet]
@@ -182,9 +192,14 @@
                            :address addr
                            :connecting? false
                            :error nil})
-                   (assoc :agent (persisted-session->agent-state persisted
-                                                                 storage-mode
-                                                                 local-protection-mode))
+                   (assoc :agent (if (and (= previous-address* next-address*)
+                                          (asked-about-the-key? wallet-state))
+                                   (:agent wallet-state)
+                                   (agent-state/in-place-of
+                                    (persisted-session->agent-state persisted
+                                                                    storage-mode
+                                                                    local-protection-mode)
+                                    (:agent wallet-state))))
                    (assoc-in [:agent :passkey-supported?] passkey-supported?))))))
   (when notify-connected?
     (notify-connected! store addr)))

@@ -5,6 +5,7 @@
             [hyperopen.portfolio.optimizer.application.current-portfolio :as current-portfolio]
             [hyperopen.portfolio.optimizer.application.history-loader.api-v2 :as history-api-v2]
             [hyperopen.portfolio.optimizer.application.history-prefetch :as history-prefetch]
+            [hyperopen.portfolio.optimizer.application.holdings-readiness :as holdings-readiness]
             [hyperopen.portfolio.optimizer.application.universe-candidates :as universe-candidates]
             [hyperopen.portfolio.optimizer.application.universe-duplicates :as universe-duplicates]
             [hyperopen.portfolio.optimizer.application.view-model.universe-search :as universe-search]
@@ -511,11 +512,9 @@
         (common/save-draft-path-values path-values))
       [])))
 
-(defn set-portfolio-optimizer-universe-from-current
-  [state]
-  (let [draft (get-in state contracts/draft-path)
-        untouched? (optimizer-defaults/untouched-draft? draft)
-        state (cond-> state
+(defn- universe-from-current-effects
+  [state untouched?]
+  (let [state (cond-> state
                 untouched? (assoc-in contracts/draft-path
                                      (optimizer-defaults/default-draft)))
         snapshot (current-portfolio/current-portfolio-snapshot state)
@@ -565,6 +564,14 @@
           prefetch-plan))
       [])))
 
+(defn set-portfolio-optimizer-universe-from-current
+  [state]
+  (let [untouched? (optimizer-defaults/untouched-draft?
+                    (get-in state contracts/draft-path))]
+    (if (holdings-readiness/draft-fillable? state untouched?)
+      (universe-from-current-effects state untouched?)
+      [])))
+
 (defn auto-preseed-portfolio-optimizer-universe-from-current
   "Auto-seed the optimizer universe from the user's current holdings when they
   enter a fresh /optimize/new draft, so a returning user reaches a result without
@@ -574,11 +581,11 @@
 
   Fires only on the :optimize-new route and only while the draft is UNTOUCHED
   (absent, or still exactly default-draft), so it never clobbers a universe the
-  user has built or deliberately cleared. The underlying seed no-ops when the
-  holdings snapshot has not loaded yet; a cold direct page-load where data lands
-  after the route event is covered by the holdings-arrival watcher in
+  user has built or deliberately cleared. The underlying seed no-ops while the
+  holdings are on their way; a cold direct page-load where data lands after the
+  route event is covered by the holdings-arrival watcher in
   `infrastructure/draft-autosave`, which re-dispatches the restore-or-preseed
-  funnel on the data-arrival transition."
+  funnel once they have arrived."
   [state path]
   (let [route (portfolio-routes/parse-portfolio-route path)
         draft (get-in state contracts/draft-path)]

@@ -33,14 +33,13 @@
                    (is (= {:mode :unified
                            :abstraction-raw "portfolioMargin"}
                           snapshot))
-                   (is (= snapshot (:account @store)))
-                   (done)))
+                   (is (= snapshot (:account @store)))))
           (.catch (fn [err]
-                    (is false (str "Unexpected error: " err))
-                    (done)))
+                    (is false (str "Unexpected error: " err))))
           (.finally
             (fn []
-              (set! hyperopen.api.default/post-info! original-post-info)))))))
+              (set! hyperopen.api.default/post-info! original-post-info)))
+          (.then (fn [_] (done)))))))
 
 (deftest fetch-user-abstraction-maps-classic-modes-test
   (async done
@@ -61,14 +60,13 @@
                    (is (= {:mode :classic
                            :abstraction-raw "default"}
                           snapshot))
-                   (is (= snapshot (:account @store)))
-                   (done)))
+                   (is (= snapshot (:account @store)))))
           (.catch (fn [err]
-                    (is false (str "Unexpected error: " err))
-                    (done)))
+                    (is false (str "Unexpected error: " err))))
           (.finally
             (fn []
-              (set! hyperopen.api.default/post-info! original-post-info)))))))
+              (set! hyperopen.api.default/post-info! original-post-info)))
+          (.then (fn [_] (done)))))))
 
 (deftest fetch-user-abstraction-maps-dex-abstraction-to-classic-mode-test
   (async done
@@ -89,14 +87,13 @@
                    (is (= {:mode :classic
                            :abstraction-raw "dexAbstraction"}
                           snapshot))
-                   (is (= snapshot (:account @store)))
-                   (done)))
+                   (is (= snapshot (:account @store)))))
           (.catch (fn [err]
-                    (is false (str "Unexpected error: " err))
-                    (done)))
+                    (is false (str "Unexpected error: " err))))
           (.finally
             (fn []
-              (set! hyperopen.api.default/post-info! original-post-info)))))))
+              (set! hyperopen.api.default/post-info! original-post-info)))
+          (.then (fn [_] (done)))))))
 
 (deftest fetch-user-abstraction-skips-stale-address-write-test
   (async done
@@ -119,11 +116,10 @@
                           snapshot))
                    (is (= {:mode :classic
                            :abstraction-raw nil}
-                          (:account @store)))
-                   (done)))
+                          (:account @store)))))
           (.catch (fn [err]
-                    (is false (str "Unexpected error: " err))
-                    (done)))
+                    (is false (str "Unexpected error: " err))))
           (.finally
             (fn []
-              (set! hyperopen.api.default/post-info! original-post-info)))))))
+              (set! hyperopen.api.default/post-info! original-post-info)))
+          (.then (fn [_] (done)))))))

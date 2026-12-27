@@ -1,6 +1,7 @@
 (ns hyperopen.registry.runtime
   (:require [nexus.registry :as nxr]
             [hyperopen.schema.runtime-registration-catalog :as runtime-registration-catalog]
+            [hyperopen.runtime.account-requests :as account-requests]
             [hyperopen.runtime.dispatch-errors :as dispatch-errors]
             [hyperopen.runtime.validation :as runtime-validation]))
 
@@ -25,9 +26,11 @@
   (doseq [[effect-id handler-key] (runtime-registration-catalog/effect-binding-rows)]
     (nxr/register-effect!
      effect-id
-     (runtime-validation/wrap-effect-handler
+     (account-requests/wrap-effect-handler
       effect-id
-      (require-handler handlers handler-key :effect effect-id)))))
+      (runtime-validation/wrap-effect-handler
+       effect-id
+       (require-handler handlers handler-key :effect effect-id))))))
 
 (defn register-actions!
   [handlers]

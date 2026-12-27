@@ -112,6 +112,33 @@
     (is (false?
          (get-in result [:state :portfolio :optimizer :draft :metadata :dirty?])))))
 
+(deftest a-draft-edited-during-the-calculation-stays-edited-test
+  (let [draft {:id "draft-1"
+               :name "Mine"
+               :universe [{:instrument-id "perp:BTC"} {:instrument-id "perp:ETH"}]
+               :constraints {:max-asset-weight 0.5}
+               :metadata {:dirty? true}}
+        started (:state (workflow/start-run
+                         {:state {:portfolio {:optimizer {:draft draft}}}
+                          :request {:scenario-id "draft-1"}
+                          :request-signature {:seed 1}
+                          :run-id "run-1"
+                          :computed-at-ms 100}))
+        dirty-after (fn [edit]
+                      (get-in (workflow/handle-worker-message
+                               {:state (update-in started [:portfolio :optimizer :draft] edit)
+                                :message {:id "run-1"
+                                          :type "optimizer-result"
+                                          :payload {:status :solved}}
+                                :computed-at-ms 400})
+                              [:state :portfolio :optimizer :draft :metadata :dirty?]))]
+    (is (false? (dirty-after identity)))
+    (is (true? (dirty-after #(update % :universe pop)))
+        "the result still holds the asset that was removed")
+    (is (true? (dirty-after #(assoc-in % [:constraints :max-asset-weight] 0.2))))
+    (is (false? (dirty-after #(assoc % :id "scn_1" :name "Saved" :status :saved)))
+        "saving it under a name is no edit")))
+
 (defn- solved-run-commands
   [{:keys [path run-scenario-id loaded-id]}]
   (let [state {:router {:path path}

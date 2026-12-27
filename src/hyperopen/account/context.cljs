@@ -23,6 +23,11 @@
 (def hyperevm-master-only-message
   "HyperEVM transfers are available for the master account only.")
 
+(def ^:private main-account-only-messages
+  {:send "Switch to your main account to send. Funds in a subaccount have to be transferred to it first."
+   :withdraw "Switch to your main account to withdraw. Funds in a subaccount have to be transferred to it first."
+   :vault-transfer "Switch to your main account to use vaults. Its money is the one that moves in and out of them."})
+
 (def hyperevm-connect-wallet-message
   "Connect your wallet to move funds.")
 
@@ -320,6 +325,15 @@
 
     :else
     nil))
+
+(defn main-account-only-message
+  "Why `request-kind`, which the exchange carries out for the main account whichever one is
+  selected, must not be made now, or nil. The screen shows the money of the selected
+  subaccount, so the main account would pay for what the user decided about another one."
+  [state request-kind]
+  (when (and (mutations-allowed? state)
+             (some? (exchange-vault-address state)))
+    (get main-account-only-messages request-kind)))
 
 (defn hyperevm-moves-blocked-message
   "Why HyperEVM moves are unavailable, or nil when they are allowed.

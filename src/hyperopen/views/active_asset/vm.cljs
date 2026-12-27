@@ -1,5 +1,7 @@
 (ns hyperopen.views.active-asset.vm
-  (:require [clojure.string :as str]
+  (:require [hyperopen.config :as config]
+            [hyperopen.position-risk.volatility :as vol]
+            [clojure.string :as str]
             [hyperopen.active-asset.funding-policy :as funding-policy]
             [hyperopen.asset-selector.annotations :as annotations]
             [hyperopen.asset-selector.market-info :as market-info]
@@ -209,6 +211,7 @@
                            (funding-tooltip-open? tooltip-ui related-coins))]
     (cond-> {:active-asset active-asset
              :active-market active-market
+             :market-volatility (:market-volatility state)
              :active-assets (active-assets-state state active-asset active-market tooltip-open?)
              :asset-selector (asset-selector-state state active-asset)
              :perp-annotations (:perp-annotations state)
@@ -248,7 +251,9 @@
         related-coins (markets/coin-aliases active-asset active-market)
         tooltip-ui (get-in state [:funding-ui :tooltip] {})]
     (and (seq related-coins)
-         (funding-tooltip-open? tooltip-ui related-coins))))
+         (or (funding-tooltip-open? tooltip-ui related-coins)
+             (boolean (some #{(str "volatility-" active-asset)}
+                   [(:visible-id tooltip-ui) (:pinned-id tooltip-ui)]))))))
 
 (defn resolve-active-market [full-state active-asset]
   (let [projected-market (:active-market full-state)
@@ -279,6 +284,8 @@
 
 (defn active-asset-row-vm [ctx-data market dropdown-state full-state]
   (let [coin (or (:coin market) (:coin ctx-data))
+        volatility-coin (when config/MARKET_VOLATILITY
+                          (vol/market-coin (or (:active-asset full-state) coin) market))
         symbol-meta (annotations/header-metadata full-state coin)
         icon-market (cond-> (-> (or market {})
                                 (assoc :coin (or (:coin market) coin))
@@ -362,6 +369,13 @@
      :change-24h-pct change-24h-pct
      :volume-24h volume-24h
      :open-interest-usd open-interest-usd
+     :volatility-id (when volatility-coin (str "volatility-" coin))
+     :volatility-label (if (= :spot (:market-type market))
+                         (or (non-blank-text (:symbol market)) coin)
+                         volatility-coin)
+     :volatility (when (and volatility-coin (= volatility-coin (get-in full-state [:market-volatility :coin])))
+                   (:market-volatility full-state))
+     :tooltip funding-tooltip-ui
      :funding-rate funding-rate
      :countdown-text countdown-text
      :funding-tooltip-open? funding-tooltip-open?

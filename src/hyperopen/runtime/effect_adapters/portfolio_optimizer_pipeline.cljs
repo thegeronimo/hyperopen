@@ -1,5 +1,6 @@
 (ns hyperopen.runtime.effect-adapters.portfolio-optimizer-pipeline
-  (:require [hyperopen.portfolio.optimizer.application.pipeline-workflow :as workflow]
+  (:require [hyperopen.portfolio.optimizer.application.holdings-readiness :as holdings-readiness]
+            [hyperopen.portfolio.optimizer.application.pipeline-workflow :as workflow]
             [hyperopen.portfolio.optimizer.application.progress :as progress]))
 
 (defn- error-message
@@ -157,24 +158,36 @@
                               :percent (monotonic-percent! percent)
                               :detail (str completed "/" total " requests")})))))
 
-(defn- wait-for-history-load-idle!
-  [store {:keys [poll-ms timeout-ms]}]
+(defn- wait-while!
+  "Resolves once `waiting?` no longer holds for the state, or after `timeout-ms`:
+  with true if it still holds by then."
+  [store waiting? {:keys [poll-ms timeout-ms]}]
   (let [poll-ms (or poll-ms 50)
-        timeout-ms (or timeout-ms 30000)
         started-at-ms (.now js/Date)]
     (js/Promise.
-     (fn [resolve reject]
+     (fn [resolve _reject]
        (letfn [(tick []
                  (cond
-                   (not (workflow/selection-prefetch-loading? @store))
-                   (resolve true)
+                   (not (waiting? @store))
+                   (resolve false)
 
                    (> (- (.now js/Date) started-at-ms) timeout-ms)
-                   (reject (js/Error. "Timed out waiting for optimizer history prefetch to settle."))
+                   (resolve true)
 
                    :else
                    (js/setTimeout tick poll-ms)))]
          (tick))))))
+
+(defn- wait-for-history-load-idle!
+  [store {:keys [poll-ms timeout-ms]}]
+  (-> (wait-while! store
+                   workflow/selection-prefetch-loading?
+                   {:poll-ms poll-ms
+                    :timeout-ms (or timeout-ms 30000)})
+      (.then (fn [still-loading?]
+               (when still-loading?
+                 (throw (js/Error. "Timed out waiting for optimizer history prefetch to settle.")))
+               true))))
 
 (declare interpret-result!)
 
@@ -202,6 +215,24 @@
                 (workflow/after-history-loaded {:state @store
                                                 :run-id run-id}))))))
 
+(defn- wait-for-holdings-then-run!
+  [{:keys [holdings-poll-ms holdings-wait-ms history-idle-poll-ms history-idle-timeout-ms]
+    :as env}
+   store run-id]
+  (-> (wait-while! store
+                   #(workflow/holdings-awaited? % run-id)
+                   {:poll-ms holdings-poll-ms
+                    :timeout-ms (or holdings-wait-ms holdings-readiness/wait-limit-ms)})
+      (.then (fn [_]
+               (interpret-result!
+                env
+                store
+                (workflow/after-holdings-wait
+                 {:state @store
+                  :run-id run-id
+                  :history-idle-poll-ms history-idle-poll-ms
+                  :history-idle-timeout-ms history-idle-timeout-ms}))))))
+
 (defn- interpret-command!
   [{:keys [request-run! history-idle-poll-ms history-idle-timeout-ms] :as env} store command]
   (case (:command/type command)
@@ -210,6 +241,9 @@
 
     :optimizer.workflow/load-history
     (load-history-then-run! env store (:run-id command))
+
+    :optimizer.workflow/wait-for-holdings
+    (wait-for-holdings-then-run! env store (:run-id command))
 
     :optimizer.workflow/wait-for-history-idle
     (-> (wait-for-history-load-idle!

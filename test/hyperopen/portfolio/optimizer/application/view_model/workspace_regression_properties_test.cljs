@@ -6,6 +6,7 @@
             [hyperopen.portfolio.optimizer.application.setup-readiness :as setup-readiness]
             [hyperopen.portfolio.optimizer.application.view-model :as view-model]
             [hyperopen.portfolio.optimizer.application.view-model.workspace :as workspace]
+            [hyperopen.portfolio.optimizer.arrived-holdings :as arrived-holdings]
             [hyperopen.portfolio.optimizer.defaults :as optimizer-defaults]
             [hyperopen.test-support.hiccup :as hiccup]
             [hyperopen.views.portfolio.optimize.setup-actions :as setup-actions]
@@ -22,8 +23,7 @@
   (gen/hash-map :route-kind (gen/elements [:optimize-new :optimize-scenario :optimize-index])
                 :draft (gen/elements [:absent :default :custom-source])
                 :account (gen/elements [:none :wallet :spectate])
-                :perp-snapshot? gen/boolean
-                :spot-balances? gen/boolean))
+                :missing-parts (gen/vector (gen/elements arrived-holdings/awaited-parts) 0 3)))
 
 (defn- route-for
   [route-kind]
@@ -33,8 +33,11 @@
     :optimize-index {:kind :optimize-index}))
 
 (defn- scenario-state
-  [{:keys [draft account perp-snapshot? spot-balances?]}]
-  (cond-> {:router {:path "/portfolio/optimize/new"}}
+  [{:keys [draft account missing-parts]}]
+  (cond-> (reduce arrived-holdings/without-part
+                  (arrived-holdings/with-arrived-holdings
+                   {:router {:path "/portfolio/optimize/new"}})
+                  missing-parts)
     (= :wallet account)
     (assoc :wallet {:address wallet-address})
 
@@ -49,21 +52,22 @@
     (assoc-in [:portfolio :optimizer :draft]
               (assoc-in (optimizer-defaults/default-draft)
                         [:metadata :universe-source]
-                        {:kind :custom :omitted []}))
-
-    perp-snapshot?
-    (assoc :webdata2 {:clearinghouseState {:marginSummary {:accountValue "1000"}
-                                           :assetPositions []}})
-
-    spot-balances?
-    (assoc :spot {:clearinghouse-state {:balances [{:coin "USDC" :total "25" :hold "0"}]}})))
+                        {:kind :custom :omitted []}))))
 
 (defn- expected-waiting-on-holdings?
-  [{:keys [route-kind draft account perp-snapshot?]}]
+  [{:keys [route-kind draft account missing-parts]}]
   (and (= :optimize-new route-kind)
        (contains? #{:absent :default} draft)
        (not= :none account)
-       (not perp-snapshot?)))
+       (boolean (seq missing-parts))))
+
+(defn- expected-held-up-load?
+  "True when a load of the holdings into a draft with changes has to wait for
+   the value of the account."
+  [{:keys [draft account missing-parts]}]
+  (and (= :custom-source draft)
+       (not= :none account)
+       (boolean (some #{:account-type :spot-balances :base-perps} missing-parts))))
 
 (deftest empty-universe-reason-is-holdings-loading-exactly-while-the-seed-waits-property-test
   (let [result (tc/quick-check
@@ -129,11 +133,15 @@
 (def ^:private holdings-wait-copy
   "Waiting for your holdings snapshot — the universe fills itself when account data arrives.")
 
+(def ^:private held-up-copy
+  "Available once your account has loaded")
+
 (deftest every-setup-surface-names-the-holdings-wait-exactly-while-it-lasts-property-test
   (let [result (tc/quick-check
                 100
                 (prop/for-all [scenario scenario-gen]
                   (let [waiting? (expected-waiting-on-holdings? scenario)
+                        held-up? (expected-held-up-load? scenario)
                         model (view-model/workspace-model (scenario-state scenario)
                                                           (route-for (:route-kind scenario)))
                         {:keys [status run-button universe-panel universe-loading-block
@@ -149,6 +157,9 @@
                          (= waiting? (= "true" (:data-active use-current-attrs)))
                          (= waiting? (contains? use-current-strings "My holdings"))
                          (= (not waiting?) (contains? use-current-strings "Load my holdings"))
+                         (= held-up? (:disabled use-current-attrs))
+                         (= held-up? (contains? use-current-strings held-up-copy))
+                         (= (when held-up? held-up-copy) (:title use-current-attrs))
                          (= waiting? (contains? use-current-strings
                                                 "Refresh the universe from your current holdings"))
                          (= waiting? (contains? summary-card "Loading holdings…"))

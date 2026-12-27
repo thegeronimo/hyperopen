@@ -7,7 +7,8 @@
   response type, an unfamiliar entry shape, or a CLOID that does not match the
   leg at its index leaves the affected legs `:unknown` for reconciliation by
   their original identities."
-  (:require [clojure.string :as str]))
+  (:require [clojure.string :as str]
+            [hyperopen.api.trading.cancel-request :as cancel-request]))
 
 (defn- non-blank [x]
   (let [s (cond (string? x) x (some? x) (str x) :else nil)]
@@ -108,15 +109,9 @@
              :summary (summarize results)
              :diagnostic nil}))))))
 
-(def ^:private missing-order-patterns
-  ["already canceled" "already cancelled" "never placed" "or filled" "order was never placed"])
-
-(defn missing-order-text?
-  "A cancel error that means the order is no longer resting. It is NOT proof
-  of non-placement or of cancellation: the order may have filled (spec 8.6)."
-  [text]
-  (let [t (str/lower-case (or text ""))]
-    (boolean (some #(str/includes? t %) missing-order-patterns))))
+(def missing-order-text?
+  "See `cancel-request/missing-order-text?` (spec 8.6)."
+  cancel-request/missing-order-text?)
 
 (defn normalize-cancel-response
   "Per-order cancel outcomes for `targets` ({:oid ...} or {:cloid ...} in wire

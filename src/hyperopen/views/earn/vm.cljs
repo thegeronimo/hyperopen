@@ -302,7 +302,8 @@
 
 (defn modal-vm
   [state reserves-by-token health]
-  (let [{:keys [open? kind token amount max? submitting? error]} (get-in state [:borrow-lend-ui :modal])]
+  (let [{:keys [open? kind token amount max? error]} (get-in state [:borrow-lend-ui :modal])
+        submitting? (bl-account/request-under-way? state)]
     (when (and open? kind (some? token))
       (let [reserve (get reserves-by-token token)
             symbol (bl-account/token-symbol state token)
@@ -360,8 +361,8 @@
          :above-kink? (model/above-kink? (:utilization reserve))
          :pm-note (when pm? "Portfolio margin accounts borrow automatically, so manual borrow is off. You can still repay.")
          :error (or error (when over? (bl-account/over-max-message kind)))
-         :submitting? (true? submitting?)
-         :submit-disabled? (or (true? submitting?) over? (and (not max?) (not (pos? parsed))))
+         :submitting? submitting?
+         :submit-disabled? (or submitting? over? (and (not max?) (not (pos? parsed))))
          :cta (cond submitting? "Submitting…"
                     max? (str (label kind) " all " symbol)
                     (pos? parsed) (str (label kind) " " (format-amount parsed) " " symbol)

@@ -8,6 +8,7 @@
             [hyperopen.portfolio.optimizer.application.view-model :as view-model]
             [hyperopen.test-support.hiccup :as hiccup]
             [hyperopen.views.portfolio.optimize.execution-order-table :as order-table]
+            [hyperopen.views.portfolio.optimize.execution-run-text :as run-text]
             [hyperopen.views.portfolio.optimize.execution-shared :as shared]
             [hyperopen.views.portfolio.optimize.execution-tab :as execution-tab]
             [hyperopen.views.portfolio.optimize.format :as opt-format]))
@@ -218,7 +219,7 @@
            rows (status-rows statuses)
            rail (#'execution-tab/health-rail model rows)
            tag (hiccup/node-text (#'execution-tab/status-tag phase))
-           sub (#'execution-tab/subtitle phase)
+           sub (run-text/subtitle phase rows)
            rail-label (phase-status-label rail)
            note-title (health-note-title rail)
            cells (map (fn [row]

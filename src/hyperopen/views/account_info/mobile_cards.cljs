@@ -102,6 +102,7 @@
            expanded?
            toggle-actions
            summary-items
+           summary-label
            detail-content
            card-classes
            button-classes
@@ -122,14 +123,21 @@
                        "pt-1"
                        "text-trading-text-secondary"]}
          (chevron-icon expanded?)]]
-    [:div {:class card-classes
+    [:div {:class (cond-> card-classes summary-label (into ["grid" "grid-cols-1"]))
            :data-role data-role}
      [:button {:type "button"
-               :class button-classes
-               :aria-expanded (boolean expanded?)
+               :class (cond-> button-classes summary-label (into ["col-start-1" "row-start-1" "focus-visible:ring-inset" "focus-visible:ring-1"]))
+               :aria-label summary-label
+               :aria-expanded (if summary-label (str (boolean expanded?)) (boolean expanded?))
                :on {:click toggle-actions}}
-      (into [:div {:class summary-grid-classes}]
-            (concat summary-items [chevron-node]))]
+      (when-not summary-label
+        (into [:div {:class summary-grid-classes}]
+              (concat summary-items [chevron-node])))]
+     (when summary-label
+       (into [:div {:class (into summary-grid-classes
+                                 ["relative" "col-start-1" "row-start-1" "px-3.5" "py-3"
+                                  "pointer-events-none" "[&_button]:pointer-events-auto"])}]
+             (concat summary-items [chevron-node])))
      (when expanded?
        [:div {:class expanded-container-classes}
         detail-content])]))

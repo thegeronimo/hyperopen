@@ -67,11 +67,15 @@
     :prices-by-id {"perp:BTC" 100}
     :fee-bps-by-id {"perp:BTC" 4.5}}))
 
+(defn- rejected-run
+  [plan]
+  {:rows (mapv #(assoc % :status :failed) (:rows plan))})
+
 (deftest restage-blocks-rows-that-fall-under-the-minimum-and-scales-costs-test
   (let [plan (execution/build-execution-plan {:scenario-id "scn_restage"
                                               :rebalance-preview (btc-preview 1000 0.015)
                                               :execution-assumptions {:default-order-type :market}})
-        restaged (execution/build-restaged-plan plan {:rows []} 0.5)
+        restaged (execution/build-restaged-plan plan (rejected-run plan) 0.5)
         row (first (:rows restaged))]
     (is (= :ready (get-in plan [:rows 0 :status])))
     (is (= [:blocked :below-min-notional] ((juxt :status :reason) row)))
@@ -79,7 +83,7 @@
   (let [plan (execution/build-execution-plan {:scenario-id "scn_restage"
                                               :rebalance-preview (btc-preview 1000 0.04)
                                               :execution-assumptions {:default-order-type :market}})
-        restaged (execution/build-restaged-plan plan {:rows []} 0.5)
+        restaged (execution/build-restaged-plan plan (rejected-run plan) 0.5)
         row (first (:rows restaged))]
     (is (= :ready (:status row)))
     (is (near? 20 (get-in row [:cost :notional-usd])))

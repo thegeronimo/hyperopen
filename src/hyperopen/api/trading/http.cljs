@@ -7,23 +7,38 @@
 (def exchange-url "https://api.hyperliquid.xyz/exchange")
 (def info-url "https://api.hyperliquid.xyz/info")
 
+(defn- json-request
+  [body]
+  {:method "POST"
+   :headers {"Content-Type" "application/json"}
+   :body (js/JSON.stringify (clj->js body))})
+
 (defn json-post! [url body]
-  (js/fetch url
-            (clj->js {:method "POST"
-                      :headers {"Content-Type" "application/json"}
-                      :body (js/JSON.stringify (clj->js body))})))
+  (js/fetch url (clj->js (json-request body))))
+
+(defn abortable-json-post! [url body signal]
+  (js/fetch url (clj->js (assoc (json-request body) :signal signal))))
+
+(defn- unreadable-body
+  [error-text]
+  (with-meta {:status "err"
+              :error error-text}
+    {::unreadable? true}))
+
+(defn unreadable-body?
+  "True for the stand-in that `parse-text-body` returns for a body that is not JSON."
+  [parsed]
+  (true? (::unreadable? (meta parsed))))
 
 (defn parse-text-body
   [raw status]
   (let [raw* (some-> raw str str/trim)]
     (if (str/blank? raw*)
-      {:status "err"
-       :error (str "HTTP " status)}
+      (unreadable-body (str "HTTP " status))
       (try
         (js->clj (js/JSON.parse raw*) :keywordize-keys true)
         (catch :default _
-          {:status "err"
-           :error raw*})))))
+          (unreadable-body raw*))))))
 
 (defn parse-json! [resp]
   (let [parse-response-promise
@@ -42,15 +57,6 @@
                     {:boundary :api-trading/parse-json}))
                  parsed)))))
 
-(defn nonce-error-response? [resp]
-  (let [text (-> (or (:error resp)
-                     (:response resp)
-                     (:message resp)
-                     "")
-                 str
-                 str/lower-case)]
-    (str/includes? text "nonce")))
-
 (defn response-error-text
   [resp]
   (-> (or (:error resp)
@@ -58,6 +64,15 @@
           (:message resp)
           "")
       str))
+
+(defn nonce-error-response? [resp]
+  (str/includes? (str/lower-case (response-error-text resp)) "nonce"))
+
+(defn duplicate-nonce-response?
+  "The exchange has seen this very request before."
+  [resp]
+  (and (nonce-error-response? resp)
+       (str/includes? (str/lower-case (response-error-text resp)) "duplicate")))
 
 (defn missing-api-wallet-response?
   [resp]
@@ -117,7 +132,7 @@
   ([action nonce signature]
    (post-signed-action! action nonce signature {}))
   ([action nonce signature options]
-   (let [{:keys [vault-address expires-after]} options
+   (let [{:keys [vault-address expires-after signal]} options
          payload (cond-> {:action action
                           :nonce nonce
                           :signature signature}
@@ -128,7 +143,9 @@
           [[:signedActions (keyword (str (:type action)))]
            [:signedActions :default]]
           payload)
-         (json-post! exchange-url payload)))))
+         (if signal
+           (abortable-json-post! exchange-url payload signal)
+           (json-post! exchange-url payload))))))
 
 (defn post-info!
   [body]

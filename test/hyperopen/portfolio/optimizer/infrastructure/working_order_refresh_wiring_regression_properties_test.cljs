@@ -7,6 +7,7 @@
             [hyperopen.order.effects :as order-effects]
             [hyperopen.platform :as platform]
             [hyperopen.portfolio.optimizer.contracts :as contracts]
+            [hyperopen.portfolio.optimizer.fixtures :as fixtures]
             [hyperopen.portfolio.optimizer.infrastructure.deferred-watchers
              :as deferred-watchers]
             [hyperopen.portfolio.optimizer.infrastructure.working-order-refresh
@@ -125,6 +126,7 @@
         refreshes (atom [])
         outcome-by-asset (zipmap (map second plan-coins) outcomes)]
     (-> (with-redefs [portfolio-optimizer-adapters/*now-ms* (fn [] 1000)
+                      portfolio-optimizer-adapters/*request-open-orders!* fixtures/nothing-open!
                       portfolio-optimizer-adapters/*submit-order!*
                       (fn [_store _address action]
                         (let [asset-id (order-asset-id action)]

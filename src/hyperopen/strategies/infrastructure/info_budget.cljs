@@ -11,7 +11,9 @@
   tokens and refills at `refill-per-minute`, so Strategies spends at most
   1000 weight in any minute and two thirds of the limit once the burst is
   gone, leaving the rest to the screens. Acquisitions are served in order,
-  so a full snapshot of about a hundred markets takes several minutes.
+  so a full snapshot of about a hundred markets takes several minutes. Only
+  the reads that an order waits for go first (`acquire-first!`): behind a few
+  replays they would take so long that the order is no longer sent.
 
   Weights follow Hyperliquid's documentation: `l2Book` 2; `candleSnapshot` 20
   plus one per 60 candles returned; everything else these reads use 20."
@@ -39,16 +41,13 @@
 (defn- refilled
   [{:keys [tokens at-ms]} now]
   (if (number? at-ms)
-    {:tokens (min capacity (+ tokens (* (- now at-ms) (/ refill-per-minute minute-ms))))
+    {:tokens (min capacity (+ tokens (* (max 0 (- now at-ms)) (/ refill-per-minute minute-ms))))
      :at-ms now}
     {:tokens tokens :at-ms now}))
 
 (defn new-bucket
   []
   (atom {:tokens capacity :at-ms nil}))
-
-(defonce ^:private bucket (new-bucket))
-(defonce ^:private queue (atom (js/Promise.resolve nil)))
 
 (defn- take!
   [bucket weight now-ms wait!]
@@ -62,25 +61,40 @@
         (reset! bucket state)
         (.then (wait! ms) (fn [_] (take! bucket weight now-ms wait!)))))))
 
+(defn- take-in-turn!
+  [bucket queue weight now-ms wait!]
+  (let [p (.then @queue (fn [_] (take! bucket weight now-ms wait!)))]
+    (reset! queue p)
+    p))
+
+(defn acquirers
+  "`{:acquire! :acquire-first!}` over one new bucket. Both take a weight and resolve
+  once it is available. `:acquire!` serves in the order of the calls,
+  `:acquire-first!` does not wait for the calls before. Tests may give `:now-ms` (a
+  function) and `:wait!` (ms -> promise)."
+  [{:keys [now-ms wait!] :or {now-ms #(platform/now-ms) wait! delay!}}]
+  (let [bucket (new-bucket)
+        queue (atom (js/Promise.resolve nil))]
+    {:acquire! #(take-in-turn! bucket queue % now-ms wait!)
+     :acquire-first! #(take! bucket % now-ms wait!)}))
+
+(defonce ^:private shared (acquirers {}))
+
 (defn acquirer
-  "An acquire function over its own bucket and queue, for tests:
-  `(acquire! weight)` resolves once the weight is available. `opts` may give
-  `:now-ms` (a function) and `:wait!` (ms -> promise)."
+  "The `:acquire!` of new `acquirers`: `(acquire! weight)` resolves once the
+  weight is available."
   ([] (acquirer {}))
-  ([{:keys [now-ms wait!] :or {now-ms platform/now-ms wait! delay!}}]
-   (let [bucket (new-bucket)
-         queue (atom (js/Promise.resolve nil))]
-     (fn [weight]
-       (let [p (.then @queue (fn [_] (take! bucket weight now-ms wait!)))]
-         (reset! queue p)
-         p)))))
+  ([opts] (:acquire! (acquirers opts))))
 
 (defn acquire!
   "Resolve once `weight` is available in the shared Strategies budget."
   [weight]
-  (let [p (.then @queue (fn [_] (take! bucket weight platform/now-ms delay!)))]
-    (reset! queue p)
-    p))
+  ((:acquire! shared) weight))
+
+(defn acquire-first!
+  "As `acquire!`, without waiting for the reads that were asked for before."
+  [weight]
+  ((:acquire-first! shared) weight))
 
 (defn unbudgeted
   "An acquire function that never waits, for callers that read through their

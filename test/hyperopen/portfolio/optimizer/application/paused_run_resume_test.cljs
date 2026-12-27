@@ -56,7 +56,7 @@
     (is (= [:skipped :already-filled] ((juxt :status :reason) (get by-id "perp:A")))))
   (testing "the Resume action sends the held-back row"
     (let [ledger (workflow/execution-ledger {:scenario-id "scn"} 1 2 [filled paused])
-          state (-> {}
+          state (-> {:wallet {:agent {:status :ready}}}
                     (assoc-in contracts/execution-modal-path {:plan {:rows [filled paused] :summary {}}})
                     (assoc-in contracts/execution-history-path [ledger]))
           effects (execution-actions/resume-portfolio-optimizer-execution state)

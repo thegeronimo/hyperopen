@@ -153,6 +153,9 @@
     (not passkey-capable?)
     "This browser does not support passkey-locked trading."
 
+    (= :approving agent-status)
+    "Finish enabling trading before changing passkey protection."
+
     (and passkey-enabled? (= :locked agent-status))
     "Unlock trading before turning off passkey protection."
 
@@ -177,6 +180,7 @@
   (boolean
    (or (not remember-session?)
        (not passkey-capable?)
+       (= :approving agent-status)
        (and passkey-enabled?
             (#{:locked :unlocking} agent-status)))))
 

@@ -1,5 +1,6 @@
 (ns hyperopen.views.portfolio.vm.benchmarks
   (:require [hyperopen.views.portfolio.vm.benchmarks.computation :as computation]
+            [hyperopen.views.portfolio.vm.benchmarks.market-signature :as market-signature]
             [hyperopen.views.portfolio.vm.benchmarks.selector :as selector]))
 
 (def market-type-token selector/market-type-token)
@@ -14,9 +15,9 @@
 (def benchmark-vault-row? selector/benchmark-vault-row?)
 (def eligible-vault-benchmark-rows selector/eligible-vault-benchmark-rows)
 (def build-vault-benchmark-selector-options selector/build-vault-benchmark-selector-options)
-(def mix-benchmark-markets-hash selector/mix-benchmark-markets-hash)
-(def benchmark-market-signature selector/benchmark-market-signature)
-(def benchmark-markets-signature selector/benchmark-markets-signature)
+(def mix-benchmark-markets-hash market-signature/mix-benchmark-markets-hash)
+(def benchmark-market-signature market-signature/benchmark-market-signature)
+(def benchmark-markets-signature market-signature/benchmark-markets-signature)
 (def build-benchmark-selector-options selector/build-benchmark-selector-options)
 (def normalize-benchmark-search-query selector/normalize-benchmark-search-query)
 (def benchmark-option-matches-search? selector/benchmark-option-matches-search?)

@@ -80,6 +80,11 @@
   [state grid]
   (grid-store/merge-grid-into-state state grid))
 
+(defn- write-grids!
+  "Every write of ladders to the store. `f` gets the state and returns it changed."
+  [store f]
+  (swap! store grid-store/noting-moves (platform/now-ms) f))
+
 (def ^:private background-ops #{:sync :reconcile-open :resync})
 
 (defn- record-last?
@@ -95,24 +100,26 @@
     (repair-replace/settle-preview! store (second busy-key) result))
   (when (contains? #{:replace-cancel :replace-confirm} op)
     (repair-replace/settle-update! store (second busy-key) result))
-  (swap! store (fn [state]
-                 (cond-> (-> state
-                             (put-grid grid)
-                             (grid-store/note-persisted result)
-                             (update-in [:vol-range :execution :busy] dissoc busy-key)
-                             (update-in [:vol-range :execution] merge
-                                        {:enabled? (gate/enabled?) :max-ladder-usdc (gate/max-ladder-usdc)}))
-                   (record-last? op result)
-                   (assoc-in [:vol-range :execution :last]
-                             (-> result
-                                 (select-keys [:status :errors :delivery :phase :error :counts :in-flight?
-                                               :update-started-at-ms])
-                                 (assoc :op op :grid-id (:grid-id grid) :at-ms (platform/now-ms))
-                                 (cond-> (= :place op)
-                                   (assoc :plan-id (get-in state [:vol-range :frozen-review :plan-id])
-                                          :replacement? (true? (:replacement? result))))
-                                 (cond-> (= :repair op)
-                                   (assoc :proposal-id (:proposal-id result)))))))))
+  (write-grids!
+   store
+   (fn [state]
+     (cond-> (-> state
+                 (put-grid grid)
+                 (grid-store/note-persisted result)
+                 (update-in [:vol-range :execution :busy] dissoc busy-key)
+                 (update-in [:vol-range :execution] merge
+                            {:enabled? (gate/enabled?) :max-ladder-usdc (gate/max-ladder-usdc)}))
+       (record-last? op result)
+       (assoc-in [:vol-range :execution :last]
+                 (-> result
+                     (select-keys [:status :errors :delivery :phase :error :counts :in-flight?
+                                   :update-started-at-ms])
+                     (assoc :op op :grid-id (:grid-id grid) :at-ms (platform/now-ms))
+                     (cond-> (= :place op)
+                       (assoc :plan-id (get-in state [:vol-range :frozen-review :plan-id])
+                              :replacement? (true? (:replacement? result))))
+                     (cond-> (= :repair op)
+                       (assoc :proposal-id (:proposal-id result)))))))))
 
 (def ^:private spot-mutating-ops
   "Operations that may send orders or cancels on the spot book. They bypass
@@ -248,14 +255,14 @@
                  (if-not ok?
                    {:status :journal-unavailable :error error}
                    (let [{:keys [campaigns closures]} (campaign/campaigns-for-account records account)]
-                     (swap! store #(-> (grid-store/merge-account-grids % account (jr/grids records nil))
-                                       (assoc-in [:vol-range :campaigns] campaigns)
-                                       (assoc-in [:vol-range :campaign-closures] closures)))
+                     (write-grids! store #(-> (grid-store/merge-account-grids % account (jr/grids records nil))
+                                              (assoc-in [:vol-range :campaigns] campaigns)
+                                              (assoc-in [:vol-range :campaign-closures] closures)))
                      (if (and account (contracts/supported-market? scope))
                        (ex/recover! deps {:scope scope :scope-key (contracts/scope-key scope)})
                        {:status :ok :grids []})))))
         (.then (fn [{:keys [grids] :as r}]
-                 (swap! store (fn [s] (reduce put-grid s grids)))
+                 (write-grids! store #(reduce put-grid % grids))
                  (dissoc r :grids))))))
 
 (defn- sync!
@@ -288,7 +295,7 @@
                              results
                              (.then (ex/reconcile! deps g)
                                     (fn [{:keys [grid] :as result}]
-                                      (swap! store #(-> % (put-grid grid) (grid-store/note-persisted result)))
+                                      (write-grids! store #(-> % (put-grid grid) (grid-store/note-persisted result)))
                                       (conj results result))))))))
             (js/Promise.resolve [])
             ids)))

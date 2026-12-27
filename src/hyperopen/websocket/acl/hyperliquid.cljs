@@ -75,7 +75,8 @@
                       (topic->tier topic-fast))]
       (if (and (string? topic-fast)
                (not validation-enabled?)
-               (= :market tier-fast))
+               (= :market tier-fast)
+               (not (contains? model/additive-market-topics topic-fast)))
         (let [envelope (model/make-domain-message-envelope
                          {:topic topic-fast
                           :tier tier-fast

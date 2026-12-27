@@ -1,6 +1,7 @@
 (ns hyperopen.views.trade-view.pane-resize
   "What the trade page's pane lines measure, move and save."
-  (:require [hyperopen.trade.pane-layout :as pane-layout]
+  (:require [hyperopen.system :as app-system]
+            [hyperopen.trade.pane-layout :as pane-layout]
             [hyperopen.views.trade-view.pane-marks :as pane-marks]
             [hyperopen.views.ui.pane-line-drag :as pane-line-drag]))
 
@@ -8,6 +9,11 @@
   [^js grid parity-id]
   (some-> (.querySelector grid (str "[data-parity-id='" parity-id "']"))
           (.getBoundingClientRect)))
+
+(defn- grid-geometry
+  [^js grid]
+  (pane-layout/on-page (pane-line-drag/box-geometry (.-parentElement grid))
+                       (some-> app-system/store deref)))
 
 (defn- on-screen-sizes
   [grid geometry saved]
@@ -27,7 +33,7 @@
    {:grid "[data-role='trade-grid']"
     :marks "[data-role='trade-pane-marks']"
     :drag-attribute "data-trade-pane-drag"
-    :geometry (fn [^js grid] (pane-line-drag/box-geometry (.-parentElement grid)))
+    :geometry grid-geometry
     :box-geometry pane-line-drag/box-geometry
     :saved #(get-in % [:trade-ui :panes])
     :on-screen on-screen-sizes

@@ -71,6 +71,12 @@
        (not (seq (get-in state [:asset-selector :favorites])))
        (not= :earn (get-in state [:account-info :selected-tab]))))
 
+(defn- spot-catalog-missing?
+  [state route]
+  (and (spot-catalog-route? route)
+       (nil? (get-in state [:spot :meta]))
+       (not (get-in state [:asset-selector :loading?]))))
+
 (defn spot-catalog-markets-needed?
   "True when `route` needs the full (spot-inclusive) catalog but its spot
    metadata has not loaded.
@@ -86,10 +92,23 @@
    dedupes the route-change bucket against the post-render idle bucket, while
    leaving a failed load retryable on the next route change."
   [state route]
-  (and (spot-catalog-route? route)
-       (nil? (get-in state [:spot :meta]))
-       (not (get-in state [:asset-selector :loading?]))
+  (and (spot-catalog-missing? state route)
        (not (guest-default-bootstrap-trade? state route))))
+
+(defn current-page-needs-spot-catalog?
+  [state]
+  (spot-catalog-markets-needed? state (current-route-path state)))
+
+(defn- account-change-needs-spot-catalog?
+  "True when an account arrives on a page that still lacks the full catalog.
+   At startup a restored wallet arrives before the startup list has loaded or
+   failed, and the check that follows that list covers it."
+  [state route]
+  (and (spot-catalog-missing? state route)
+       (not (portfolio-routes/portfolio-optimize-route? route))
+       (or (default-bootstrap-trade? state route)
+           (some? (get-in state [:asset-selector :loaded-phase]))
+           (some? (get-in state [:asset-selector :error])))))
 
 (defn current-route-refresh-effects
   [state new-address]
@@ -153,9 +172,7 @@
              (get-in state [:portfolio-ui :chart-tab])])
 
       (and new-address
-           (default-bootstrap-trade? state route)
-           (nil? (get-in state [:spot :meta]))
-           (not (get-in state [:asset-selector :loading?])))
+           (account-change-needs-spot-catalog? state route))
       (conj [:effects/fetch-asset-selector-markets {:phase :full}])
 
       (and new-address

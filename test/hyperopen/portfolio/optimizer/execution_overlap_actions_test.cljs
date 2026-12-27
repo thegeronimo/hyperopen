@@ -20,7 +20,7 @@
   {:wallet {:agent {:status :ready}}
    :orders {:open-orders-snapshot snapshot-rows}
    :portfolio {:optimizer
-               {:execution-modal (cond-> {:open? true :plan ready-plan}
+               {:execution-modal (cond-> {:open? true :phase :armed :plan ready-plan}
                                    selections (assoc :overlap-cancels selections))}}})
 
 (deftest confirm-auto-cancels-cloid-recognized-orders-across-reload-test

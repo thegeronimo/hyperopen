@@ -332,3 +332,31 @@
             (.catch (fn [err]
                       (is false (str "Unexpected error: " err))
                       (done))))))))
+
+(deftest rows-of-the-previous-account-are-dropped-test
+  (async done
+    (let [previous-address "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          next-address "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          row (fixtures/info-funding-row 1700003600000 "BTC" "-0.1250" "-10" "-0.0003")
+          change-account! (fn [answer]
+                            (let [store (atom (-> (fixtures/base-history-state previous-address)
+                                                  (assoc-in [:account-info :selected-tab] :funding-history)
+                                                  (assoc-in [:account-info :funding-history :request-id] 7)))
+                                  request (with-redefs [api/request-user-funding-history!
+                                                        (fn
+                                                          ([_address] (answer))
+                                                          ([_address _opts] (answer)))]
+                                            (history-effects/api-fetch-user-funding-history-effect nil store 7))]
+                              (swap! store assoc-in [:wallet :address] next-address)
+                              (let [after-change @store]
+                                (is (true? (get-in after-change [:account-info :funding-history :loading?])))
+                                (.then request
+                                       (fn [_]
+                                         (is (= (assoc-in after-change [:account-info :funding-history :loading?] false)
+                                                @store)
+                                             "the request has ended, and only that"))))))]
+      (-> (js/Promise.all
+           #js [(change-account! #(js/Promise.resolve [row]))
+                (change-account! #(js/Promise.reject (js/Error. "offline")))])
+          (.catch (fn [err] (is (nil? err))))
+          (.finally done)))))

@@ -222,6 +222,8 @@
                                 :maxLeverage 10})
                      (assoc-in (conj margin-rec-state/recs-path position-key)
                                {:status :ok
+                                :structural-sig (margin-rec-state/structural-sig
+                                                 {:szi szi :equity 12.5})
                                 :result {:status :ok
                                          :risk-level level
                                          :p-now p-now
@@ -262,6 +264,10 @@
                (= margin-rec-state/batch-path path)
                (false? (:open? value))))
         effects))
+
+(deftest the-generated-batches-contain-topups-test
+  (is (some (comp seq :submits actions/margin-rec-batch-plan batch-state)
+            (gen/sample batch-scenario-gen 100))))
 
 (deftest apply-batch-submits-only-when-trading-is-ready-property-test
   (let [result (tc/quick-check

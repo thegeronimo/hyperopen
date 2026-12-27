@@ -1,5 +1,5 @@
 (ns hyperopen.runtime.action-adapters.navigation-test
-  (:require [cljs.test :refer-macros [deftest is]]
+  (:require [cljs.test :refer-macros [deftest is testing]]
             [hyperopen.api-wallets.actions :as api-wallets-actions]
             [hyperopen.borrow-lend.actions :as borrow-lend-actions]
             [hyperopen.funding-comparison.actions :as funding-comparison-actions]
@@ -14,6 +14,10 @@
             [hyperopen.trade-modules :as trade-modules]
             [hyperopen.trading-indicators-modules :as trading-indicators-modules]
             [hyperopen.vaults.actions :as vault-actions]))
+
+(def ^:private full-catalog
+  "The state of a session whose full market list has already loaded."
+  {:spot {:meta {:tokens []}}})
 
 (deftest navigate-appends-vault-route-effects-after-route-projection-test
   (with-redefs [vault-actions/load-vault-route (fn [_state _path]
@@ -117,7 +121,7 @@
             [:effects/push-state "/subAccounts"]
             [:effects/load-route-module "/subAccounts"]
             [:effects/api-load-subaccounts]]
-           (navigation-adapters/navigate {} "/subAccounts")))))
+           (navigation-adapters/navigate full-catalog "/subAccounts")))))
 
 (deftest navigate-appends-portfolio-optimizer-route-effects-after-route-module-load-test
   (with-redefs [vault-actions/load-vault-route (fn [_state _path] [])
@@ -131,7 +135,7 @@
             [:effects/push-state "/portfolio/optimize/scn_route"]
             [:effects/load-route-module "/portfolio/optimize/scn_route"]
             [:effects/load-portfolio-optimizer-scenario "scn_route"]]
-           (navigation-adapters/navigate {} "/portfolio/optimize/scn_route")))))
+           (navigation-adapters/navigate full-catalog "/portfolio/optimize/scn_route")))))
 
 (deftest navigate-trade-route-loads-deferred-chart-module-test
   (with-redefs [vault-actions/load-vault-route (fn [_state _path] [])
@@ -146,7 +150,7 @@
             [:effects/push-state "/trade"]
             [:effects/load-trade-chart-module]
             [:effects/load-surface-module :account-surfaces]]
-           (navigation-adapters/navigate {} "/trade")))))
+           (navigation-adapters/navigate full-catalog "/trade")))))
 
 (deftest navigate-trade-route-loads-selected-lazy-account-tab-module-test
   (with-redefs [vault-actions/load-vault-route (fn [_state _path] [])
@@ -162,7 +166,8 @@
             [:effects/load-trade-chart-module]
             [:effects/load-surface-module :account-surfaces]
             [:effects/load-account-tab-module :positions]]
-           (navigation-adapters/navigate {:account-info {:selected-tab :positions}} "/trade")))))
+           (navigation-adapters/navigate (assoc full-catalog :account-info {:selected-tab :positions})
+                                         "/trade")))))
 
 (deftest navigate-trade-route-loads-indicator-runtime-when-active-indicators-exist-test
   (with-redefs [vault-actions/load-vault-route (fn [_state _path] [])
@@ -180,7 +185,8 @@
             [:effects/load-trade-chart-module]
             [:effects/load-trading-indicators-module]
             [:effects/load-surface-module :account-surfaces]]
-           (navigation-adapters/navigate {:chart-options {:active-indicators {:sma {:period 20}}}}
+           (navigation-adapters/navigate (assoc full-catalog
+                                                :chart-options {:active-indicators {:sma {:period 20}}})
                                          "/trade")))))
 
 (deftest navigate-trade-route-skips-account-surfaces-when-they-are-ready-or-loading-test
@@ -195,7 +201,7 @@
                 surface-modules/surface-loading? (constantly false)]
     (is (= [[:effects/save [:router :path] "/trade"]
             [:effects/push-state "/trade"]]
-           (navigation-adapters/navigate {} "/trade"))))
+           (navigation-adapters/navigate full-catalog "/trade"))))
   (with-redefs [vault-actions/load-vault-route (fn [_state _path] [])
                 funding-comparison-actions/load-funding-comparison-route (fn [_state _path] [])
                 api-wallets-actions/load-api-wallet-route (fn [_state _path] [])
@@ -207,7 +213,7 @@
                                                    (= :account-surfaces surface-id))]
     (is (= [[:effects/save [:router :path] "/trade"]
             [:effects/push-state "/trade"]]
-           (navigation-adapters/navigate {} "/trade")))))
+           (navigation-adapters/navigate full-catalog "/trade")))))
 
 (deftest navigate-entering-portfolio-loads-chart-benchmark-effects-test
   (with-redefs [borrow-lend-actions/load-borrow-lend-route (fn [_state _path] [])
@@ -232,8 +238,9 @@
              :interval :1h
              :bars 800]
             [:effects/api-fetch-vault-index]]
-           (navigation-adapters/navigate {:router {:path "/trade"}
-                                          :portfolio-ui {:chart-tab :returns}}
+           (navigation-adapters/navigate (assoc full-catalog
+                                                :router {:path "/trade"}
+                                                :portfolio-ui {:chart-tab :returns})
                                          "/portfolio")))))
 
 (deftest navigate-inside-portfolio-does-not-rebootstrap-portfolio-chart-test
@@ -248,8 +255,9 @@
               [:effects/save [:vaults-ui :list-loading?] true]
               [:effects/push-state "/portfolio"]
               [:effects/load-route-module "/portfolio"]]
-             (navigation-adapters/navigate {:router {:path "/portfolio"}
-                                            :portfolio-ui {:chart-tab :returns}}
+             (navigation-adapters/navigate (assoc full-catalog
+                                                  :router {:path "/portfolio"}
+                                                  :portfolio-ui {:chart-tab :returns})
                                            "/portfolio")))
       (is (= 0 @chart-bootstrap-calls)))))
 
@@ -262,9 +270,10 @@
             [:effects/push-state "/portfolio?spectate=0xabcdefabcdefabcdefabcdefabcdefabcdefabcd"]
             [:effects/load-route-module "/portfolio"]]
            (navigation-adapters/navigate
-            {:router {:path "/trade"}
-             :account-context {:spectate-mode {:active? true
-                                               :address "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd"}}}
+            (assoc full-catalog
+                   :router {:path "/trade"}
+                   :account-context {:spectate-mode {:active? true
+                                                     :address "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd"}})
             "/portfolio")))))
 
 (deftest navigate-to-trader-portfolio-suppresses-spectate-query-test
@@ -279,9 +288,10 @@
               [:effects/push-state trader-route]
               [:effects/load-route-module trader-route]]
              (navigation-adapters/navigate
-              {:router {:path "/leaderboard"}
-               :account-context {:spectate-mode {:active? true
-                                                 :address "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd"}}}
+              (assoc full-catalog
+                     :router {:path "/leaderboard"}
+                     :account-context {:spectate-mode {:active? true
+                                                       :address "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd"}})
               trader-route))))))
 
 (deftest navigate-satisfies-effect-order-contract-for-deferred-routes-test
@@ -372,3 +382,68 @@
                   (navigation-adapters/navigate
                    (assoc-in base [:portfolio-ui :account-info-tab] :positions)
                    "/portfolio")))))
+
+(def ^:private trader-route
+  "/portfolio/trader/0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+
+(defn- visitor-on-trade
+  "A visitor without a wallet whose startup list, the default perpetuals, has
+   loaded: Trade itself needs nothing more."
+  []
+  (let [btc {:key "perp:BTC" :coin "BTC" :market-type :perp}]
+    {:router {:path "/trade"}
+     :active-asset "BTC"
+     :active-market btc
+     :asset-selector {:phase :bootstrap
+                      :loaded-phase :bootstrap
+                      :loading? false
+                      :markets [btc]
+                      :market-by-key {"perp:BTC" btc}}}))
+
+(defn- market-list-requests
+  [state path]
+  (let [effects (navigation-adapters/navigate state path)]
+    (is (= effects
+           (effect-order-contract/assert-action-effect-order!
+            :actions/navigate effects {:phase :action-emission
+                                       :action-id :actions/navigate})))
+    (filterv #(= :effects/fetch-asset-selector-markets (first %)) effects)))
+
+(deftest leaving-trade-loads-the-markets-the-next-page-names-test
+  (doseq [path ["/earn" "/portfolio" trader-route "/subAccounts"
+                "/portfolio/optimize" "/portfolio/optimize/new"]]
+    (testing path
+      (is (= [[:effects/fetch-asset-selector-markets {:phase :full}]]
+             (market-list-requests (visitor-on-trade) path)))
+      (is (empty? (market-list-requests
+                   (-> (visitor-on-trade)
+                       (assoc-in [:spot :meta] {:tokens []})
+                       (assoc-in [:asset-selector :phase] :full))
+                   path))
+          "the full list is already here")
+      (is (empty? (market-list-requests
+                   (update (visitor-on-trade) :asset-selector assoc :loading? true :phase :full)
+                   path))
+          "one is already on its way")))
+  (testing "a failed load is asked for again on the next page"
+    (is (= 1 (count (market-list-requests
+                     (update (visitor-on-trade) :asset-selector assoc :error "429")
+                     "/earn"))))))
+
+(deftest pages-that-need-only-the-startup-list-do-not-load-more-test
+  (doseq [path ["/leaderboard" "/staking" "/vaults" "/api" "/referrals" "/funding-comparison"]]
+    (testing path
+      (is (empty? (market-list-requests (visitor-on-trade) path)))))
+  (testing "back to a default perpetual on Trade, still without a wallet"
+    (is (empty? (market-list-requests
+                 (assoc-in (visitor-on-trade) [:router :path] "/leaderboard")
+                 "/trade")))))
+
+(deftest entering-trade-with-an-account-loads-the-markets-it-may-hold-test
+  (is (= [[:effects/fetch-asset-selector-markets {:phase :full}]]
+         (market-list-requests
+          (-> (visitor-on-trade)
+              (assoc-in [:router :path] "/leaderboard")
+              (assoc :wallet {:connected? true
+                              :address "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}))
+          "/trade"))))

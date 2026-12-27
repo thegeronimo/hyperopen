@@ -35,7 +35,7 @@
           [:effects/push-state "/trade"]
           [:effects/load-trade-chart-module]
           [:effects/load-surface-module :account-surfaces]]
-         (actions/navigate-mobile-header-menu {} "/trade"))))
+         (actions/navigate-mobile-header-menu {:spot {:meta {:tokens []}}} "/trade"))))
 
 (deftest open-spectate-mode-mobile-header-menu-closes-before-opening-modal-test
   (let [bounds {:left 10 :top 20 :right 30 :bottom 40 :width 20 :height 20}
@@ -117,6 +117,17 @@
     (is (= []
            (when request-action
              (request-action state :plain))))))
+
+(deftest header-settings-passkey-toggle-waits-while-the-wallet-is-asked-test
+  (let [request-action (resolve-action 'request-agent-local-protection-mode-change)]
+    (doseq [[current-mode next-mode] [[:plain :passkey] [:passkey :plain]]]
+      (let [press (fn [status]
+                    (request-action {:wallet {:agent {:status status
+                                                      :storage-mode :local
+                                                      :local-protection-mode current-mode}}}
+                                    next-mode))]
+        (is (= [] (press :approving)))
+        (is (= [[:effects/set-agent-local-protection-mode next-mode]] (press :ready)))))))
 
 (deftest header-settings-toggle-actions-persist-bound-local-preferences-test
   (let [base-settings {:fill-alerts-enabled? true

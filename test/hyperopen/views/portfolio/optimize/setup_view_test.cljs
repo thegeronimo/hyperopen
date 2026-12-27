@@ -1,19 +1,19 @@
 (ns hyperopen.views.portfolio.optimize.setup-view-test
   (:require [cljs.test :refer-macros [deftest is testing]]
-            [hyperopen.views.portfolio-view :as portfolio-view]
+            [hyperopen.views.portfolio.optimize.view :as optimize-view]
             [hyperopen.views.portfolio.optimize.test-support
              :refer [change-actions click-actions collect-nodes collect-strings
                      input-actions node-by-role]]))
 
 (defn- portfolio-optimizer-setup-view
   [objective]
-  (portfolio-view/portfolio-view
+  (optimize-view/route-view
    {:router {:path "/portfolio/optimize/new"}
     :portfolio {:optimizer {:draft {:objective objective}}}}))
 
 (defn- portfolio-optimizer-setup-view-with-draft
   [draft]
-  (portfolio-view/portfolio-view
+  (optimize-view/route-view
    {:router {:path "/portfolio/optimize/new"}
     :portfolio {:optimizer {:draft draft}}}))
 
@@ -29,8 +29,8 @@
        (not (true? (get-in node [1 :disabled])))
        (some? (event-actions node))))
 
-(deftest portfolio-view-delegates-optimizer-new-route-to-setup-only-surface-test
-  (let [view-node (portfolio-view/portfolio-view
+(deftest optimizer-new-route-renders-setup-only-surface-test
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :wallet {:address "0x1111111111111111111111111111111111111111"}
                     :webdata2 {:clearinghouseState {:marginSummary {:accountValue "100"}}}})]
@@ -183,7 +183,7 @@
       (is (not (contains? strings "Fee Mode: Taker"))))))
 
 (deftest portfolio-optimizer-turnover-cap-toggle-disables-cap-input-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer {:draft {:constraints {:max-turnover nil}}}}})
         toggle (node-by-role view-node
@@ -305,7 +305,7 @@
     (is (contains? strings "Pin σ to a fixed level, max return at that σ"))))
 
 (deftest portfolio-optimizer-setup-route-shows-use-my-views-context-for-black-litterman-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer
                                 {:draft {:universe [{:instrument-id "perp:BTC"
@@ -388,7 +388,7 @@
            (click-actions run-button)))))
 
 (deftest portfolio-optimizer-equal-risk-with-black-litterman-demotes-views-editor-test
-  (let [view-node (portfolio-view/portfolio-view
+  (let [view-node (optimize-view/route-view
                    {:router {:path "/portfolio/optimize/new"}
                     :portfolio {:optimizer
                                 {:draft {:universe [{:instrument-id "perp:BTC"

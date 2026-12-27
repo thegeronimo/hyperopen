@@ -57,7 +57,8 @@
                                                                :perps-value 60
                                                                :cross-account-value 60
                                                                :unrealized-pnl 11})]
-    (let [state {:account {:mode :classic}
+    (let [state {:account {:mode :classic :abstraction-raw "default"}
+                 :spot {:clearinghouse-state {:balances []}}
                  :portfolio-ui {:summary-scope :all
                                 :summary-time-range :month}
                  :portfolio {:summary-by-key {:month {:pnlHistory [[1 10] [2 30] [3 15]]
@@ -117,7 +118,8 @@
                                                                :perps-value 200
                                                                :cross-account-value 200
                                                                :unrealized-pnl 0})]
-    (let [state {:account {:mode :unified}
+    (let [state {:account {:mode :unified :abstraction-raw "unifiedAccount"}
+                 :spot {:clearinghouse-state {:balances []}}
                  :portfolio-ui {:summary-scope :all
                                 :summary-time-range :month}
                  :portfolio {:summary-by-key {:month {:pnlHistory [[1 1] [2 1]]

@@ -21,14 +21,22 @@
              scenario-id
              (not= active-id scenario-id)))))
 
+(defn- draft-inputs
+  "The part of the draft that a calculation starts from."
+  [state]
+  (some-> (get-in state contracts/draft-path)
+          (dissoc :id :name :status :metadata)))
+
 (defn- start-run-state
-  [{:keys [run-id scenario-id request-signature started-at-ms]}]
-  {:status :running
-   :run-id run-id
-   :scenario-id scenario-id
-   :request-signature request-signature
-   :started-at-ms started-at-ms
-   :error nil})
+  [state {:keys [run-id scenario-id request-signature started-at-ms]}]
+  (let [inputs (draft-inputs state)]
+    (cond-> {:status :running
+             :run-id run-id
+             :scenario-id scenario-id
+             :request-signature request-signature
+             :started-at-ms started-at-ms
+             :error nil}
+      (some? inputs) (assoc :draft-inputs inputs))))
 
 (defn- duplicate-in-flight?
   [state last-run-request request-signature explicit-run-id?]
@@ -50,7 +58,8 @@
                              :run-id run-id*}]
       {:state (assoc-in state
                         contracts/run-state-path
-                        (start-run-state {:run-id run-id*
+                        (start-run-state state
+                                         {:run-id run-id*
                                           :scenario-id scenario-id
                                           :request-signature request-signature
                                           :started-at-ms started-at-ms}))
@@ -108,6 +117,12 @@
    :error nil
    :result payload})
 
+(defn- edited-since-start?
+  [state current-run]
+  (let [inputs (:draft-inputs current-run)]
+    (and (some? inputs)
+         (not= inputs (draft-inputs state)))))
+
 (defn- apply-worker-result
   [state id payload computed-at-ms]
   (if (stale-message? state id)
@@ -122,7 +137,8 @@
                         {:request-signature (:request-signature current-run)
                          :result payload
                          :computed-at-ms computed-at-ms})
-              (assoc-in contracts/draft-dirty-path false)
+              (cond-> (not (edited-since-start? state current-run))
+                (assoc-in contracts/draft-dirty-path false))
               (assoc-in contracts/refinement-active-path false)
               (update-in contracts/active-scenario-path
                          (fn [active-scenario]

@@ -1,7 +1,7 @@
 (ns hyperopen.views.portfolio.optimize.tracking-panel-test
   (:require [cljs.test :refer-macros [deftest is]]
             [clojure.string :as str]
-            [hyperopen.views.portfolio-view :as portfolio-view]))
+            [hyperopen.views.portfolio.optimize.view :as optimize-view]))
 
 (defn- node-children
   [node]
@@ -44,7 +44,7 @@
 
 (deftest executed-scenario-renders-tracking-panel-test
   (let [view-node
-        (portfolio-view/portfolio-view
+        (optimize-view/route-view
          {:router {:path "/portfolio/optimize/scn_track"}
           :portfolio-ui {:optimizer {:results-tab :tracking}}
           :portfolio {:optimizer
@@ -91,7 +91,7 @@
   (let [vault-address "0x2e23a36d1a9946f2adcb72da229395c66c9018ddd"
         vault-id (str "vault:" vault-address)
         view-node
-        (portfolio-view/portfolio-view
+        (optimize-view/route-view
          {:router {:path "/portfolio/optimize/scn_track"}
           :portfolio-ui {:optimizer {:results-tab :tracking}}
           :portfolio {:optimizer
@@ -124,7 +124,7 @@
 
 (deftest saved-scenario-renders-manual-tracking-enable-panel-test
   (let [view-node
-        (portfolio-view/portfolio-view
+        (optimize-view/route-view
          {:router {:path "/portfolio/optimize/scn_track"}
           :portfolio-ui {:optimizer {:results-tab :tracking}}
           :portfolio {:optimizer
@@ -145,7 +145,7 @@
 
 (deftest unsaved-computed-scenario-disables-manual-tracking-enable-test
   (let [view-node
-        (portfolio-view/portfolio-view
+        (optimize-view/route-view
          {:router {:path "/portfolio/optimize/scn_unsaved"}
           :portfolio-ui {:optimizer {:results-tab :tracking}}
           :portfolio {:optimizer

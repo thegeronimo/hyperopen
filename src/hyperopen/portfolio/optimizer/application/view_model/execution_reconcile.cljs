@@ -24,7 +24,8 @@
   - oid has fills + off-book    => :submitted (filled) + realized px/size
   - otherwise (no fills)        => row unchanged (:resting), exactly as today."
   (:require [hyperopen.portfolio.optimizer.application.execution :as execution]
-            [hyperopen.portfolio.optimizer.application.execution-carryover :as carryover]))
+            [hyperopen.portfolio.optimizer.application.execution-carryover :as carryover]
+            [hyperopen.portfolio.optimizer.application.execution-recovery :as execution-recovery]))
 
 (def ^:private fills-path [:orders :fills])
 
@@ -63,6 +64,18 @@
         (when (pos? total-sz)
           {:avg-px (/ notional total-sz) :filled-qty total-sz})))))
 
+(defn- as-working
+  "The row of an order that an earlier attempt of the run left working shows like that of
+  any other working order. Without an id there is nothing to follow it by."
+  [row]
+  (if (and (= :skipped (:status row))
+           (or (some? (execution/resting-oid row))
+               (some? (execution-recovery/running-twap-id row))))
+    (-> row
+        (dissoc :reason)
+        (assoc :status :resting))
+    row))
+
 (defn reconcile-row
   "Re-derive the DISPLAY status of one frozen ledger row from the live feeds. Returns the row
   unchanged unless it is :resting with a known oid that has live evidence. `ctx` is built once by
@@ -92,4 +105,4 @@
   [state rows]
   (let [ctx {:open-oids (carryover/known-open-oids state)
              :fills-by-oid (fills-by-oid state)}]
-    (mapv #(reconcile-row ctx %) (or rows []))))
+    (mapv #(reconcile-row ctx (as-working %)) (or rows []))))

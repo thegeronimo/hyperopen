@@ -62,6 +62,19 @@
     (is (= :checking (lifecycle/status g)))
     (is (= [c1 c2] (sort (lifecycle/status-lookup-ids g))))))
 
+(deftest an-order-the-exchange-rejected-is-not-checked-forever-test
+  (doseq [status ["rejected" "tickRejected"]]
+    (testing status
+      (let [g (evidence/apply-placement-delivery (grid) "op" {:delivery :unknown :error "timeout"} 2000)
+            g (evidence/apply-order-statuses g [{:id c1 :status status} {:id c2 :status status}] 6000)]
+        (is (= :rejected (get-in g [:legs c1 :placement-state])))
+        (is (= :terminal (get-in g [:legs c1 :order-state])))
+        (is (empty? (lifecycle/status-lookup-ids g)))
+        (is (not= :checking (lifecycle/status g))))))
+  (testing "a rejected status does not end an order the exchange had accepted"
+    (let [g (resting-response (grid))]
+      (is (= g (evidence/apply-order-statuses g [{:id "11" :status "rejected"}] 6000))))))
+
 (deftest accepted-legs-are-never-downgraded-and-terminal-legs-never-resurrected-test
   (let [g (resting-response (grid))
         g (evidence/apply-order-statuses g [{:id "11" :status "canceled"
@@ -72,6 +85,32 @@
         g (evidence/apply-orders-snapshot g stale)]
     (is (= :terminal (get-in g [:legs c1 :order-state])) "an older snapshot cannot resurrect it")
     (is (= :accepted (get-in g [:legs c1 :placement-state])))))
+
+(deftest ladders-that-need-attention-are-listed-first-test
+  (let [live (resting-response (grid))
+        delivered #(evidence/apply-placement-delivery (grid) "op" % 2000)
+        listed (fn [& grids]
+                 (map :grid-id (lifecycle/listed (map #(assoc %2 :grid-id %1 :created-at-ms %1)
+                                                      (range) grids))))]
+    (is (= [2 1 0] (listed live live live)) "the newest first")
+    (doseq [[why older] {"nobody knows whether it arrived"
+                         (delivered {:delivery :unknown :error "timeout"})
+                         "one side was refused"
+                         (delivered {:delivery :response
+                                     :leg-results [{:cloid c1 :oid "11" :placement-state :accepted
+                                                    :order-state :resting}
+                                                   {:cloid c2 :placement-state :rejected
+                                                    :order-state :terminal}]})
+                         "found on the exchange without a record of it"
+                         (assoc live :recovered? true)}]
+      (is (= [0 2 1] (listed older live live)) why))
+    (is (= [2 0] (listed live
+                         (evidence/apply-order-statuses
+                          live
+                          (for [id ["11" "12"]] {:id id :status "canceled"})
+                          6000)
+                         live))
+        "a closed one is not listed")))
 
 (deftest unrecognized-response-leaves-legs-unknown-test
   (let [g (evidence/apply-placement-delivery (grid) "op"

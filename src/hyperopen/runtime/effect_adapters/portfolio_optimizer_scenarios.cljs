@@ -7,7 +7,8 @@
             [hyperopen.portfolio.optimizer.application.scenario-workflow :as scenario-workflow]
             [hyperopen.portfolio.optimizer.contracts :as contracts]
             [hyperopen.portfolio.optimizer.defaults :as optimizer-defaults]
-            [hyperopen.portfolio.routes :as portfolio-routes]))
+            [hyperopen.portfolio.routes :as portfolio-routes]
+            [hyperopen.subaccounts.saved-selection :as saved-selection]))
 
 (defn- env-fn
   [env key]
@@ -385,22 +386,23 @@
           (.catch (fn [_err] nil)))
       (js/Promise.resolve nil))))
 
-(defn restore-portfolio-optimizer-draft-effect
-  "Restore the per-wallet persisted draft into an untouched /optimize/new draft,
-  or fall back to the holdings preseed when nothing was persisted. The persisted
-  draft always wins over the machine preseed, so this effect is the single funnel
-  both the route loader and the holdings-arrival watcher dispatch through. The
-  wallet's cached history bundle hydrates in parallel (either branch benefits)."
-  [env store _path]
-  (let [address (account-context/effective-account-address @store)
-        load-draft! (env-fn env :load-draft!)
+(defn- draft-restore-wanted?
+  "True while an optimizer page with an untouched draft is open and shows the
+  account of `address`."
+  [state address]
+  (and (portfolio-routes/portfolio-optimize-route? (get-in state [:router :path]))
+       (= address (account-context/effective-account-address state))
+       (optimizer-defaults/untouched-draft? (get-in state contracts/draft-path))))
+
+(defn- restore-draft-of!
+  [env store address]
+  (let [load-draft! (env-fn env :load-draft!)
         dispatch! (env-fn env :dispatch!)
-        note-restored! (or (env-fn env :note-restored!) (fn [_draft]))
-        untouched? (fn []
-                     (optimizer-defaults/untouched-draft?
-                      (get-in @store contracts/draft-path)))
+        note-restored! (or (env-fn env :note-restored!) (fn [_draft _address]))
+        wanted? (fn []
+                  (draft-restore-wanted? @store address))
         preseed! (fn []
-                   (when (untouched?)
+                   (when (wanted?)
                      (dispatch! store
                                 nil
                                 [[:actions/set-portfolio-optimizer-universe-from-current]]))
@@ -412,8 +414,8 @@
               (.then (fn [record]
                        (if (and (map? record)
                                 (map? (:draft record))
-                                (untouched?))
-                         (do (note-restored! (:draft record))
+                                (wanted?))
+                         (do (note-restored! (:draft record) address)
                              (dispatch! store
                                         nil
                                         [[:actions/hydrate-portfolio-optimizer-draft record]]))
@@ -424,3 +426,25 @@
           (js/Promise.resolve (preseed!)))]
     (-> (js/Promise.all #js [history-hydration draft-restore])
         (.then (fn [_] nil)))))
+
+(defn restore-portfolio-optimizer-draft-effect
+  "Restore the per-wallet persisted draft into an untouched /optimize/new draft,
+  or fall back to the holdings preseed when nothing was persisted. The persisted
+  draft always wins over the machine preseed, so this effect is the single funnel
+  both the route loader and the holdings-arrival watcher dispatch through. The
+  wallet's cached history bundle hydrates in parallel (either branch benefits).
+  Fills in nothing once the user has left the optimizer or another account is
+  shown. While a saved subaccount is about to replace the shown account it only
+  has the subaccounts loaded."
+  [env store _path]
+  (let [state @store
+        address (account-context/effective-account-address state)
+        saved-subaccount-pending? (or (env-fn env :saved-subaccount-pending?)
+                                      (constantly false))
+        pending? (saved-subaccount-pending? state address)]
+    (swap! store saved-selection/note-pending address pending?)
+    (if pending?
+      (do
+        ((env-fn env :dispatch!) store nil [[:effects/api-load-subaccounts]])
+        (js/Promise.resolve nil))
+      (restore-draft-of! env store address))))

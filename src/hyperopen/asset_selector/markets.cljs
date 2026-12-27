@@ -175,14 +175,8 @@
    HYPE/USDC), USDC-quoted pairs first."
   [market-by-key coin*]
   (when-let [base-token (market-index/base-coin-token coin*)]
-    (some->> (vals market-by-key)
-             (keep (fn [market]
-                     (let [candidate (market-index/spot-base-candidate market)]
-                       (when (= base-token (:base candidate))
-                         candidate))))
-             (sort-by :rank)
-             first
-             :market)))
+    (:market (get (market-index/cached-spot-market-base-index market-by-key)
+                  base-token))))
 
 (def spot-market-base-index
   "See `market-index/spot-market-base-index`." market-index/spot-market-base-index)
@@ -218,8 +212,8 @@
    the token also trades as a perp, so `resolve-market-by-coin` hands spot
    consumers the perp market (wrong instrument id, symbol, and mark source).
    This variant filters the candidate-key hits to spot markets and falls through
-   to the base-token spot scan (or to `base-index`, a `spot-market-base-index`
-   of the same catalog, when given)."
+   to the best spot market of that base token (from `base-index`, a
+   `spot-market-base-index` of the same catalog, when given)."
   ([market-by-key coin]
    (resolve-spot-market-by-coin market-by-key coin nil))
   ([market-by-key coin base-index]

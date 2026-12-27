@@ -378,7 +378,8 @@
            [:div.text-left (format-tp-sl o)]
            (when-not read-only?
              [:div.text-left
-              [:button {:class ["inline-flex"
+              [:button {:replicant/key (:oid o)
+                        :class ["inline-flex"
                                 "w-full"
                                 "justify-start"
                                 "bg-transparent"

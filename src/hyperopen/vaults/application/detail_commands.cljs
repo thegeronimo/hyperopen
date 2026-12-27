@@ -44,6 +44,12 @@
     [[:effects/api-fetch-vault-index-with-cache]
      [:effects/api-fetch-vault-summaries]]))
 
+(defn- market-catalog-fetch-effects
+  [state]
+  (if (= :full (get-in state [:asset-selector :phase]))
+    []
+    [[:effects/fetch-asset-selector-markets {:phase :full}]]))
+
 (defn- vault-benchmark-details-fetch-effects
   [state addresses]
   (->> addresses
@@ -376,7 +382,8 @@
                            [:vaults-ui :detail-returns-benchmark-suggestions-open?]
                            open?*]
         fetch-effects (if open?*
-                        (vault-list-metadata-fetch-effects state)
+                        (into (vault-list-metadata-fetch-effects state)
+                              (market-catalog-fetch-effects state))
                         [])]
     (into [projection-effect] fetch-effects)))
 

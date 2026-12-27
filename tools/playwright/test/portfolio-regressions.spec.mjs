@@ -8,6 +8,7 @@ import {
   waitForDebugBridge,
   waitForIdle
 } from "../support/hyperopen.mjs";
+import { isLegacyOptimizerHistoryRequest } from "../support/optimizer_state.mjs";
 
 const TRADER_ADDRESS = "0x3333333333333333333333333333333333333333";
 const SPECTATE_ADDRESS = "0x162cc7c861ebd0c06b3d72319201150482518185";
@@ -475,6 +476,49 @@ async function stubPortfolioLedgerRows(page, rows, observedRequests = []) {
   });
 }
 
+async function stubClassicAccountWithoutHoldings(page) {
+  const context = {
+    funding: "0",
+    openInterest: "1000",
+    prevDayPx: "500",
+    dayNtlVlm: "1000000",
+    oraclePx: "500",
+    markPx: "500",
+    midPx: "500",
+    impactPxs: ["500", "500"]
+  };
+  const perps = [{ name: "BTC", szDecimals: 5, maxLeverage: 40 }, { name: "ETH", szDecimals: 4, maxLeverage: 25 }];
+  const spotMeta = { tokens: [{ name: "USDC", index: 0, szDecimals: 8, weiDecimals: 8 }], universe: [] };
+  const answers = {
+    perpDexs: () => [null, { name: "xyz" }],
+    metaAndAssetCtxs: ({ dex }) => {
+      const universe = dex ? [] : perps;
+      return [{ universe, marginTables: [], collateralToken: 0 }, universe.map(() => context)];
+    },
+    spotMeta: () => spotMeta,
+    spotMetaAndAssetCtxs: () => [spotMeta, []],
+    webData2: () => ({ spotAssetCtxs: [] }),
+    outcomeMeta: () => ({ outcomes: [], questions: [] }),
+    userAbstraction: () => "default",
+    spotClearinghouseState: () => ({ balances: [] }),
+    clearinghouseState: () => ({ marginSummary: { accountValue: "0" }, assetPositions: [] })
+  };
+
+  await page.route("https://api.hyperliquid.xyz/info", async (route) => {
+    const payload = JSON.parse(route.request().postData() || "{}");
+    const answer = answers[payload.type];
+    if (!answer) {
+      await route.fallback();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(answer(payload))
+    });
+  });
+}
+
 function optimizerApiV2HistoryBundleResponse(payload, requestId = "rid-portfolio-prefetch") {
   const requestedIds = payload.instruments.map((instrument) => instrument.client_instrument_id);
   const baseByInstrument = {
@@ -776,7 +820,7 @@ async function putOptimizerVaultIndexCacheRecord(page, summaries) {
       "last-modified": cacheRecord["last-modified"]
     };
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("hyperopen-persistence", 7);
+      const request = indexedDB.open("hyperopen-persistence");
       request.onupgradeneeded = (event) => {
         const database = event.target.result;
         for (const storeName of storeNames) {
@@ -1022,7 +1066,7 @@ async function seedOptimizerMisalignedVaultHistory(page) {
 async function putOptimizerRecord(page, key, payload) {
   await page.evaluate(async ({ key, payload }) => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("hyperopen-persistence", 7);
+      const request = indexedDB.open("hyperopen-persistence");
       request.onupgradeneeded = (event) => {
         const database = event.target.result;
         if (!database.objectStoreNames.contains("portfolio-optimizer")) {
@@ -1096,7 +1140,7 @@ async function seedLegacyV6PersistenceDb(page) {
 async function readOptimizerRecord(page, key) {
   return await page.evaluate(async (recordKey) => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("hyperopen-persistence", 7);
+      const request = indexedDB.open("hyperopen-persistence");
       request.onsuccess = (event) => resolve(event.target.result);
       request.onerror = () => reject(request.error);
       request.onblocked = () => reject(new Error("IndexedDB open blocked"));
@@ -1119,7 +1163,7 @@ async function readOptimizerRecord(page, key) {
 async function readOptimizerKeys(page) {
   return await page.evaluate(async () => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open("hyperopen-persistence", 7);
+      const request = indexedDB.open("hyperopen-persistence");
       request.onsuccess = (event) => resolve(event.target.result);
       request.onerror = () => reject(request.error);
       request.onblocked = () => reject(new Error("IndexedDB open blocked"));
@@ -1593,6 +1637,7 @@ test("portfolio optimizer setup turnover cap switch disables and restores cap @r
 });
 
 test("portfolio optimizer From holdings seeds current exposure constraints @regression", async ({ page }) => {
+  await stubClassicAccountWithoutHoldings(page);
   await visitRoute(page, "/portfolio/optimize/new");
   await seedPortfolioWalletAddress(page, "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
   await waitForIdle(page, { quietMs: 800, timeoutMs: 8_000, pollMs: 50 });
@@ -1636,9 +1681,11 @@ test("portfolio optimizer From holdings seeds current exposure constraints @regr
   await expect(page.locator("[data-role='portfolio-optimizer-constraint-gross-max-input']"))
     .toHaveValue("2");
   await expect(page.locator("[data-role='portfolio-optimizer-constraint-net-min-input']"))
-    .toHaveValue("0.95");
+    .toHaveValue("1");
   await expect(page.locator("[data-role='portfolio-optimizer-constraint-net-max-input']"))
-    .toHaveValue("1.05");
+    .toHaveValue("1");
+  await expect(page.locator("[data-role='portfolio-optimizer-exposure-net-band-value']"))
+    .toHaveText("± 2.5% of gross");
   await expect(page.locator("[data-role='portfolio-optimizer-constraint-max-asset-weight-input']"))
     .toHaveValue("1.5");
   await expect(page.locator("[data-role='portfolio-optimizer-constraint-max-turnover-toggle']"))
@@ -2274,12 +2321,8 @@ test("portfolio optimizer selection prefetch requests API v2 history before run 
     }
 
     const payload = request.postDataJSON();
-    if (payload?.type === "candleSnapshot") {
-      legacyHistoryRequests.push(`${payload.type}:${payload.req?.coin}`);
-    }
-
-    if (payload?.type === "fundingHistory") {
-      legacyHistoryRequests.push(`${payload.type}:${payload.coin}`);
+    if (isLegacyOptimizerHistoryRequest(payload)) {
+      legacyHistoryRequests.push(`${payload.type}:${payload.req?.coin ?? payload.coin}`);
     }
 
     await route.continue();

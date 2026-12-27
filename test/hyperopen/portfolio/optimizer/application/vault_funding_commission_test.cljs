@@ -5,6 +5,7 @@
   (:require [cljs.test :refer-macros [deftest is testing]]
             [hyperopen.portfolio.optimizer.application.vault-funding.model :as model]
             [hyperopen.portfolio.optimizer.application.vault-funding.plan :as plan]
+            [hyperopen.portfolio.optimizer.application.vault-funding.run :as run]
             [hyperopen.portfolio.optimizer.contracts :as contracts]))
 
 (def ^:private owner "0x9999999999999999999999999999999999999999")
@@ -64,6 +65,13 @@
                                (conj contracts/ui-vault-funding-path :limits)
                                {:status :ready :by-address {va {:withdraw-fee 0.02}}}))]
       (is (= 980 (deposits f))))))
+
+(deftest a-run-knows-what-the-leader-keeps-test
+  (let [f (funding (state-with {:leader-commission 0.1
+                                :follower-state {:user owner :vault-equity 1000 :pnl 500}}))]
+    (is (= [[:withdraw 1000 50] [:deposit 950 nil]]
+           (map (juxt :kind :usd :commission) (run/rows-from-plan (:plan f))))
+        "what a plan has left is worked out from it")))
 
 (deftest an-unknown-profit-share-blocks-the-withdrawal-test
   (let [f (funding (state-with nil))]

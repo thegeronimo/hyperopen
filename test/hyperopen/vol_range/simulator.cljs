@@ -79,31 +79,37 @@
                                       :oid (:oid o) :cloid (:cloid o) :tid tid :fee "0" :feeToken "USDC"
                                       :builderFee "0" :crossed false :hash "0x0"}))))))
 
-(defn post-info [sim]
-  (fn [body _opts]
-    (js/Promise.resolve
-     (case (get body "type")
-       "spotClearinghouseState"
-       (let [{:keys [usdc base]} (holds sim)]
-         {:balances [{:coin "USDC" :total (:usdc @sim) :hold (ds usdc)}
-                     {:coin "SYN" :total (:base @sim) :hold (ds base)}]})
-       "frontendOpenOrders" (mapv order-row (open-orders sim))
-       "l2Book" (when-not (:book-down? @sim)
-                  (let [{:keys [bid ask]} (or (:book @sim) {:bid "79.99" :ask "80.01"})]
-                    {:coin coin :time (now sim) :levels [[{:px bid :sz "100" :n 1}] [{:px ask :sz "100" :n 1}]]}))
-       "orderStatus"
-       (let [id (get body "oid")
-             o (if (number? id) (get-in @sim [:orders id]) (order-by-cloid sim id))]
-         (if o
-           {:status "order" :order {:order (order-row o) :status (:status o) :statusTimestamp (now sim)}}
-           {:status "unknownOid"}))
-       "userFillsByTime"
-       (->> (:fills @sim)
-            (filter #(<= (get body "startTime") (:time %) (get body "endTime")))
-            (sort-by :time)
-            (take (or (:fills-page-limit @sim) 2000))
-            vec)
-       nil))))
+(defn- answer-info [sim body]
+  (js/Promise.resolve
+   (case (get body "type")
+     "spotClearinghouseState"
+     (let [{:keys [usdc base]} (holds sim)]
+       {:balances [{:coin "USDC" :total (:usdc @sim) :hold (ds usdc)}
+                   {:coin "SYN" :total (:base @sim) :hold (ds base)}]})
+     "frontendOpenOrders" (mapv order-row (open-orders sim))
+     "l2Book" (when-not (:book-down? @sim)
+                (let [{:keys [bid ask]} (or (:book @sim) {:bid "79.99" :ask "80.01"})]
+                  {:coin coin :time (now sim) :levels [[{:px bid :sz "100" :n 1}] [{:px ask :sz "100" :n 1}]]}))
+     "orderStatus"
+     (let [id (get body "oid")
+           o (if (number? id) (get-in @sim [:orders id]) (order-by-cloid sim id))]
+       (if o
+         {:status "order" :order {:order (order-row o) :status (:status o) :statusTimestamp (now sim)}}
+         {:status "unknownOid"}))
+     "userFillsByTime"
+     (->> (:fills @sim)
+          (filter #(<= (get body "startTime") (:time %) (get body "endTime")))
+          (sort-by :time)
+          (take (or (:fills-page-limit @sim) 2000))
+          vec)
+     nil)))
+
+(defn post-info
+  "Stands in for `post-info!`, with the arities it is called with."
+  [sim]
+  (fn
+    ([body] (answer-info sim body))
+    ([body _opts] (answer-info sim body))))
 
 (defn- apply-order-action! [sim action {:keys [reject-prices]}]
   {:status "ok"

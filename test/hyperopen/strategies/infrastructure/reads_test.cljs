@@ -4,7 +4,8 @@
             [hyperopen.strategies.catalog.weekend-reversal :as weekend]
             [hyperopen.strategies.application.sleeves :as sleeves]
             [hyperopen.strategies.infrastructure.info-budget :as budget]
-            [hyperopen.strategies.infrastructure.reads :as reads]))
+            [hyperopen.strategies.infrastructure.reads :as reads]
+            [hyperopen.test-support.exchange :as exchange]))
 
 (def meta-response
   [{:universe [{:name "xyz:NVDA" :szDecimals 3 :maxLeverage 10}
@@ -122,6 +123,59 @@
           (.then (fn [_]
                    (is (= 1 (count @waits)) "ten reads fit the 200-weight burst; the eleventh waits")
                    (is (= 1500 (first @waits)) "20 weight at 800 a minute")))
+          (.finally done)))))
+
+(deftest reads-that-an-order-waits-for-go-first-test
+  (async done
+    (let [clock (atom 0)
+          {:keys [acquire! acquire-first!]}
+          (budget/acquirers {:now-ms (fn [] @clock)
+                             :wait! (fn [ms]
+                                      (swap! clock + ms)
+                                      (js/Promise.resolve nil))})
+          served (atom [])
+          ask! (fn [label acquire weight]
+                 (.then (acquire weight) (fn [_] (swap! served conj label))))]
+      (-> (acquire! budget/capacity)
+          (.then (fn [_]
+                   (js/Promise.all #js [(ask! :replay acquire! budget/capacity)
+                                        (ask! :next-replay acquire! budget/capacity)
+                                        (ask! :order acquire-first! (:l2-book budget/weights))])))
+          (.then (fn [_]
+                   (is (= [:order :replay :next-replay] @served))))
+          (.finally done)))))
+
+(deftest an-order-waits-for-the-budget-of-the-app-but-not-for-its-queue-test
+  (async done
+    (-> (exchange/with-exchange
+         {}
+         (fn [{:keys [now]}]
+           (let [waits-for (fn [acquire! weight]
+                             (let [asked-at @now]
+                               (.then (acquire! weight) (fn [_] (- @now asked-at)))))]
+             (-> (budget/acquire! budget/capacity)
+                 (.then (fn [_]
+                          (js/Promise.all #js [(waits-for budget/acquire! budget/capacity)
+                                               (waits-for budget/acquire-first! (:l2-book budget/weights))])))
+                 (.then (fn [[replay order]]
+                          (is (<= 150 order 200) "2 weight at 800 a minute")
+                          (is (<= 15100 replay) "200 weight, and what the order took")))))))
+        (.finally done))))
+
+(deftest a-clock-that-is-set-back-does-not-hold-up-the-reads-test
+  (async done
+    (let [clock (atom 3600000)
+          waits (atom [])
+          acquire! (budget/acquirer {:now-ms (fn [] @clock)
+                                     :wait! (fn [ms]
+                                              (swap! waits conj ms)
+                                              (swap! clock + ms)
+                                              (js/Promise.resolve nil))})]
+      (-> (acquire! 100)
+          (.then (fn [_]
+                   (reset! clock 0)
+                   (acquire! 100)))
+          (.then (fn [_] (is (= [] @waits))))
           (.finally done)))))
 
 (deftest candle-weight-test

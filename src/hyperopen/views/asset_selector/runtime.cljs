@@ -1,17 +1,19 @@
 (ns hyperopen.views.asset-selector.runtime
-  (:require [hyperopen.asset-selector.list-metrics :as list-metrics]
-            [hyperopen.views.asset-selector.detachment :as detachment]
-            [hyperopen.asset-selector.query :as query]
+  (:require [hyperopen.asset-selector.query :as query]
+            [hyperopen.platform :as platform]
             [hyperopen.system :as app-system]
+            [hyperopen.views.asset-selector.detachment :as detachment]
+            [hyperopen.views.asset-selector.list-window :as list-window]
             [hyperopen.views.asset-selector.rows :as rows]
             [nexus.registry :as nxr]
             [replicant.dom :as r]))
 
-(def asset-list-full-render-threshold
-  1000)
+(def asset-list-window-state list-window/asset-list-window-state)
+(def asset-list-viewport-covered? list-window/asset-list-viewport-covered?)
+(def asset-list-window-covered? list-window/asset-list-window-covered?)
 
-(def asset-list-max-active-scroll-overscan-rows
-  120)
+(def asset-list-fill-step-timeout-ms
+  100)
 
 (def asset-list-scroll-settle-delay-ms
   120)
@@ -37,69 +39,6 @@
   [active?]
   (reset! asset-list-freeze-active* (boolean active?)))
 
-(defn asset-list-full-render?
-  [assets]
-  (<= (count assets) asset-list-full-render-threshold))
-
-(defn asset-list-window
-  [limit scroll-top full-render? overscan-rows]
-  (if full-render?
-    (query/virtual-window limit scroll-top limit)
-    (query/virtual-window limit
-                          scroll-top
-                          (or overscan-rows query/default-overscan-rows))))
-
-(defn asset-list-window-state
-  ([props scroll-top]
-   (asset-list-window-state props scroll-top nil))
-  ([{:keys [assets]} scroll-top overscan-rows]
-   (let [assets* (if (vector? assets) assets (vec assets))
-         total (count assets*)
-         limit total
-         full-render? (asset-list-full-render? assets*)
-         scroll-top* (query/normalize-scroll-top scroll-top)
-         visible-row-count (-> (/ list-metrics/viewport-height-px
-                                  list-metrics/row-height-px)
-                               js/Math.ceil
-                               int)
-         first-visible-row (-> (/ scroll-top* list-metrics/row-height-px)
-                               js/Math.floor
-                               int)
-         last-visible-row (-> (+ first-visible-row visible-row-count)
-                              (min limit)
-                              (max first-visible-row))]
-     {:total total
-      :limit limit
-      :scroll-top scroll-top*
-      :overscan-rows (if full-render?
-                       total
-                       (or overscan-rows query/default-overscan-rows))
-      :first-visible-row first-visible-row
-      :last-visible-row last-visible-row
-      :window (when (pos? total)
-                (asset-list-window limit scroll-top* full-render? overscan-rows))})))
-
-(defn asset-list-viewport-covered?
-  [current-window-state next-window-state]
-  (let [{:keys [start-index end-index]} (:window current-window-state)]
-    (and start-index
-         end-index
-         (<= start-index (:first-visible-row next-window-state))
-         (>= end-index (:last-visible-row next-window-state)))))
-
-(defn asset-list-window-covered?
-  [current-window-state next-window-state]
-  (let [current-start-index (get-in current-window-state [:window :start-index])
-        current-end-index (get-in current-window-state [:window :end-index])
-        next-start-index (get-in next-window-state [:window :start-index])
-        next-end-index (get-in next-window-state [:window :end-index])]
-    (and (number? current-start-index)
-         (number? current-end-index)
-         (number? next-start-index)
-         (number? next-end-index)
-         (<= current-start-index next-start-index)
-         (>= current-end-index next-end-index))))
-
 (defn asset-list-body
   ([assets selected-market-key highlighted-market-key favorites missing-icons loaded-icons render-limit scroll-top suppress-empty-state?]
    (asset-list-body assets
@@ -111,11 +50,12 @@
                     render-limit
                     scroll-top
                     suppress-empty-state?
-                    nil))
-  ([assets selected-market-key highlighted-market-key favorites missing-icons loaded-icons render-limit scroll-top suppress-empty-state? overscan-rows]
+                    nil
+                    (rows/row-store)))
+  ([assets selected-market-key highlighted-market-key favorites missing-icons loaded-icons _render-limit scroll-top suppress-empty-state? overscan-rows row-store]
    (let [assets* (if (vector? assets) assets (vec assets))
          total (count assets*)
-         full-render? (asset-list-full-render? assets*)]
+         full-render? (list-window/asset-list-full-render? assets*)]
      (if (zero? total)
        (if suppress-empty-state?
          [:div.py-8]
@@ -125,16 +65,16 @@
        (let [limit total
              scroll-top* (query/normalize-scroll-top scroll-top)
              {:keys [start-index end-index top-spacer-px bottom-spacer-px]}
-             (asset-list-window limit scroll-top* full-render? overscan-rows)
+             (list-window/asset-list-window limit scroll-top* full-render? overscan-rows)
              visible-assets (subvec assets* start-index end-index)
              rows* (mapv (fn [asset]
-                           ^{:key (:key asset)}
-                           (rows/asset-list-item asset
-                                                 (= selected-market-key (:key asset))
-                                                 (= highlighted-market-key (:key asset))
-                                                 favorites
-                                                 missing-icons
-                                                 loaded-icons))
+                           (rows/reusable-asset-list-item row-store
+                                                          asset
+                                                          (= selected-market-key (:key asset))
+                                                          (= highlighted-market-key (:key asset))
+                                                          favorites
+                                                          missing-icons
+                                                          loaded-icons))
                          visible-assets)]
          (into
            [:div {:style {:overflow-anchor "none"}}]
@@ -145,25 +85,26 @@
              (when (pos? bottom-spacer-px)
                [[:div {:style {:height (str bottom-spacer-px "px")}}]]))))))))
 
-(defn render-asset-list-body!
-  ([host-node props scroll-top]
-   (render-asset-list-body! host-node props scroll-top nil))
-  ([host-node {:keys [assets selected-market-key highlighted-market-key favorites missing-icons loaded-icons
-                      render-limit suppress-empty-state?]}
-    scroll-top
-    overscan-rows]
-   (when host-node
-     (r/render host-node
-               (asset-list-body assets
-                                selected-market-key
-                                highlighted-market-key
-                                favorites
-                                missing-icons
-                                loaded-icons
-                                render-limit
-                                scroll-top
-                                suppress-empty-state?
-                                overscan-rows)))))
+(defn- render-asset-list-body!
+  [host-node
+   {:keys [assets selected-market-key highlighted-market-key favorites missing-icons loaded-icons
+           render-limit suppress-empty-state?]}
+   scroll-top
+   overscan-rows
+   row-store]
+  (when host-node
+    (r/render host-node
+              (asset-list-body assets
+                               selected-market-key
+                               highlighted-market-key
+                               favorites
+                               missing-icons
+                               loaded-icons
+                               render-limit
+                               scroll-top
+                               suppress-empty-state?
+                               overscan-rows
+                               row-store))))
 
 (defn asset-list-now-ms []
   (if (exists? js/performance)
@@ -217,12 +158,45 @@
                   [[:actions/set-asset-selector-live-market-subscriptions-paused
                     paused?]])))
 
-(defn sync-asset-list-props!
-  [host-node props* pending-props* last-window-state* next-props scroll-top]
+(defn- draw-asset-list!
+  [{:keys [host-node* props* scroll-top* last-window-state* overscan-rows* row-store]}]
+  (render-asset-list-body! @host-node* @props* @scroll-top* @overscan-rows* row-store)
+  (reset! last-window-state*
+          (asset-list-window-state @props* @scroll-top* @overscan-rows*)))
+
+(defn asset-list-schedule-fill-step!
+  [f]
+  (platform/schedule-idle-or-timeout! f asset-list-fill-step-timeout-ms))
+
+(defn- schedule-asset-list-fill!
+  "Mounts the rest of the list in steps, while the main thread is idle."
+  [{:keys [props* overscan-rows* fill-scheduled?* disposed?*] :as runtime-state}]
+  (when (and (some? @overscan-rows*) (not @fill-scheduled?*))
+    (reset! fill-scheduled?* true)
+    (asset-list-schedule-fill-step!
+     (fn [& _]
+       (reset! fill-scheduled?* false)
+       (when (and (some? @overscan-rows*) (not @disposed?*))
+         (swap! overscan-rows* #(list-window/next-overscan-rows (:assets @props*) %))
+         (draw-asset-list! runtime-state)
+         (schedule-asset-list-fill! runtime-state))))))
+
+(defn- finish-asset-list-fill!
+  "Mounts every remaining row before a scroll can reach one that is missing."
+  [{:keys [overscan-rows*] :as runtime-state}]
+  (when (some? @overscan-rows*)
+    (reset! overscan-rows* nil)
+    (draw-asset-list! runtime-state)))
+
+(defn- sync-asset-list-props!
+  [{:keys [props* pending-props* overscan-rows*] :as runtime-state} next-props]
+  (swap! overscan-rows* list-window/overscan-rows-after-update
+         (:assets @props*)
+         (:assets next-props))
   (reset! props* next-props)
   (reset! pending-props* nil)
-  (render-asset-list-body! host-node next-props scroll-top)
-  (reset! last-window-state* (asset-list-window-state next-props scroll-top)))
+  (draw-asset-list! runtime-state)
+  (schedule-asset-list-fill! runtime-state))
 
 (defn clear-asset-list-timeout-atom!
   [timeout*]
@@ -264,37 +238,17 @@
               (asset-list-set-timeout! tick asset-list-scroll-settle-delay-ms)))))
 
 (defn finalize-asset-list-scroll!
-  [{:keys [host-node* props* pending-props* last-window-state* scroll-top*
-           scroll-settle-timeout* scrolling?* render-limit-sync-timeout*
-           live-subscription-resume-timeout*] :as runtime-state}]
+  [{:keys [host-node* pending-props* scroll-top* scroll-settle-timeout* scrolling?*
+           render-limit-sync-timeout*] :as runtime-state}]
   (clear-asset-list-timeout-atom! scroll-settle-timeout*)
   (reset! scrolling?* false)
   (set-asset-list-scroll-active! false)
   (persist-asset-list-scroll-top! @scroll-top*)
   (when-let [pending-props @pending-props*]
-    (when-let [host-node @host-node*]
-      (sync-asset-list-props! host-node
-                              props*
-                              pending-props*
-                              last-window-state*
-                              pending-props
-                              @scroll-top*)
+    (when @host-node*
+      (sync-asset-list-props! runtime-state pending-props)
       (schedule-asset-list-render-limit-sync! pending-props render-limit-sync-timeout*)))
   (schedule-asset-list-live-subscription-resume! runtime-state))
-
-(defn asset-list-dynamic-overscan-rows
-  [current-window-state next-scroll-top]
-  (let [previous-scroll-top (or (:scroll-top current-window-state) 0)
-        delta-px (-> (- (query/normalize-scroll-top next-scroll-top)
-                        previous-scroll-top)
-                     js/Math.abs)
-        delta-rows (-> (/ delta-px list-metrics/row-height-px)
-                       js/Math.ceil
-                       int)]
-    (-> (+ query/default-overscan-rows
-           (* 2 delta-rows))
-        (max query/default-overscan-rows)
-        (min asset-list-max-active-scroll-overscan-rows))))
 
 (defn asset-list-host-node
   [node]
@@ -303,12 +257,16 @@
 
 (def ^:private asset-list-runtime-memory-keys
   [:on-wheel
+   :on-touch-start
    :on-scroll
    :props*
    :pending-props*
    :scroll-top*
    :host-node*
    :last-window-state*
+   :overscan-rows*
+   :fill-scheduled?*
+   :row-store
    :last-scroll-activity-ms*
    :scrolling?*
    :scroll-settle-timeout*
@@ -324,6 +282,9 @@
    :scroll-top* (atom (query/normalize-scroll-top (:scroll-top props)))
    :host-node* (atom (asset-list-host-node node))
    :last-window-state* (atom nil)
+   :overscan-rows* (atom (list-window/first-overscan-rows (:assets props) (:scroll-top props)))
+   :fill-scheduled?* (atom false)
+   :row-store (rows/row-store)
    :last-scroll-activity-ms* (atom nil)
    :scrolling?* (atom false)
    :scroll-settle-timeout* (atom nil)
@@ -350,12 +311,13 @@
   (remember (asset-list-runtime-memory memory)))
 
 (defn- begin-asset-list-active-scroll!
-  [{:keys [scrolling?* live-subscription-resume-timeout*]}]
+  [{:keys [scrolling?* live-subscription-resume-timeout*] :as runtime-state}]
   (when-not @scrolling?*
     (reset! scrolling?* true)
     (set-asset-list-scroll-active! true)
     (set-asset-list-freeze-active! true)
     (cancel-asset-list-live-subscription-resume! live-subscription-resume-timeout*)
+    (finish-asset-list-fill! runtime-state)
     (set-asset-list-live-market-subscriptions-paused! true)))
 
 (defn- asset-list-wheel-handler
@@ -364,6 +326,11 @@
     (when-not (zero? (or (.-deltaY event) 0))
       (begin-asset-list-active-scroll! runtime-state)
       (ensure-asset-list-scroll-settle! runtime-state))))
+
+(defn- asset-list-touch-handler
+  [runtime-state]
+  (fn [_event]
+    (finish-asset-list-fill! runtime-state)))
 
 (defn- sync-asset-list-live-node!
   [node {:keys [host-node* scroll-top*]}]
@@ -375,12 +342,12 @@
      :next-scroll-top next-scroll-top}))
 
 (defn- sync-active-scroll-window!
-  [{:keys [props* last-window-state*]} host-node next-scroll-top]
+  [{:keys [props* last-window-state* row-store]} host-node next-scroll-top]
   (let [current-window-state @last-window-state*
-        overscan-rows (asset-list-dynamic-overscan-rows current-window-state next-scroll-top)
+        overscan-rows (list-window/asset-list-dynamic-overscan-rows current-window-state next-scroll-top)
         next-window-state (asset-list-window-state @props* next-scroll-top overscan-rows)]
     (when-not (asset-list-window-covered? current-window-state next-window-state)
-      (render-asset-list-body! host-node @props* next-scroll-top overscan-rows)
+      (render-asset-list-body! host-node @props* next-scroll-top overscan-rows row-store)
       (reset! last-window-state* next-window-state))))
 
 (defn- asset-list-scroll-handler
@@ -400,6 +367,7 @@
     (set-asset-list-freeze-active! false)
     (set-asset-list-live-market-subscriptions-paused! false)
     (doseq [[event-type handler] [["wheel" (:on-wheel memory)]
+                                  ["touchstart" (:on-touch-start memory)]
                                   ["scroll" (:on-scroll memory)]]
             :when handler]
       (.removeEventListener node event-type handler))
@@ -411,19 +379,21 @@
   [props node remember]
   (let [runtime-state (build-asset-list-runtime-state props node)
         on-wheel (asset-list-wheel-handler runtime-state)
+        on-touch-start (asset-list-touch-handler runtime-state)
         on-scroll (asset-list-scroll-handler node runtime-state)
         memory (assoc runtime-state
                       :on-wheel on-wheel
+                      :on-touch-start on-touch-start
                       :on-scroll on-scroll)
-        {:keys [host-node* props* scroll-top* last-window-state* render-limit-sync-timeout*
-                on-wheel on-scroll]} memory]
+        {:keys [props* scroll-top* render-limit-sync-timeout*]} memory]
     (set-asset-list-scroll-active! false)
     (set-asset-list-freeze-active! false)
     (set! (.-scrollTop node) @scroll-top*)
     (.addEventListener node "wheel" on-wheel)
+    (.addEventListener node "touchstart" on-touch-start)
     (.addEventListener node "scroll" on-scroll)
-    (render-asset-list-body! @host-node* @props* @scroll-top*)
-    (reset! last-window-state* (asset-list-window-state @props* @scroll-top*))
+    (draw-asset-list! memory)
+    (schedule-asset-list-fill! memory)
     (schedule-asset-list-render-limit-sync! @props* render-limit-sync-timeout*)
     (detachment/watch-for-detachment! node memory #(unmount-asset-list-runtime! node memory))
     (remember-asset-list-runtime! remember memory)))
@@ -435,6 +405,7 @@
         props* (:props* runtime-state)
         pending-props* (:pending-props* runtime-state)
         last-window-state* (:last-window-state* runtime-state)
+        overscan-rows* (:overscan-rows* runtime-state)
         scroll-top* (:scroll-top* runtime-state)
         scrolling?* (:scrolling?* runtime-state)
         render-limit-sync-timeout* (:render-limit-sync-timeout* runtime-state)
@@ -442,21 +413,17 @@
         host-node (or @host-node* (asset-list-host-node node))
         next-memory (assoc runtime-state
                            :on-wheel (:on-wheel memory)
+                           :on-touch-start (:on-touch-start memory)
                            :on-scroll (:on-scroll memory))]
     (reset! scroll-top* live-scroll-top)
     (reset! host-node* host-node)
     (cond
       @scrolling?* (reset! pending-props* props)
       (and (nil? @pending-props*) (= props @props*)
-           (= (asset-list-window-state props @scroll-top*) @last-window-state*)) nil
+           (= (asset-list-window-state props @scroll-top* @overscan-rows*) @last-window-state*)) nil
       :else
       (do
-        (sync-asset-list-props! host-node
-                                props*
-                                pending-props*
-                                last-window-state*
-                                props
-                                @scroll-top*)
+        (sync-asset-list-props! runtime-state props)
         (schedule-asset-list-render-limit-sync! @props* render-limit-sync-timeout*)))
     (remember-asset-list-runtime! remember next-memory)))
 

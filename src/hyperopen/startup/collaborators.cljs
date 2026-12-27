@@ -2,6 +2,7 @@
   (:require [clojure.string :as str]
             [nexus.registry :as nxr]
             [hyperopen.account.context :as account-context]
+            [hyperopen.account.surface-retry :as surface-retry]
             [hyperopen.startup.collaborators.borrow-lend :as borrow-lend-collaborators]
             [hyperopen.api.endpoints.account :as account-endpoints]
             [hyperopen.api.promise-effects :as promise-effects]
@@ -159,7 +160,10 @@
                                     :abstraction-raw payload}]
                       (swap! store api-projections/apply-user-abstraction-snapshot requested-address snapshot)
                       snapshot)))
-           (.catch promise-effects/reject-error))))))
+           (.catch (promise-effects/apply-error-and-reject
+                    store
+                    api-projections/apply-user-abstraction-error
+                    requested-address)))))))
 
 (defn- optional-number
   [value]
@@ -437,6 +441,8 @@
                                           ([store address opts]
                                            (fetch-staking-delegator-summary! api-ops store address opts)))
       :fetch-borrow-lend-state! (partial borrow-lend-collaborators/fetch-borrow-lend-state! api-ops)
+      :schedule-surface-retry! surface-retry/schedule!
+      :cancel-surface-retries! surface-retry/cancel-all!
       :fetch-historical-orders! (fn
                                   ([store request-id]
                                    (account-history-effects/fetch-historical-orders!

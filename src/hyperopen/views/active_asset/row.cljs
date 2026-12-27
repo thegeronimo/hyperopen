@@ -1,5 +1,7 @@
 (ns hyperopen.views.active-asset.row
-  (:require [hyperopen.utils.formatting :as fmt]
+  (:require [hyperopen.config :as config]
+            [hyperopen.views.active-asset.volatility :as volatility]
+            [hyperopen.utils.formatting :as fmt]
             [hyperopen.views.active-asset.funding-tooltip :as funding-tooltip]
             [hyperopen.views.active-asset.icon-button :as icon-button]
             [hyperopen.views.active-asset.market-info :as market-info]
@@ -10,8 +12,13 @@
 (def ^:private desktop-breakpoint-px
   1024)
 
-(def active-asset-grid-template
+(def ^:private standard-grid-template
   "md:grid-cols-[minmax(max-content,1.4fr)_minmax(max-content,0.9fr)_minmax(max-content,0.9fr)_minmax(max-content,1.1fr)_minmax(max-content,1.1fr)_minmax(max-content,1.2fr)_minmax(max-content,1.6fr)]")
+
+(def active-asset-grid-template
+  (if config/MARKET_VOLATILITY
+    "md:grid-cols-[minmax(max-content,1.4fr)_repeat(6,minmax(max-content,1fr))_minmax(max-content,1.5fr)]"
+    standard-grid-template))
 
 (defn- viewport-width-px []
   (let [width (some-> js/globalThis .-innerWidth)]
@@ -29,11 +36,22 @@
 
 (defn- change-indicator [change-value change-pct & [change-raw]]
   (let [is-positive (and change-value (>= change-value 0))
-        color-class (if is-positive "text-success" "text-error")]
-    [:span {:class [color-class "num"]}
-     (str (or (fmt/format-trade-price-delta change-value change-raw) "--")
-          " / "
-          (or (fmt/format-percentage change-pct) "--"))]))
+        color-class (if is-positive "text-success" "text-error")
+        delta (or (fmt/format-trade-price-delta change-value change-raw) "--")
+        percent (or (fmt/format-percentage change-pct) "--")]
+    [:span {:class [color-class "num"] :title delta}
+     (if (and config/MARKET_VOLATILITY (number? change-value))
+       (list [:span {:class ["lg:hidden" "2xl:inline"]} (str delta " / ")] percent)
+       (str delta " / " percent))]))
+
+(defn- desktop-currency [v]
+  (let [full (fmt/format-large-currency v)
+        [scale unit] (cond (>= v 1e9) [1e9 "B"] (>= v 1e6) [1e6 "M"] :else [1 nil])]
+    (if (and config/MARKET_VOLATILITY unit)
+      [:span {:title full}
+       [:span {:class ["2xl:hidden"]} (str "$" (.toFixed (/ v scale) 2) unit)]
+       [:span {:class ["hidden" "2xl:inline"]} full]]
+      full)))
 
 (defn- data-column [label value & [options]]
   (let [underlined? (:underlined options)
@@ -155,54 +173,56 @@
                  "border-base-300/80"
                  "pt-2.5"]
          :data-role "trade-mobile-asset-details-panel"}
-   (mobile-detail-item
-    "Mark / Oracle"
-    [:div {:class ["flex"
-                   "items-center"
-                   "gap-1"
-                   "whitespace-nowrap"
-                   "text-xs"
-                   "font-semibold"
-                   "text-trading-text"]}
-     [:span {:class ["num"]}
-      (if (some? mark)
-        (fmt/format-trade-price mark mark-raw)
-        "Loading...")]
-     [:span {:class ["text-trading-text-secondary"]} "/"]
-     [:span {:class ["num" "text-trading-text-secondary"]}
-      (if (and (not is-spot) (some? oracle))
-        (fmt/format-trade-price oracle oracle-raw)
-        (if is-spot "—" "Loading..."))]])
+   (when-not is-spot
+     (mobile-detail-item
+      "Mark / Oracle"
+      [:div {:class ["flex"
+                     "items-center"
+                     "gap-1"
+                     "whitespace-nowrap"
+                     "text-xs"
+                     "font-semibold"
+                     "text-trading-text"]}
+       [:span {:class ["num"]}
+        (if (some? mark)
+          (fmt/format-trade-price mark mark-raw)
+          "Loading...")]
+       [:span {:class ["text-trading-text-secondary"]} "/"]
+       [:span {:class ["num" "text-trading-text-secondary"]}
+        (if (some? oracle)
+          (fmt/format-trade-price oracle oracle-raw)
+          "Loading...")]]))
    (mobile-detail-item
     "24h Volume"
     [:div {:class ["text-sm" "font-semibold" "num" "text-trading-text"]}
      (if (some? volume-24h)
        (fmt/format-large-currency volume-24h)
        "Loading...")])
-   (mobile-detail-item
-    "Open Interest"
-    [:div {:class ["text-sm" "font-semibold" "num" "text-trading-text"]}
-     (cond
-       is-spot "—"
-       (some? open-interest-usd) (fmt/format-large-currency open-interest-usd)
-       :else "Loading...")])
-   (mobile-detail-item
-    "Funding / Countdown"
-    [:div {:class ["flex"
-                   "items-center"
-                   "gap-1"
-                   "whitespace-nowrap"
-                   "text-xs"
-                   "font-semibold"
-                   "text-trading-text"]}
-     (if is-spot
-       [:span {:class ["num" "text-trading-text-secondary"]} "--"]
+   (when-not is-spot
+     (mobile-detail-item
+      "Open Interest"
+      [:div {:class ["text-sm" "font-semibold" "num" "text-trading-text"]}
+       (if (some? open-interest-usd)
+         (fmt/format-large-currency open-interest-usd)
+         "Loading...")]))
+   (when (:volatility-id row-vm)
+     (mobile-detail-item "Volatility" (volatility/trigger row-vm true)))
+   (when-not is-spot
+     (mobile-detail-item
+      "Funding / Countdown"
+      [:div {:class ["flex"
+                     "items-center"
+                     "gap-1"
+                     "whitespace-nowrap"
+                     "text-xs"
+                     "font-semibold"
+                     "text-trading-text"]}
        (funding-rate-node row-vm {:trigger-classes []
                                   :underlined? true
-                                  :mobile-sheet? true}))
-     [:span {:class ["text-trading-text-secondary"]} "/"]
-     [:span {:class ["num" "text-trading-text-secondary"]}
-      (if is-spot "--" countdown-text)]])
+                                  :mobile-sheet? true})
+       [:span {:class ["text-trading-text-secondary"]} "/"]
+       [:span {:class ["num" "text-trading-text-secondary"]}
+        countdown-text]]))
    (when (:symbol-meta row-vm) (market-info/mobile-details-entry))])
 
 (defn- mobile-active-asset-row
@@ -264,16 +284,14 @@
      (mobile-details-panel row-vm))])
 
 (defn- desktop-funding-cell
-  [{:keys [is-spot countdown-text] :as row-vm}]
+  [{:keys [countdown-text] :as row-vm}]
   [:div {:class ["text-center"]}
    [:div {:class ["mb-1" "text-xs" "text-gray-400"]} "Funding / Countdown"]
    [:div {:class ["flex" "items-center" "justify-center" "text-xs"]}
-    (if is-spot
-      [:span "—"]
-      (funding-rate-node row-vm {:trigger-classes []
-                                 :underlined? false}))
+    (funding-rate-node row-vm {:trigger-classes []
+                               :underlined? false})
     [:span {:class ["mx-1"]} "/"]
-    [:span {:class ["num"]} (if is-spot "—" countdown-text)]]])
+    [:span {:class ["num"]} countdown-text]]])
 
 (defn- desktop-active-asset-row
   [{:keys [icon-market
@@ -297,8 +315,13 @@
                  "px-0"
                  "py-2"
                  "lg:grid"
-                 "md:gap-3"
-                 active-asset-grid-template]}
+                 "2xl:gap-3"
+                 (cond
+                   is-spot (if (:volatility-id row-vm)
+                             "md:grid-cols-[minmax(max-content,1.4fr)_repeat(4,minmax(max-content,1fr))]"
+                             "md:grid-cols-[minmax(max-content,1.4fr)_repeat(3,minmax(max-content,1fr))]")
+                   (:volatility-id row-vm) active-asset-grid-template
+                   :else standard-grid-template)]}
    [:div {:class ["asset-strip-pinned-cell" "sticky" "left-0" "z-[1]" "self-stretch" "bg-base-200"
                   "flex" "items-center" "justify-start" "gap-1" "app-shell-gutter-left" "min-w-fit"]
           :data-role "active-asset-selector-cell"}
@@ -314,13 +337,14 @@
                    "Loading...")
                  {:underlined true
                   :numeric? true}))
-   (statistics/desktop-stat-cell
-    (data-column "Oracle"
-                 (if (and (not is-spot) (some? oracle))
-                   (fmt/format-trade-price oracle oracle-raw)
-                   (if is-spot "—" "Loading..."))
-                 {:underlined true
-                  :numeric? true}))
+   (when-not is-spot
+     (statistics/desktop-stat-cell
+      (data-column "Oracle"
+                   (if (some? oracle)
+                     (fmt/format-trade-price oracle oracle-raw)
+                     "Loading...")
+                   {:underlined true
+                    :numeric? true})))
    (statistics/desktop-stat-cell
     (data-column "24h Change"
                  (if (some? change-24h) nil "Loading...")
@@ -332,19 +356,24 @@
    (statistics/desktop-stat-cell
     (data-column "24h Volume"
                  (if (some? volume-24h)
-                   (fmt/format-large-currency volume-24h)
+                   (desktop-currency volume-24h)
                    "Loading...")
                  {:numeric? true}))
-   (statistics/desktop-stat-cell
-    (data-column "Open Interest"
-                 (cond
-                   is-spot "—"
-                   (some? open-interest-usd) (fmt/format-large-currency open-interest-usd)
-                   :else "Loading...")
-                 {:underlined true
-                  :numeric? true}))
-   (statistics/desktop-stat-cell
-    (desktop-funding-cell row-vm))])
+   (when-not is-spot
+     (statistics/desktop-stat-cell
+      (data-column "Open Interest"
+                   (if (some? open-interest-usd)
+                     (desktop-currency open-interest-usd)
+                     "Loading...")
+                   {:underlined true
+                    :numeric? true})))
+   (when (:volatility-id row-vm)
+     (statistics/desktop-stat-cell
+      [:div {:class ["text-center"]}
+       [:div {:class ["mb-1" "text-xs" "text-trading-text-secondary"]} "Volatility"]
+       [:div {:class ["text-xs"]} (volatility/trigger row-vm false)]]))
+   (when-not is-spot
+     (statistics/desktop-stat-cell (desktop-funding-cell row-vm)))])
 
 (defn active-asset-row-from-vm
   ([row-vm]
@@ -356,7 +385,10 @@
                               (mobile-active-asset-row row-vm opts))
                            #(if (:is-outcome row-vm)
                               (outcome-row/desktop-row row-vm opts)
-                              (statistics/desktop-statistics-scroll-region (desktop-active-asset-row row-vm) (:funding-tooltip-id row-vm))))]))
+                              (statistics/desktop-statistics-scroll-region (desktop-active-asset-row row-vm)
+                                                                           (or (get-in row-vm [:tooltip :pinned-id])
+                                                                               (get-in row-vm [:tooltip :visible-id])
+                                                                               (:funding-tooltip-id row-vm)))))]))
 
 (defn active-asset-row [ctx-data market dropdown-state full-state]
   (active-asset-row-from-vm
@@ -406,6 +438,8 @@
     (data-column "24h Volume" "—")]
    [:div {:class ["asset-stat-cell" "flex" "justify-center"]}
     (data-column "Open Interest" "—" {:underlined true})]
+   (when config/MARKET_VOLATILITY
+     (statistics/desktop-stat-cell (data-column "Volatility" "—")))
    [:div {:class ["asset-stat-cell" "flex" "justify-center"]}
     [:div {:class ["text-center"]}
      [:div {:class ["mb-1" "text-xs" "text-gray-400"]} "Funding / Countdown"]

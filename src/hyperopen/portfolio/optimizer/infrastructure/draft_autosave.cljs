@@ -9,24 +9,32 @@
   equals the value already persisted (a fresh restore does not re-write itself).
 
   Holdings arrival: on a cold page-load the /optimize/new route event fires before
-  the account feed delivers any holdings, so the route-time preseed no-ops. This
-  watcher observes the no-holdings -> holdings transition and re-dispatches the
-  restore-or-preseed funnel (IndexedDB still wins over the machine preseed)."
+  the holdings are there, so the route-time preseed no-ops. This watcher observes
+  their arrival and re-dispatches the restore-or-preseed funnel (IndexedDB still
+  wins over the machine preseed).
+
+  Market list: an account with spot tokens has no known value without the full
+  market list, so a list that failed is asked for again."
   (:require [nexus.registry :as nxr]
             [hyperopen.account.context :as account-context]
+            [hyperopen.account.surface-arrival :as surface-arrival]
+            [hyperopen.account.surface-retry :as surface-retry]
             [hyperopen.platform :as platform]
             [hyperopen.portfolio.optimizer.actions.draft-persistence :as draft-persistence]
-            [hyperopen.portfolio.optimizer.application.current-portfolio :as current-portfolio]
             [hyperopen.portfolio.optimizer.application.history-cache :as history-cache]
+            [hyperopen.portfolio.optimizer.application.holdings-readiness :as holdings-readiness]
+            [hyperopen.portfolio.optimizer.application.scenario-workflow :as scenario-workflow]
             [hyperopen.portfolio.optimizer.application.view-library :as view-library]
             [hyperopen.portfolio.optimizer.contracts :as contracts]
             [hyperopen.portfolio.optimizer.defaults :as optimizer-defaults]
             [hyperopen.portfolio.optimizer.infrastructure.persistence :as persistence]
-            [hyperopen.portfolio.routes :as portfolio-routes]))
+            [hyperopen.portfolio.routes :as portfolio-routes]
+            [hyperopen.subaccounts.saved-selection :as saved-selection]))
 
 (def ^:private autosave-watch-key ::draft-autosave)
 (def ^:private history-cache-watch-key ::history-cache-autosave)
 (def ^:private preseed-watch-key ::holdings-preseed)
+(def ^:private market-list-watch-key ::market-list-retry)
 (def ^:private identity-restore-watch-key ::identity-restore)
 (def ^:private assumption-hydrate-watch-key ::assumption-library-hydrate)
 (def ^:private view-library-hydrate-watch-key ::view-library-hydrate)
@@ -36,15 +44,18 @@
   batches a burst into one IndexedDB write without risking a visible loss window."
   800)
 
-(defonce ^:private last-persisted-draft
+(defonce ^:private last-persisted
   (atom nil))
 
 (defn note-persisted!
-  "Record `draft` as the value already sitting in IndexedDB so the autosave watcher
-  does not immediately re-write it. Called by the flush itself and by the restore
-  effect right before it hydrates a loaded record into the store."
-  [draft]
-  (reset! last-persisted-draft draft))
+  "Record `draft` as the value already sitting in IndexedDB, for `address` if that
+  is given, so the autosave watcher does not immediately re-write it. Called by
+  the flush itself and by the restore effect right before it hydrates a loaded
+  record into the store."
+  ([draft]
+   (note-persisted! draft nil))
+  ([draft address]
+   (reset! last-persisted {:draft draft :address address})))
 
 (defn- complete-draft
   "Persist a spec-complete draft even when the in-store value is a legacy partial
@@ -81,7 +92,7 @@
                    (when (and (seq (or address ""))
                               (= address (account-context/effective-account-address state))
                               (not (optimizer-defaults/untouched-draft? draft))
-                              (not= draft @last-persisted-draft))
+                              (not= draft (:draft @last-persisted)))
                      (let [saved-at-ms (now-ms-fn)]
                        (-> (save-draft! address
                                         {:version draft-persistence/draft-record-version
@@ -90,7 +101,7 @@
                                          :saved-at-ms saved-at-ms})
                            (.then (fn [persisted?]
                                     (when persisted?
-                                      (note-persisted! draft)
+                                      (note-persisted! draft address)
                                       (swap! store
                                              assoc-in
                                              contracts/draft-persist-path
@@ -114,7 +125,7 @@
                           new-draft (get-in new-state contracts/draft-path)]
                       (when (and (not= old-draft new-draft)
                                  (not (optimizer-defaults/untouched-draft? new-draft))
-                                 (not= new-draft @last-persisted-draft))
+                                 (not= new-draft (:draft @last-persisted)))
                         (when-let [address (account-context/effective-account-address new-state)]
                           (schedule! address))))))
     store))
@@ -173,22 +184,118 @@
                         (schedule!)))))
     store))
 
+(defn- preseed-inputs
+  [state]
+  (into [(get-in state [:router :path])
+         (get-in state contracts/draft-path)]
+        (holdings-readiness/inputs state)))
+
+(defn- preseed-inputs-unchanged?
+  [old-state new-state]
+  (every? true? (map identical?
+                     (preseed-inputs old-state)
+                     (preseed-inputs new-state))))
+
+(defn- new-draft-untouched?
+  [state]
+  (and (= :optimize-new
+          (:kind (portfolio-routes/parse-portfolio-route
+                  (get-in state [:router :path]))))
+       (optimizer-defaults/untouched-draft?
+        (get-in state contracts/draft-path))))
+
+(defn- holdings-arrived-before?
+  [old-state new-state]
+  (and (= (account-context/effective-account-address old-state)
+          (account-context/effective-account-address new-state))
+       (holdings-readiness/arrived? old-state)))
+
 (defn install-holdings-preseed-watcher!
-  [{:keys [store dispatch! route-baseline-state]
-    :or {dispatch! nxr/dispatch}}]
-  (watch-store! store preseed-watch-key route-baseline-state
-                (fn [_ _ old-state new-state]
-                  (when (and (current-portfolio/holdings-source-arrived? old-state new-state)
-                             (optimizer-defaults/untouched-draft?
-                              (get-in new-state contracts/draft-path))
-                             (= :optimize-new
-                                (:kind (portfolio-routes/parse-portfolio-route
-                                        (get-in new-state [:router :path])))))
-                    (dispatch! store
-                               nil
-                               [[:actions/restore-or-preseed-portfolio-optimizer-draft
-                                 (get-in new-state [:router :path])]]))))
+  [{:keys [store dispatch! route-baseline-state set-timeout-fn holdings-wait-ms]
+    :or {dispatch! nxr/dispatch
+         set-timeout-fn platform/set-timeout!
+         holdings-wait-ms holdings-readiness/wait-limit-ms}}]
+  (let [waited-for (atom nil)
+        limit-wait! (fn [account]
+                      (when-not (identical? account @waited-for)
+                        (reset! waited-for account)
+                        (set-timeout-fn
+                         (fn []
+                           (when (identical? account @waited-for)
+                             (reset! waited-for nil)
+                             (when (and (identical? account (:account @store))
+                                        (holdings-readiness/waiting? @store))
+                               (swap! store holdings-readiness/end-wait))))
+                         holdings-wait-ms)))
+        fill-in-or-wait! (fn [old-state new-state]
+                           (when (new-draft-untouched? new-state)
+                             (cond
+                               (holdings-readiness/arrived? new-state)
+                               (when-not (holdings-arrived-before? old-state new-state)
+                                 (dispatch! store
+                                            nil
+                                            [[:actions/restore-or-preseed-portfolio-optimizer-draft
+                                              (get-in new-state [:router :path])]]))
+
+                               (and (holdings-readiness/waiting? new-state)
+                                    (surface-arrival/account-answered? new-state))
+                               (limit-wait! (:account new-state)))))]
+    (watch-store! store preseed-watch-key nil
+                  (fn [_ _ old-state new-state]
+                    (when-not (preseed-inputs-unchanged? old-state new-state)
+                      (fill-in-or-wait! old-state new-state))))
+    (fill-in-or-wait! route-baseline-state @store))
   store)
+
+(defn- market-list-failed?
+  [state]
+  (let [{:keys [error phase]} (:asset-selector state)]
+    (and (some? error)
+         (not= :full phase)
+         (portfolio-routes/portfolio-optimize-route? (get-in state [:router :path])))))
+
+(defn install-market-list-retry-watcher!
+  "Asks for the full market list again, later each time, when a request for it
+  failed and an optimizer page is still open by then."
+  [{:keys [store dispatch! schedule-retry!]
+    :or {dispatch! nxr/dispatch
+         schedule-retry! surface-retry/schedule!}}]
+  (let [failures (atom 0)
+        ask-again! (fn []
+                     (when (market-list-failed? @store)
+                       (dispatch! store
+                                  nil
+                                  [[:effects/fetch-asset-selector-markets {:phase :full}]])))
+        ask-later! (fn []
+                     (schedule-retry! :market-list (swap! failures inc) ask-again!))]
+    (watch-store! store market-list-watch-key nil
+                  (fn [_ _ old-state new-state]
+                    (when (and (market-list-failed? new-state)
+                               (not (market-list-failed? old-state)))
+                      (ask-later!))))
+    (when (market-list-failed? @store)
+      (ask-later!)))
+  store)
+
+(defn- put-away-saved-draft!
+  "Has the page start over, as for a new scenario, if the draft in view is the one
+  saved for `address`, as it is."
+  [store address]
+  (let [draft (get-in @store contracts/draft-path)]
+    (when (and (some? draft)
+               (= {:draft draft :address address} @last-persisted))
+      (swap! store scenario-workflow/reset-workspace-state))))
+
+(defn- account-to-restore?
+  "True when another account is shown than before, or the same one no longer waits
+  for a saved subaccount."
+  [old-state new-state]
+  (let [old-address (account-context/effective-account-address old-state)
+        new-address (account-context/effective-account-address new-state)]
+    (and (some? new-address)
+         (or (not= old-address new-address)
+             (and (saved-selection/awaited? old-state)
+                  (not (saved-selection/awaited? new-state)))))))
 
 (defn install-identity-restore-watcher!
   "Re-dispatch the restore-or-preseed funnel when the EFFECTIVE ACCOUNT IDENTITY
@@ -198,24 +305,30 @@
   optimizer route loads), and the holdings watcher only fires on holdings-arrival
   transitions — so without this watcher a reload loses a draft the UI claimed was
   saved, and a late-connecting account never auto-seeds. The untouched-draft gate
-  keeps repeat dispatches idempotent, exactly like the holdings watcher."
+  keeps repeat dispatches idempotent, exactly like the holdings watcher.
+
+  The restore effect passes over a wallet's own account while a saved subaccount
+  may still replace it, so the watcher also re-dispatches once that is settled.
+  When the subaccounts could be loaded only after the wallet's own draft was back,
+  that draft makes way for the one of the saved subaccount, on every page but the
+  one that shows a scenario or a result."
   [{:keys [store dispatch! route-baseline-state]
     :or {dispatch! nxr/dispatch}}]
   (watch-store! store identity-restore-watch-key route-baseline-state
                 (fn [_ _ old-state new-state]
-                  (let [old-address (account-context/effective-account-address old-state)
-                        new-address (account-context/effective-account-address new-state)]
-                    (when (and (some? new-address)
-                               (not= old-address new-address)
+                  (let [path (get-in new-state [:router :path])
+                        on-page? #(= % (:kind (portfolio-routes/parse-portfolio-route path)))]
+                    (when (and (saved-selection/replaced-late? old-state new-state)
+                               (not (on-page? :optimize-scenario)))
+                      (put-away-saved-draft! store (account-context/owner-address new-state)))
+                    (when (and (account-to-restore? old-state new-state)
+                               (on-page? :optimize-new)
                                (optimizer-defaults/untouched-draft?
-                                (get-in new-state contracts/draft-path))
-                               (= :optimize-new
-                                  (:kind (portfolio-routes/parse-portfolio-route
-                                          (get-in new-state [:router :path])))))
+                                (get-in @store contracts/draft-path)))
                       (dispatch! store
                                  nil
                                  [[:actions/restore-or-preseed-portfolio-optimizer-draft
-                                   (get-in new-state [:router :path])]])))))
+                                   path]])))))
   store)
 
 (defn- assumption-library-gap?
@@ -311,6 +424,7 @@
   (install-draft-autosave-watcher! deps)
   (install-history-cache-watcher! deps)
   (install-holdings-preseed-watcher! deps)
+  (install-market-list-retry-watcher! deps)
   (install-identity-restore-watcher! deps)
   (install-assumption-library-hydrate-watcher! deps)
   (install-view-library-hydrate-watcher! deps))

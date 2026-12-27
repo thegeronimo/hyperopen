@@ -11,6 +11,7 @@
   carryover must survive."
   (:require [clojure.string :as str]
             [hyperopen.portfolio.optimizer.application.execution :as execution]
+            [hyperopen.portfolio.optimizer.application.execution-account :as execution-account]
             [hyperopen.portfolio.optimizer.application.execution-recovery :as execution-recovery]))
 
 (defn norm-oid
@@ -63,6 +64,15 @@
       (assoc o :coin (str dex* ":" coin))
       o)))
 
+(defn- cloid
+  [o]
+  (or (:cloid o) (get-in o [:order :cloid])))
+
+(defn- with-cloid-of
+  [o other]
+  (cond-> o
+    (and (nil? (cloid o)) (some? (cloid other))) (assoc :cloid (cloid other))))
+
 (defn open-order-rows
   "Every open order the app currently knows about, merged across ALL live sources —
    no single source is complete:
@@ -71,7 +81,8 @@
    - [:orders :open-orders-snapshot-by-dex]  per-dex snapshots (carry cloid; bare coins
                                               namespaced with their dex)
    - [:webdata2 :openOrders]           webData2 stream
-   Deduped by oid (first source wins)."
+   Deduped by oid: the first source wins, and takes the client id from a later one when
+   it has none itself."
   [state]
   (let [flat (rows-from-open-orders-value (get-in state [:orders :open-orders]))
         snapshot (rows-from-open-orders-value (get-in state [:orders :open-orders-snapshot]))
@@ -80,13 +91,15 @@
                               (rows-from-open-orders-value rows)))
                        (get-in state [:orders :open-orders-snapshot-by-dex]))
         wd2 (rows-from-open-orders-value (get-in state [:webdata2 :openOrders]))]
-    (:out (reduce (fn [{:keys [seen out] :as acc} row]
-                    (let [oid (order-oid row)]
+    (:out (reduce (fn [{:keys [index-by-oid out] :as acc} row]
+                    (let [oid (order-oid row)
+                          index (get index-by-oid oid)]
                       (cond
                         (nil? oid) acc
-                        (contains? seen oid) acc
-                        :else {:seen (conj seen oid) :out (conj out row)})))
-                  {:seen #{} :out []}
+                        (some? index) (update-in acc [:out index] with-cloid-of row)
+                        :else {:index-by-oid (assoc index-by-oid oid (count out))
+                               :out (conj out row)})))
+                  {:index-by-oid {} :out []}
                   (concat flat snapshot by-dex wd2)))))
 
 (defn known-open-oids
@@ -201,20 +214,20 @@
 (defn record-resting-carryover
   "Folds a settled ledger into the carryover: prunes the oids and twapIds a successful
    pre-run cancellation removed, then adds the ledger's own working rows. Each entry
-   remembers when its ledger completed (:recorded-at-ms), so only a named-dex snapshot
-   REQUESTED after that can prove it gone."
+   remembers the account it was charged to, and when its ledger completed
+   (:recorded-at-ms), so only a named-dex snapshot REQUESTED after that can prove it
+   gone."
   [carryover ledger]
   (let [recorded-at-ms (:completed-at-ms ledger)
+        noted (cond-> (select-keys ledger [:account-address])
+                (number? recorded-at-ms) (assoc :recorded-at-ms recorded-at-ms))
         entries (keep #(carryover-entry (:attempt-id ledger) %) (:rows ledger))]
     (-> carryover
         (cond->
          (= :ok (get-in ledger [:cancellations :status]))
           (prune-resting-carryover (get-in ledger [:cancellations :oids])
                                    (get-in ledger [:cancellations :twap-ids])))
-        (merge-resting-carryover
-         (if (number? recorded-at-ms)
-           (map #(assoc % :recorded-at-ms recorded-at-ms) entries)
-           entries)))))
+        (merge-resting-carryover (map #(merge % noted) entries)))))
 
 (defn- dex-snapshot-requested-after?
   [state dex recorded-at-ms]
@@ -234,15 +247,17 @@
              (dex-snapshot-requested-after? state dex (:recorded-at-ms entry))))))
 
 (defn live-resting-carryover
-  "Carryover entries still (as far as we can tell) working. An entry is dropped only
-   when it is confirmed gone: its oid is absent from a hydrated source covering its
-   dex, and for a named dex that source is a snapshot requested after the entry was
-   recorded. Running TWAPs are never confirmed gone here. Every other entry is kept —
-   attempting to cancel an already-gone order is a tolerated per-status error, whereas
-   skipping a live one recreates the double-allocation bug the carryover exists to
-   prevent."
+  "Carryover entries of the account traded now that are still (as far as we can tell)
+   working. Those of another account stay in `carryover` for when it is traded again.
+   An entry is dropped only when it is confirmed gone: its oid is absent from a
+   hydrated source covering its dex, and for a named dex that source is a snapshot
+   requested after the entry was recorded. Running TWAPs are never confirmed gone
+   here. Every other entry is kept — attempting to cancel an already-gone order is a
+   tolerated per-status error, whereas skipping a live one recreates the
+   double-allocation bug the carryover exists to prevent."
   [state carryover]
   (filterv #(and (some? (entry-key %))
+                 (not (execution-account/not-traded? state %))
                  (not (confirmed-gone? state %)))
            (or carryover [])))
 

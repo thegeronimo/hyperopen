@@ -6,7 +6,7 @@
             [clojure.test.check.properties :as prop :include-macros true]
             [hyperopen.domain.trading.core :as core]
             [hyperopen.domain.trading.market :as market]
-            [hyperopen.order.effects :as order-effects]
+            [hyperopen.order.submit-answer :as submit-answer]
             [hyperopen.state.trading :as trading]
             [hyperopen.views.account-info.projections.balances :as balances]))
 
@@ -433,7 +433,7 @@
                       :none {})}})
 
 (deftest submit-outcome-reports-per-order-errors-property-test
-  (let [submit-outcome #'order-effects/submit-outcome
+  (let [request {:action {:type "order" :grouping "na"}}
         result (tc/quick-check
                 200
                 (prop/for-all [[_ tagged :as shaped] submit-response-shape-gen
@@ -445,7 +445,7 @@
                         error-count (count error-positions)
                         expected-success-count (- (count tagged) error-count)
                         {:keys [ok? success-count error-text toast-message]}
-                        (submit-outcome (fn [_] "exchange rejected") resp)]
+                        (submit-answer/outcome (fn [_] "exchange rejected") request resp)]
                     (cond
                       (not top-level-ok?)
                       (and (false? ok?) (zero? success-count))

@@ -75,6 +75,7 @@
         agent-status (get-in state [:wallet :agent :status])]
     (if (or (= :session storage-mode)
             (= next-mode current-mode)
+            (= :approving agent-status)
             (and (= :passkey current-mode)
                  (= :plain next-mode)
                  (#{:locked :unlocking} agent-status)))

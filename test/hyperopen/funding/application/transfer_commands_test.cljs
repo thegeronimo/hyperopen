@@ -26,6 +26,7 @@
     (is (= [:effects/load-surface-module :funding-modal] (first effects)))
     (is (every? #(and (contains? modal %) (nil? (get modal %))) new-transfer-keys))
     (is (= {:open? true :mode :transfer :legacy-kind nil :anchor nil
+            :charged-account {:owner support/owner :vault nil}
             :opener-data-role "funding-action-transfer" :focus-return-data-role nil
             :focus-return-token 0 :send-token nil :send-symbol nil :send-prefix-label nil
             :send-max-amount nil :send-max-display nil :send-max-input ""
@@ -150,7 +151,8 @@
            ((juxt :transfer-from :transfer-to :transfer-asset :to-perp? :amount-input) modal))))
   (testing "on the legacy route the toggle only sets the direction, as before"
     (doseq [to-perp? [true false]]
-      (let [state (support/state {:to-perp? true :amount-input "5" :error "old"})
+      (let [state (support/state {:to-perp? true :amount-input "5" :error "old"
+                                  :charged-account {:owner support/owner :vault nil}})
             modal (saved (funding-actions/set-funding-transfer-direction state to-perp?))]
         (is (= (assoc (get-in state [:funding-ui :modal]) :to-perp? to-perp? :error nil)
                modal)

@@ -88,7 +88,7 @@
           ^{:key label}
           [:tr {:class (when (= i 2) ["mc-row-highlight"])}
            [:td {:class ["mc-row-label"]} label]
-           [:td (fmt/usd (* live-equity (+ 1 v)))]
+           [:td (fmt/usd (when live-equity (* live-equity (+ 1 v))))]
            [:td {:class [(if (>= v 0) "mc-pos" "mc-neg")]}
             (fmt/signed-pct v 1)]])
         rows)]]]))

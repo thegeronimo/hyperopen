@@ -85,6 +85,7 @@
 (def apply-spot-balances-success market/apply-spot-balances-success)
 (def apply-spot-balances-error market/apply-spot-balances-error)
 (def apply-user-abstraction-snapshot user-abstraction/apply-user-abstraction-snapshot)
+(def apply-user-abstraction-error user-abstraction/apply-user-abstraction-error)
 (def apply-perp-dex-clearinghouse-success market/apply-perp-dex-clearinghouse-success)
 (def apply-perp-dex-clearinghouse-error market/apply-perp-dex-clearinghouse-error)
 (def apply-default-clearinghouse-success market/apply-default-clearinghouse-success)

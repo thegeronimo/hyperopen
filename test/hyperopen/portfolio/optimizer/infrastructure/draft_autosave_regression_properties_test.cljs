@@ -5,6 +5,7 @@
             [clojure.test.check.generators :as gen]
             [clojure.test.check.properties :as prop :include-macros true]
             [hyperopen.portfolio.optimizer.application.view-model :as optimizer-view-model]
+            [hyperopen.portfolio.optimizer.arrived-holdings :as arrived-holdings]
             [hyperopen.portfolio.optimizer.defaults :as optimizer-defaults]
             [hyperopen.portfolio.optimizer.infrastructure.draft-autosave :as draft-autosave]
             [hyperopen.views.portfolio.optimize.setup-universe :as setup-universe]))
@@ -197,7 +198,7 @@
 
 (def ^:private holdings-gen
   (gen/hash-map
-   :perp-arrived? gen/boolean
+   :missing-part (gen/elements (into [nil nil nil] arrived-holdings/awaited-parts))
    :perp-sizes (gen/vector (gen/elements ["0" "1" "-2"]) 0 3)
    :usdc-total (gen/elements [nil "0" "250"])
    :purr-total (gen/elements [nil "0" "10"])
@@ -205,7 +206,7 @@
    :universe-empty? (gen/frequency [[3 (gen/return true)] [1 (gen/return false)]])))
 
 (defn- holdings-state
-  [{:keys [perp-arrived? perp-sizes usdc-total purr-total include-spot? universe-empty?]}]
+  [{:keys [missing-part perp-sizes usdc-total purr-total include-spot? universe-empty?]}]
   (let [draft (cond-> (assoc-in (optimizer-defaults/default-draft)
                                 [:constraints :include-spot?]
                                 include-spot?)
@@ -213,26 +214,26 @@
         balances (vec (concat (when usdc-total [{:coin "USDC" :total usdc-total :hold "0"}])
                               (when purr-total [{:coin "PURR" :total purr-total :hold "0"}])))]
     {:draft draft
-     :state (cond-> {:router {:path "/portfolio/optimize/new"}
-                     :portfolio {:optimizer {:draft draft}}
-                     :asset-selector {:market-by-key {"spot:PURR/USDC" purr-market}}}
-              perp-arrived?
-              (assoc :webdata2 {:clearinghouseState
-                                {:marginSummary {:accountValue "1000"}
-                                 :assetPositions (mapv (fn [size coin]
-                                                         {:position {:coin coin
-                                                                     :szi size
-                                                                     :positionValue "100"
-                                                                     :markPx "10"}})
-                                                       perp-sizes
-                                                       ["BTC" "ETH" "SOL"])}})
-
-              (seq balances)
-              (assoc :spot {:clearinghouse-state {:balances balances}}))}))
+     :state (cond-> (arrived-holdings/with-arrived-holdings
+                     {:router {:path "/portfolio/optimize/new"}
+                      :wallet {:address address-a}
+                      :portfolio {:optimizer {:draft draft}}
+                      :asset-selector {:market-by-key {"spot:PURR/USDC" purr-market}}
+                      :webdata2 {:clearinghouseState
+                                 {:marginSummary {:accountValue "1000"}
+                                  :assetPositions (mapv (fn [size coin]
+                                                          {:position {:coin coin
+                                                                      :szi size
+                                                                      :positionValue "100"
+                                                                      :markPx "10"}})
+                                                        perp-sizes
+                                                        ["BTC" "ETH" "SOL"])}}
+                      :spot {:clearinghouse-state {:balances balances}}})
+              missing-part (arrived-holdings/without-part missing-part))}))
 
 (defn- expected-nothing-to-import?
-  [{:keys [perp-arrived? perp-sizes purr-total include-spot?]}]
-  (and perp-arrived?
+  [{:keys [missing-part perp-sizes purr-total include-spot?]}]
+  (and (nil? missing-part)
        (not-any? #(not= "0" %) perp-sizes)
        (not (and include-spot? (= "10" purr-total)))))
 

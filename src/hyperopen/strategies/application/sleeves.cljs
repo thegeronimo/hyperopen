@@ -177,6 +177,12 @@
             (str main-account-label " " (short-address address))
             (short-address address))))))
 
+(defn run-account
+  "The account `run` trades on: the one it was approved on, or the sleeve's
+  for a run that is not approved yet or was stored without one."
+  [sleeve run]
+  (or (:account run) (:account sleeve)))
+
 (defn effective-equity
   "Equity the sleeve sizes against: its allocated capital."
   [sleeve]
@@ -293,6 +299,12 @@
        (sort-by (juxt :cycle-start-ms :id))
        last))
 
+(defn open-account-label
+  "Label of the account the sleeve trades on now: that of its open run, else
+  its own."
+  [state sleeve]
+  (account-label state {:account (run-account sleeve (current-run state (:id sleeve)))}))
+
 (defn last-finished-run
   "The sleeve's latest run in a terminal state, or nil."
   [state sleeve-id]
@@ -301,3 +313,29 @@
                      (contracts/terminal-run-state? (:state %))))
        (sort-by (juxt :cycle-start-ms :id))
        last))
+
+(defn removable?
+  "A sleeve can be removed while it is paused and has no run in progress: only
+  the sleeve closes the positions of its run."
+  [state sleeve]
+  (and (not (:armed? sleeve))
+       (nil? (current-run state (:id sleeve)))))
+
+(defn- disconnected?
+  "True for a live run on an account that is not among the connected ones."
+  [state sleeve run]
+  (and (= :live (:provenance run))
+       (nil? (account-for-address state (:address (run-account sleeve run))))))
+
+(defn remove-refusal
+  "Why the sleeve cannot be removed now and what to do first, or nil."
+  [state sleeve]
+  (let [run (current-run state (:id sleeve))]
+    (cond
+      (removable? state sleeve) nil
+      (nil? run) "Pause the sleeve before you remove it."
+      (= :flat (:state run)) "This run has closed its positions and waits for its result. Arm the sleeve until the run has ended, then remove the sleeve."
+      (disconnected? state sleeve run)
+      (str "This run is still open and may hold positions on " (account-label state {:account (run-account sleeve run)})
+           ". Connect that account, press Flatten and wait until the run has ended, then remove the sleeve.")
+      :else "This run is still open and may hold positions. Press Flatten and wait until the run has ended, then remove the sleeve.")))

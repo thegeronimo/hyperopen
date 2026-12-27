@@ -173,6 +173,22 @@
                  (some-> data first :asset))]
     [(:topic envelope) coin]))
 
+(def additive-market-topics
+  "Market topics whose messages hold only what is new since the one before.
+   They are parsed on arrival, so that a waiting message can be added to."
+  #{"trades"})
+
+(defn coalesce-market-envelopes
+  "What waits for the next market flush once `envelope` arrives behind `pending`:
+   both messages of an additive topic, the later message of any other."
+  [pending envelope]
+  (let [waiting (when (contains? additive-market-topics (:topic envelope))
+                  (get-in pending [:payload :data]))]
+    (if (and (sequential? waiting)
+             (sequential? (get-in envelope [:payload :data])))
+      (update-in envelope [:payload :data] #(into (vec waiting) %))
+      envelope)))
+
 (def default-topic->group
   {"l2Book" :market_data
    "l2" :market_data

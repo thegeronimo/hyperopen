@@ -9,6 +9,8 @@
   nonce or writes the journal. A second click while the same operation is in
   flight emits nothing (spec 14.2: double click)."
   (:require [hyperopen.account.context :as account-context]
+            [hyperopen.account.moved-rows :as moved-rows]
+            [hyperopen.platform :as platform]
             [hyperopen.vol-range.application.grid-store :as grid-store]))
 
 (defn sync-key
@@ -33,10 +35,17 @@
 (defn- grid [state grid-id] (get-in state [:vol-range :execution :grids grid-id]))
 
 (defn cancel-vol-ladder
+  "Cancels the ladder. When the cards have just moved, a click may have been meant for
+  the one that was in this place before, and cancels nothing."
   [state grid-id]
-  (if (and (grid state grid-id) (not (busy? state [:cancel grid-id])))
-    [[:effects/vol-range-execute :cancel {:grid-id grid-id}]]
-    []))
+  (if (or (nil? (grid state grid-id))
+          (busy? state [:cancel grid-id]))
+    []
+    (if-let [note (moved-rows/stray-click (get-in state grid-store/moved-cards-path)
+                                          grid-id
+                                          (platform/now-ms))]
+      [[:effects/save grid-store/moved-cards-path note]]
+      [[:effects/vol-range-execute :cancel {:grid-id grid-id}]])))
 
 (defn refresh-vol-ladder
   [state grid-id]

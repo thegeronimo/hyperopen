@@ -347,7 +347,7 @@
     (not-empty (vec (keep (fn [[check held?]] (when-not held? check)) checks)))))
 
 (defn- run-chunk-case!
-  [real-set-timeout chunk-case]
+  [real-set-timeout real-clear-timeout chunk-case]
   (js/Promise.
    (fn [resolve _]
      (let [timers (atom [])
@@ -360,9 +360,14 @@
                    (let [timer-id (js-obj)]
                      (swap! timers conj {:callback callback :delay-ms delay-ms :timer-id timer-id})
                      timer-id)))
-       (gobj/set js/globalThis "clearTimeout" (fn [timer-id] (swap! cleared conj timer-id)))
+       (gobj/set js/globalThis "clearTimeout"
+                 (fn [timer-id]
+                   (if (some #(identical? timer-id (:timer-id %)) @timers)
+                     (swap! cleared conj timer-id)
+                     (real-clear-timeout timer-id))))
        (set-export! slot nil)
        (let [trial (start-chunk-load! chunk-case timers)]
+         (gobj/set js/globalThis "setTimeout" real-set-timeout)
          (when (= :arrives-in-time (:chunk-fate chunk-case))
            (set-export! slot renderer))
          (settle-chunk! trial)
@@ -383,7 +388,7 @@
       (-> (reduce (fn [chain chunk-case]
                     (.then chain
                            (fn [failures]
-                             (.then (run-chunk-case! real-set-timeout chunk-case)
+                             (.then (run-chunk-case! real-set-timeout real-clear-timeout chunk-case)
                                     (fn [failure] (cond-> failures failure (conj failure)))))))
                   (js/Promise.resolve [])
                   chunk-cases)

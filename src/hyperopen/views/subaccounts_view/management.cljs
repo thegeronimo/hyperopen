@@ -224,7 +224,9 @@
                       (if withdrawing? withdraw-max deposit-max))
         selected-available (:available selected-asset)
         unresolved? (true? (:unresolved? selected-asset))
-        submit-disabled? (or unresolved?
+        submitting? (true? (:transfer-submitting? subaccounts))
+        submit-disabled? (or submitting?
+                             unresolved?
                              (not (pos? (or selected-available 0))))
         symbol (or (:symbol selected-asset) "USDC")]
     [:div {:data-role (str "subaccounts-transfer-popover-" address)
@@ -314,7 +316,7 @@
                       :class ["w-full"]
                       :on-click [[:actions/cancel-transfer-subaccount]]})
       (action-button {:data-role (str "subaccounts-transfer-submit-" address)
-                      :label "Send"
+                      :label (if submitting? "Sending..." "Send")
                       :variant :primary
                       :disabled? submit-disabled?
                       :class ["w-full"]

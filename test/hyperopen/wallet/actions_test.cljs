@@ -51,6 +51,30 @@
     (is (= [[:wallet :agent :error] "Connect your wallet before enabling trading."]
            (-> immediate second second)))))
 
+(deftest a-second-press-does-not-ask-the-wallet-again-test
+  (let [state {:wallet {:connected? true
+                        :address "0xabc"
+                        :agent {:status :approving}}}]
+    (is (= [] (wallet-actions/enable-agent-trading-action state identity identity)))
+    (doseq [status [:not-ready :error :locked :ready]]
+      (is (= [:effects/enable-agent-trading {:storage-mode nil :local-protection-mode nil}]
+             (second (wallet-actions/enable-agent-trading-action
+                      (assoc-in state [:wallet :agent :status] status) identity identity)))
+          status))))
+
+(deftest a-second-press-does-not-ask-for-the-passkey-again-test
+  (let [state {:wallet {:connected? true
+                        :address "0xabc"
+                        :agent {:status :unlocking}}}
+        payload {:after-success-actions [[:actions/submit-unlocked-order-request {}]]}]
+    (is (= [] (wallet-actions/unlock-agent-trading-action state)))
+    (is (= [:effects/unlock-agent-trading payload]
+           (second (wallet-actions/unlock-agent-trading-action state payload)))
+        "What is to follow the unlocking is not dropped.")
+    (is (= [:effects/unlock-agent-trading]
+           (second (wallet-actions/unlock-agent-trading-action
+                    (assoc-in state [:wallet :agent :status] :locked)))))))
+
 (deftest set-agent-storage-mode-action-emits-effect-only-on-change-test
   (let [state {:wallet {:agent {:storage-mode :session}}}]
     (is (= [[:effects/set-agent-storage-mode :local]]

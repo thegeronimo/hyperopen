@@ -4,7 +4,7 @@
   visibly linked if both are kept."
   (:require [cljs.test :refer-macros [deftest is testing]]
             [clojure.string :as str]
-            [hyperopen.views.portfolio-view :as portfolio-view]
+            [hyperopen.views.portfolio.optimize.view :as optimize-view]
             [hyperopen.views.portfolio.optimize.setup-layout-fixtures
              :refer [node-by-role node-text click-actions]]))
 
@@ -30,7 +30,7 @@
 
 (defn- view
   [{:keys [query universe prompt]}]
-  (portfolio-view/portfolio-view
+  (optimize-view/route-view
    {:router {:path "/portfolio/optimize/new"}
     :portfolio-ui {:optimizer {:universe-search-query (or query "")
                                :universe-search-type-filter :all

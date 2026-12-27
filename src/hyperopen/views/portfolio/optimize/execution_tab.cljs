@@ -15,9 +15,11 @@
   Passive maker), and the displayed type is the routed type — see execution-order-type."
   (:require [clojure.string :as str]
             [hyperopen.margin-rec.state :as margin-rec-state]
+            [hyperopen.portfolio.optimizer.application.execution-recovery :as recovery]
             [hyperopen.portfolio.optimizer.application.view-model :as optimizer-view-model]
             [hyperopen.trading-settings :as trading-settings]
             [hyperopen.views.portfolio.optimize.execution-order-table :as order-table]
+            [hyperopen.views.portfolio.optimize.execution-run-text :as run-text]
             [hyperopen.views.portfolio.optimize.execution-shared :as shared]
             [hyperopen.views.portfolio.optimize.execution-strategy-band :as strategy-band]
             [hyperopen.views.portfolio.optimize.format :as opt-format]))
@@ -49,26 +51,6 @@
    {:buys 0 :sells 0 :buy-assets #{} :sell-assets #{}}
    (remove #(contains? #{:blocked :skipped} (:status %)) rows)))
 
-(defn- fill-counts
-  "Status breakdown of the displayed order rows so every summary surface agrees and a resting
-  (open) order is never reported as filled. :total is the run denominator — queued/working +
-  accepted (filled or resting) + failed + held back by a pause — i.e. every row that belongs to the run."
-  [rows]
-  (let [by (frequencies (map :status rows))
-        filled (get by :submitted 0)
-        resting (get by :resting 0)
-        failed (get by :failed 0)
-        blocked (get by :blocked 0)
-        ready (+ (get by :ready 0) (get by :working 0))
-        paused (count (filter #(= :aborted (:reason %)) rows))]
-    {:paused paused
-     :filled filled
-     :resting resting
-     :failed failed
-     :blocked blocked
-     :ready ready
-     :total (+ ready filled resting failed paused)}))
-
 (defn- status-tag
   [phase]
   (let [[label tone] (case phase
@@ -80,17 +62,6 @@
                        :armed ["armed" :warn]
                        ["staged" :accent])]
     (shared/chip label tone)))
-
-(defn- subtitle
-  [phase]
-  (case phase
-    :done "· all orders filled"
-    :resting "· orders resting on the book"
-    :halted "· halted — partial fills sent"
-    :partial "· partial — resting orders still working"
-    :running "· sending live orders"
-    :armed "· armed — confirm to send"
-    "· staged from the rebalance"))
 
 (defn- overflow-menu
   [{:keys [phase]}]
@@ -132,7 +103,7 @@
     [:div {:class ["mt-1" "flex" "flex-wrap" "items-center" "gap-2"]}
      [:span {:class ["text-lg" "font-semibold" "tracking-[-0.01em]" "text-trading-text"]}
       "Execution"]
-     [:span {:class ["text-xs" "text-trading-muted"]} (subtitle phase)]
+     [:span {:class ["text-xs" "text-trading-muted"]} (run-text/subtitle phase rows)]
      (status-tag phase)]]
    [:div {:class ["flex" "items-center" "gap-2"]}
     (overflow-menu model)
@@ -167,7 +138,7 @@
 
 (defn- armed-band
   [{:keys [confirm-disabled? disabled-message summary
-           ready-buys-usd ready-sells-usd
+           ready-buys-usd ready-sells-usd stale? stale-message
            margin-rec-auto-topup? margin-rec-isolated-legs] :as model} rows]
   (let [order-count (count (filter #(= :ready (:status %)) rows))
         type-summary (order-summary-line model rows)
@@ -199,6 +170,10 @@
                     margin-warn? (conj "text-trading-red"))}
        (str (when (seq type-summary) (str "Order types: " type-summary ". "))
             "Filled trades can't be undone — closing them later sends new market orders at then-current prices and costs.")]
+      (when stale?
+        [:p {:class ["mt-0.5" "text-xs" "font-semibold" "text-warning"]
+             :data-role "portfolio-optimizer-execution-stale"}
+         stale-message])
       (when (pos? (or margin-rec-isolated-legs 0))
         [:label {:class ["mt-1" "flex" "w-fit" "cursor-pointer" "items-center" "gap-1.5"
                          "font-mono" "text-[0.7rem]" "text-trading-muted"]
@@ -230,7 +205,7 @@
 
 (defn- running-band
   [{:keys [abort-requested?]} rows]
-  (let [{:keys [filled resting total]} (fill-counts rows)
+  (let [{:keys [filled resting total]} (run-text/fill-counts rows)
         accepted (+ filled resting)
         pct (if (pos? total) (/ accepted total) 0)
         pct-100 (js/Math.round (* 100 pct))]
@@ -276,7 +251,7 @@
 
 (defn- done-band
   [rows]
-  (let [{:keys [filled blocked]} (fill-counts rows)]
+  (let [{:keys [filled blocked]} (run-text/fill-counts rows)]
     [:div {:class ["optimizer-exec-band" "is-done" "flex" "items-center" "gap-4"
                    "border-b" "border-base-300" "px-5" "py-3"]
            :data-role "portfolio-optimizer-execution-control-band"
@@ -284,13 +259,16 @@
            :role "status"
            :aria-live "polite"}
      (shared/chip "complete" :long)
-     [:p {:class ["text-[0.8125rem]" "font-medium" "text-trading-text"]}
-      (str "Execution complete — "
-           (if (pos? filled)
-             (str filled " order" (when (not= 1 filled) "s") " acknowledged")
-             "orders acknowledged")
-           (when (pos? blocked)
-             (str " · " blocked " below minimum (not sent)")))]
+     [:div {:class ["min-w-0"]}
+      [:p {:class ["text-[0.8125rem]" "font-medium" "text-trading-text"]}
+       (str "Execution complete — "
+            (if (pos? filled)
+              (str filled " order" (when (not= 1 filled) "s") " acknowledged")
+              "orders acknowledged")
+            (when (pos? blocked)
+              (str " · " blocked " below minimum (not sent)")))]
+      [:p {:class ["mt-0.5" "font-mono" "text-[0.65rem]" "text-trading-muted"]}
+       "This recommendation has been sent. Run the optimizer again to plan new orders."]]
      [:span {:class ["flex-1"]}]
      [:button {:type "button"
                :class ["optimizer-primary-action" "border" "px-3" "py-2" "text-sm" "font-semibold"]
@@ -302,10 +280,12 @@
   "Attention band for a run stopped by a rejection. `phase` is :halted (nothing live any
   more) or :partial (rejected rows halted the release loop, but earlier resting orders are
   still live on the book and keep filling) — same recovery actions, honest headline."
-  [{:keys [error confirm-disabled?] :as _model} rows phase]
-  (let [{:keys [filled resting failed paused]} (fill-counts rows)
+  [{:keys [error confirm-disabled? stale-message follow-up-refusal] :as _model} rows phase]
+  (let [{:keys [filled failed unconfirmed paused] :as counts} (run-text/fill-counts rows)
         partial? (= :partial phase)
         paused? (and (zero? failed) (pos? paused))
+        refused? (some? follow-up-refusal)
+        revertible? (and (pos? filled) (not refused?))
         resume-from (when-let [nos (seq (keep :order-no (filter #(or (= :failed (:status %)) (= :aborted (:reason %))) rows)))]
                       (apply min nos))]
     [:div {:class ["optimizer-exec-band" (if partial? "is-partial" "is-halted")
@@ -319,14 +299,14 @@
      [:div {:class ["min-w-0"]}
       [:p {:class ["text-[0.8125rem]" "font-medium" "text-trading-text"]}
        (str (cond paused? "Execution paused — " partial? "Execution partial — " :else "Execution halted — ")
-            filled " filled · "
-            (when (pos? resting) (str resting " resting · "))
-            (if paused? (str paused " not sent") (str failed " failed")))]
+            (run-text/stopped-run-counts counts))]
       [:p {:class ["mt-0.5" "font-mono" "text-[0.65rem]" "text-trading-muted"]}
        (or error
            (cond
              paused?
              "You paused the run before these orders were sent. Resume sends them; nothing is sent automatically."
+             (pos? unconfirmed)
+             "The exchange did not confirm every order. Those may have been placed, so Resume leaves them out. Check your positions and open orders."
              partial?
              "One or more orders were rejected — no further orders will be released. Resting orders stay live on the book and keep filling."
              :else
@@ -336,17 +316,22 @@
                :class ["border" "border-trading-red/60" "px-3" "py-2" "text-sm" "font-medium" "text-trading-red"
                        "disabled:cursor-not-allowed" "disabled:border-base-300" "disabled:text-trading-muted"]
                :data-role "portfolio-optimizer-execution-revert"
-               :disabled (zero? filled)
-               :title (if (zero? filled)
-                        "No filled orders to revert."
-                        "Sends new market orders to unwind the fills — pays spread, impact, and fees again.")
-               :on (when (pos? filled)
+               :disabled (not revertible?)
+               :title (cond
+                        (zero? filled) "No filled orders to revert."
+                        refused? follow-up-refusal
+                        :else "Sends new market orders to unwind the fills — pays spread, impact, and fees again.")
+               :on (when revertible?
                      {:click [[:actions/revert-portfolio-optimizer-execution-filled]]})}
       "Revert filled (market orders)"]
      [:button {:type "button"
-               :class ["border" "border-base-300" "px-3" "py-2" "text-sm" "font-medium" "text-trading-muted"]
+               :class ["border" "border-base-300" "px-3" "py-2" "text-sm" "font-medium" "text-trading-muted"
+                       "disabled:cursor-not-allowed"]
                :data-role "portfolio-optimizer-execution-restage"
-               :on {:click [[:actions/restage-portfolio-optimizer-execution-smaller]]}}
+               :disabled refused?
+               :title follow-up-refusal
+               :on (when-not refused?
+                     {:click [[:actions/restage-portfolio-optimizer-execution-smaller]]})}
       "Re-stage smaller"]
      [:button {:type "button"
                :class ["optimizer-primary-action" "border" "px-3" "py-2" "text-sm" "font-semibold"
@@ -354,13 +339,14 @@
                        "disabled:bg-base-200/40" "disabled:text-trading-muted"]
                :data-role "portfolio-optimizer-execution-resume"
                :disabled (boolean confirm-disabled?)
+               :title stale-message
                :on (when-not confirm-disabled?
                      {:click [[:actions/resume-portfolio-optimizer-execution]]})}
       (if resume-from (str "Resume from #" resume-from) "Resume")]]))
 
 (defn- resting-band
   [_model rows]
-  (let [{:keys [filled resting blocked]} (fill-counts rows)]
+  (let [{:keys [filled resting blocked]} (run-text/fill-counts rows)]
     [:div {:class ["optimizer-exec-band" "is-done" "flex" "items-center" "gap-4"
                    "border-b" "border-base-300" "px-5" "py-3"]
            :data-role "portfolio-optimizer-execution-control-band"
@@ -376,15 +362,27 @@
             (when (pos? blocked)
               (str " · " blocked " below minimum (not sent)")))]
       [:p {:class ["mt-0.5" "font-mono" "text-[0.65rem]" "text-trading-muted"]}
-       "Open limit orders are live on Hyperliquid — they fill as the market reaches your price. Manage or cancel them from the trade ticket."]]
+       "Open limit orders are live on Hyperliquid — they fill as the market reaches your price. Manage or cancel them from the trade ticket. Run the optimizer again to plan new orders."]]
      [:span {:class ["flex-1"]}]]))
 
+(defn- follow-up-note
+  "Why the orders of the finished run on screen can't be resumed, reverted or updated
+  now."
+  [{:keys [phase follow-up-refusal]}]
+  (when (and (contains? #{:halted :partial :resting :done} phase)
+             (some? follow-up-refusal))
+    [:p {:replicant/key "execution-follow-up-note"
+         :class ["border-b" "border-base-300" "px-5" "py-2" "text-xs" "font-semibold"
+                 "text-warning"]
+         :data-role "portfolio-optimizer-execution-follow-up-note"}
+     follow-up-refusal]))
+
 (defn- carryover-note
-  "Pre-submit notice that resting orders from a PREVIOUS run are still live on the book
-  and will be cancelled before this run's orders are sent — without the cancellation
+  "Notice that resting orders from a PREVIOUS run are still live on the book and will be
+  cancelled before the orders that Confirm or Resume sends — without the cancellation
   those stale orders would fill on top of the new run and over-allocate the account."
-  [{:keys [phase carryover-count]}]
-  (when (and (contains? #{:staged :armed} phase)
+  [{:keys [sends-next? carryover-count]}]
+  (when (and sends-next?
              (pos? (or carryover-count 0)))
     [:div {:replicant/key "execution-carryover-note"
            :class ["flex" "items-center" "gap-2" "border-b" "border-base-300"
@@ -399,33 +397,42 @@
            (if (= 1 carryover-count) "it" "they")
            " will be cancelled before new orders are sent.")]]))
 
+(defn- overlap-order-text
+  [{:keys [side sz limit-px twap-id executed-sz]}]
+  (if (some? twap-id)
+    (str side " · running TWAP · "
+         (if (some? executed-sz)
+           (str executed-sz " of " sz " filled")
+           (str sz " in total")))
+    (str side " · " sz (when limit-px (str " @ " limit-px)))))
+
 (defn- overlap-order-row
-  [{:keys [oid coin side sz limit-px cancel?]}]
-  [:li {:replicant/key (str "overlap-" oid)
+  [{:keys [key cancel?] asset-name :name :as order}]
+  [:li {:replicant/key (str "overlap-" key)
         :class ["flex" "items-center" "justify-between" "gap-3" "py-1.5"]}
    [:div {:class ["min-w-0" "font-mono" "text-[0.7rem]" "text-trading-text"]}
-    [:span {:class ["font-semibold"]} coin]
+    [:span {:class ["font-semibold"]} asset-name]
     [:span {:class ["ml-2" "text-trading-muted"]}
-     (str (some-> side str) " · " sz (when limit-px (str " @ " limit-px)))]]
+     (overlap-order-text order)]]
    [:button {:type "button"
              :class (into ["border" "px-2" "py-1" "text-[0.7rem]" "font-medium"]
                           (if cancel?
                             ["border-error/60" "text-error"]
                             ["border-base-300" "text-trading-muted"]))
              :data-role "portfolio-optimizer-execution-overlap-toggle"
-             :data-oid (str oid)
+             :data-oid key
              :data-cancel (str (boolean cancel?))
              :on {:click [[:actions/set-portfolio-optimizer-execution-overlap-cancel
-                           oid (not cancel?)]]}}
+                           key (not cancel?)]]}}
     (if cancel? "Will cancel" "Keep")]])
 
 (defn- overlap-decision
-  "Cross-session decision surface: open orders that overlap the rebalance but were NOT
-  placed by the optimizer (manual orders, or optimizer orders from before cloid tagging).
-  The app can't prove they're safe to auto-cancel, so the user chooses per order; checked
-  ones are cancelled before new orders are sent."
-  [{:keys [phase overlap-orders]}]
-  (when (and (contains? #{:staged :armed} phase)
+  "Decision surface for the open orders and running TWAPs that overlap the rebalance and
+  that nothing shows the optimizer placed (manual orders, or optimizer TWAPs from before
+  a reload, which carry no tag). The app can't prove they're safe to auto-cancel, so the
+  user chooses per order; checked ones are cancelled before new orders are sent."
+  [{:keys [sends-next? overlap-orders]}]
+  (when (and sends-next?
              (seq overlap-orders))
     (let [n (count overlap-orders)
           chosen (count (filter :cancel? overlap-orders))]
@@ -436,9 +443,8 @@
         (shared/chip "review" :short)
         [:p {:class ["text-xs" "text-trading-muted"]}
          (str n " open order" (when (not= 1 n) "s")
-              " overlap" (when (= 1 n) "s") " this rebalance and "
-              (if (= 1 n) "wasn't" "weren't")
-              " placed by the optimizer. Choose which to cancel before executing"
+              " that this rebalance didn't place trade" (when (= 1 n) "s")
+              " the same assets and would add to it. Choose which to cancel before executing"
               (when (pos? chosen) (str " — " chosen " selected")) ".")]]
        (into [:ul {:class ["mt-2" "divide-y" "divide-base-300/60"]}]
              (map overlap-order-row overlap-orders))])))
@@ -480,14 +486,18 @@
    (when (seq sub)
      [:p {:class ["mt-0.5" "font-mono" "text-[0.65rem]" "tabular-nums" "text-trading-muted"]} sub])])
 
+(defn- orders-by-outcome
+  "The rows by how their orders ended in the run as a whole. :ready are all that still
+  wait or are being sent."
+  [rows]
+  (group-by #(let [status (recovery/run-status %)]
+               (if (= :working status) :ready status))
+            rows))
+
 (defn- kpi-strip
   [{:keys [summary phase labels-by-instrument] :as model} rows]
   (let [{:keys [buys sells buy-assets sell-assets]} (side-totals labels-by-instrument rows)
-        ready (filter #(contains? #{:ready :working} (:status %)) rows)
-        submitted (filter #(= :submitted (:status %)) rows)
-        resting (filter #(= :resting (:status %)) rows)
-        failed (filter #(= :failed (:status %)) rows)
-        blocked (filter #(= :blocked (:status %)) rows)
+        {:keys [ready submitted resting failed blocked]} (orders-by-outcome rows)
         total (+ (count ready) (count submitted) (count resting) (count failed))
         filled (count submitted)
         resting-count (count resting)
@@ -670,12 +680,9 @@
 
 (defn- health-rail
   [{:keys [summary phase] :as model} rows]
-  (let [ready (filter #(contains? #{:ready :working} (:status %)) rows)
-        submitted (filter #(= :submitted (:status %)) rows)
-        resting (filter #(= :resting (:status %)) rows)
-        failed (filter #(= :failed (:status %)) rows)
-        skipped-count (count (filter #(= :skipped (:status %)) rows))
-        blocked-count (count (filter #(= :blocked (:status %)) rows))
+  (let [{:keys [ready submitted resting failed blocked skipped]} (orders-by-outcome rows)
+        skipped-count (count skipped)
+        blocked-count (count blocked)
         total (+ (count ready) (count submitted) (count resting) (count failed))
         filled (count submitted)
         pct (if (pos? total) (/ filled total) 0)
@@ -779,6 +786,7 @@
         (header model)
         (carryover-note model)
         (overlap-decision model)
+        (follow-up-note model)
         (control-band model rows)
         (kpi-strip model rows)
         [:div {:class ["grid" "grid-cols-1" "xl:grid-cols-[minmax(0,1fr)_380px]"]}

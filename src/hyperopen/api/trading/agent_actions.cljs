@@ -2,10 +2,13 @@
   (:require [clojure.string :as str]
             [hyperopen.api.trading.http :as http]
             [hyperopen.api.trading.nonce-coordinator :as nonce-coordinator]
+            [hyperopen.api.trading.signed-post :as signed-post]
             [hyperopen.platform :as platform]
             [hyperopen.runtime.state :as runtime-state]
+            [hyperopen.telemetry :as telemetry]
             [hyperopen.trading-crypto-modules :as trading-crypto-modules]
             [hyperopen.wallet.agent-lockbox :as agent-lockbox]
+            [hyperopen.wallet.agent-runtime.state-projection :as agent-state]
             [hyperopen.wallet.agent-session :as agent-session]))
 
 (defn safe-private-key->agent-address
@@ -96,7 +99,25 @@
                     :storage-mode storage-mode
                      :local-protection-mode local-protection-mode))))))))
 
-(defn- persist-agent-nonce-cursor!
+(defn- session-of-connected-wallet?
+  [state owner-address session]
+  (let [{:keys [address connected? agent]} (:wallet state)
+        wallet-address (http/normalize-address address)
+        current-agent (http/normalize-address (:agent-address agent))]
+    (and (not (false? connected?))
+         (or (nil? wallet-address)
+             (= wallet-address (http/normalize-address owner-address)))
+         (or (nil? current-agent)
+             (= current-agent (http/normalize-address (:agent-address session)))))))
+
+(defn- session-still-in-use?
+  "False once the wallet was switched, trading was locked, or the agent key was removed
+  or replaced while a request was under way. Its answer must not undo any of that."
+  [state owner-address session]
+  (and (session-of-connected-wallet? state owner-address session)
+       (contains? #{nil :ready :error} (get-in state [:wallet :agent :status]))))
+
+(defn- write-agent-nonce-cursor!
   [store owner-address session nonce]
   (let [storage-mode (:storage-mode session)
         local-protection-mode (agent-session/normalize-local-protection-mode
@@ -120,6 +141,11 @@
                                                    :local-protection-mode local-protection-mode
                                                    :nonce-cursor nonce})))
 
+(defn- persist-agent-nonce-cursor!
+  [store owner-address session nonce]
+  (when (session-still-in-use? @store owner-address session)
+    (write-agent-nonce-cursor! store owner-address session nonce)))
+
 (defn- invalidate-agent-session!
   [store owner-address session message]
   (let [storage-mode (:storage-mode session)
@@ -131,70 +157,64 @@
                (= :passkey local-protection-mode))
       (agent-lockbox/delete-locked-session! owner-address))
     (agent-lockbox/clear-unlocked-session! owner-address)
-    (swap! store assoc-in [:wallet :agent]
-           (assoc (agent-session/default-agent-state :storage-mode storage-mode
-                                                     :local-protection-mode local-protection-mode
-                                                     :passkey-supported? passkey-supported?)
-                  :status :error
-                  :error message))))
+    (when (session-of-connected-wallet? @store owner-address session)
+      (swap! store update-in [:wallet :agent]
+             #(agent-state/in-place-of
+               (assoc (agent-session/default-agent-state :storage-mode storage-mode
+                                                         :local-protection-mode local-protection-mode
+                                                         :passkey-supported? passkey-supported?)
+                      :status :error
+                      :error message)
+               %)))))
 
 (defn- normalize-agent-action-options
   [options]
-  (let [{:keys [vault-address expires-after is-mainnet max-nonce-retries]} (or options {})]
+  (let [{:keys [vault-address expires-after is-mainnet max-nonce-retries harmless-to-repeat?]} (or options {})]
   {:vault-address (some-> vault-address str str/lower-case)
    :expires-after (if (contains? (or options {}) :expires-after)
                     expires-after
                     (+ (platform/now-ms)
                        runtime-state/agent-expires-after-ms))
    :is-mainnet (if (nil? is-mainnet) true is-mainnet)
-   :max-nonce-retries (if (nil? max-nonce-retries) 1 max-nonce-retries)}))
+   :max-nonce-retries (if (nil? max-nonce-retries) 1 max-nonce-retries)
+   :harmless-to-repeat? (true? harmless-to-repeat?)}))
 
 (defn- agent-session-available?
   [session]
   (and (map? session)
        (seq (:private-key session))))
 
-(defn- persist-agent-action-response!
-  [store owner-address session nonce resp]
-  (persist-agent-nonce-cursor! store owner-address session nonce)
-  resp)
-
-(defn- missing-api-wallet-result
-  [resp invalidate?]
-  (if invalidate?
-    {:status "err"
-     :error http/missing-api-wallet-error-message}
-    {:status "err"
-     :error (http/response-error-text resp)}))
+(defn- replaced-since?
+  "True once another trading key is stored in place of the one in `session`. A late
+  refusal of the old key says nothing about the new one."
+  [owner-address {:keys [agent-address storage-mode local-protection-mode]}]
+  (let [stored (agent-session/load-persisted-agent-session-snapshot
+                owner-address storage-mode local-protection-mode)]
+    (and (some? (:agent-address stored))
+         (not= (http/normalize-address (:agent-address stored))
+               (http/normalize-address agent-address)))))
 
 (defn- resolve-missing-api-wallet-response!
   [store owner-address session resp disposition]
-  (if (= :invalidate disposition)
-    (invalidate-agent-session! store
-                               owner-address
-                               session
-                               http/missing-api-wallet-error-message))
-  (missing-api-wallet-result resp (= :invalidate disposition)))
+  (if (and (= :invalidate disposition)
+           (not (replaced-since? owner-address session)))
+    (let [message http/missing-api-wallet-error-message]
+      (invalidate-agent-session! store owner-address session message)
+      {:status "err" :error message})
+    {:status "err" :error (http/response-error-text resp)}))
 
 (defn- handle-agent-action-response!
-  [store owner-address session nonce resp retries-left retry-fn]
-  (cond
-    (and (pos? retries-left)
-         (http/nonce-error-response? resp))
-    (retry-fn)
-
-    (http/missing-api-wallet-response? resp)
+  "Resolves to the answer `resp`. It stands, whatever happens while its nonce is noted."
+  [store owner-address session nonce resp]
+  (if (http/missing-api-wallet-response? resp)
     (-> (missing-api-wallet-session-disposition! owner-address session)
-        (.then (fn [disposition]
-                 (resolve-missing-api-wallet-response!
-                  store
-                  owner-address
-                  session
-                  resp
-                  disposition))))
-
-    :else
-    (persist-agent-action-response! store owner-address session nonce resp)))
+        (.then #(resolve-missing-api-wallet-response! store owner-address session resp %)))
+    (do
+      (try
+        (persist-agent-nonce-cursor! store owner-address session nonce)
+        (catch :default err
+          (telemetry/log! "Error noting the nonce of an answered request:" err)))
+      resp)))
 
 (defn- sign-agent-action!
   [crypto session action nonce {:keys [vault-address expires-after is-mainnet]}]
@@ -206,13 +226,36 @@
     :expires-after expires-after
     :is-mainnet is-mainnet}))
 
+(defonce ^:private newest-settings* (atom {}))
+
+(defn- setting-key
+  "What an action sets, or nil for one that sets nothing. Of two requests that set the
+  same thing only the newer one may be repeated."
+  [owner-address action {:keys [vault-address]}]
+  (when (contains? #{"scheduleCancel" "subAccountModify" "updateLeverage"} (:type action))
+    [(http/normalize-address owner-address) vault-address (:type action)
+     (select-keys action [:asset :subAccountUser])]))
+
+(defn- newest-setting-check!
+  [owner-address action options]
+  (if-let [key (setting-key owner-address action options)]
+    (let [token (js-obj)]
+      (swap! newest-settings* assoc key token)
+      #(identical? token (get @newest-settings* key)))
+    (constantly true)))
+
 (defn- post-signed-agent-action!
-  [action nonce sig {:keys [vault-address expires-after]}]
+  [action nonce sig {:keys [vault-address expires-after harmless-to-repeat? still-wanted?]}]
   (let [{:keys [r s v]} (js->clj sig :keywordize-keys true)]
-    (-> (http/post-signed-action! action nonce {:r r :s s :v v}
-                                  {:vault-address vault-address
-                                   :expires-after expires-after})
-        (.then http/parse-json!))))
+    (signed-post/post-until-answered!
+     (fn [signal]
+       (http/post-signed-action! action nonce {:r r :s s :v v}
+                                 {:vault-address vault-address
+                                  :expires-after expires-after
+                                  :signal signal}))
+     {:valid-until-ms expires-after
+      :harmless-to-repeat? harmless-to-repeat?
+      :still-wanted? still-wanted?})))
 
 (defn- missing-agent-session-rejection
   [store session]
@@ -225,9 +268,6 @@
                     "Trading is locked. Unlock Trading first."
                     "Agent session unavailable. Enable trading first.")]
       (js/Promise.reject (js/Error. message)))))
-
-(defn- next-retry-callback [attempt! nonce retries-left]
-  #(attempt! nonce (dec retries-left)))
 
 (defn signer-address
   "The address whose nonce sequence an agent-signed action uses: the agent key's
@@ -282,40 +322,41 @@
   [store owner-address session nonce]
   (persist-agent-nonce-cursor! store owner-address session nonce))
 
+(defn- reserve-and-sign!
+  [{:keys [crypto session]} action floor options]
+  (-> (nonce-coordinator/reserve-nonce!
+       {:network (nonce-coordinator/network-for-options options)
+        :signer (signer-address crypto session)
+        :floor floor})
+      (.then (fn [{:keys [nonce]}]
+               (.then (sign-agent-action! crypto session action nonce options)
+                      (fn [sig] {:nonce nonce :sig sig}))))))
+
 (defn sign-and-post-agent-action!
   ([store owner-address action]
    (sign-and-post-agent-action! store owner-address action {}))
   ([store owner-address action raw-options]
-   (let [options (normalize-agent-action-options raw-options)]
-     (or
-      (network-mismatch-rejection options)
-      (-> (trading-crypto-modules/load-trading-crypto-module!)
-          (.then
-           (fn [crypto]
-             (let [session (resolve-agent-session store owner-address crypto)]
-               (if-let [rejection (missing-agent-session-rejection store session)]
-                 rejection
-                 (letfn [(attempt! [floor retries-left]
-                           (-> (nonce-coordinator/reserve-nonce!
-                                {:network (nonce-coordinator/network-for-options options)
-                                 :signer (signer-address crypto session)
-                                 :floor floor})
-                               (.then
-                                (fn [{:keys [nonce]}]
-                                  (-> (sign-agent-action! crypto session action nonce options)
-                                      (.then (fn [sig]
-                                               (post-signed-agent-action! action nonce sig options)))
-                                      (.then (fn [resp]
-                                               (handle-agent-action-response!
-                                                store
-                                                owner-address
-                                                session
-                                                nonce
-                                                resp
-                                                retries-left
-                                                (next-retry-callback attempt! nonce retries-left)))))))))]
-                   (attempt! (session-nonce-floor store session)
-                             (:max-nonce-retries options))))))))))))
+   (let [options (normalize-agent-action-options raw-options)
+         {:keys [still-wanted?] :as options}
+         (assoc options :still-wanted? (newest-setting-check! owner-address action options))]
+     (letfn [(post! [{:keys [session] :as context} retries-left {:keys [nonce sig]}]
+               (.then (post-signed-agent-action! action nonce sig options)
+                      (fn [answer]
+                        (if (and (pos? retries-left)
+                                 (signed-post/may-sign-again? answer)
+                                 (still-wanted?))
+                          (.then (reserve-and-sign! context action nonce options)
+                                 #(post! context (dec retries-left) %))
+                          (handle-agent-action-response!
+                           store owner-address session nonce (:body answer))))))]
+       (-> (or (network-mismatch-rejection options)
+               (resolve-signing-context! store owner-address))
+           signed-post/while-preparing
+           (.then (fn [{:keys [session] :as context}]
+                    (-> (reserve-and-sign! context action
+                                           (session-nonce-floor store session) options)
+                        signed-post/while-preparing
+                        (.then #(post! context (:max-nonce-retries options) %))))))))))
 
 (defn submit-order!
   ([store address action]
@@ -327,7 +368,8 @@
   ([store address action]
    (cancel-order! store address action {}))
   ([store address action options]
-   (sign-and-post-agent-action! store address action options)))
+   (sign-and-post-agent-action! store address action
+                                (assoc (or options {}) :harmless-to-repeat? true))))
 
 (defn submit-vault-transfer!
   ([store address action]
@@ -442,4 +484,4 @@
                                 address
                                 (cond-> {:type "scheduleCancel"}
                                   (some? cancel-at-ms) (assoc :time cancel-at-ms))
-                                options)))
+                                (assoc (or options {}) :harmless-to-repeat? true))))

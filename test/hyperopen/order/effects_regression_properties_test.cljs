@@ -189,18 +189,19 @@
                                       :oid-key (gen/elements [:o :oid])
                                       :asset asset-gen
                                       :dex dex-gen)
-                :succeeded? gen/boolean))
+                :outcome (gen/elements [:canceled :gone :refused])))
+
+(def ^:private cancel-status
+  {:canceled "success"
+   :gone {:error "Order was never placed, already canceled, or filled."}
+   :refused {:error "Cannot cancel now."}})
 
 (defn- cancel-response
   [top-level-ok? attempts]
   (if top-level-ok?
     {:status "ok"
      :response {:type "cancel"
-                :data {:statuses (mapv (fn [{:keys [succeeded?]}]
-                                         (if succeeded?
-                                           "success"
-                                           {:error "Order was never placed, already canceled, or filled."}))
-                                       attempts)}}}
+                :data {:statuses (mapv (comp cancel-status :outcome) attempts)}}}
     {:status "err"
      :response "Cancel rejected."}))
 
@@ -262,17 +263,17 @@
                                          {:wallet {:address wallet-address
                                                    :agent {:status :ready}}
                                           :orders (orders-state sources)}))
-                            succeeded (if top-level-ok?
-                                        (mapv :cancel (filter :succeeded? attempts))
-                                        [])
-                            refreshed? (boolean (seq succeeded))]
+                            off-the-book (if top-level-ok?
+                                           (mapv :cancel (remove #(= :refused (:outcome %)) attempts))
+                                           [])
+                            refreshed? (boolean (seq off-the-book))]
                         (reset! response-atom (cancel-response top-level-ok? attempts))
                         (reset! open-orders-calls [])
                         (effects/api-cancel-order (effect-deps dispatched)
                                                   nil
                                                   store
                                                   (cancel-request (mapv :cancel attempts)))
-                        (and (orders-pruned-as-modelled? sources (:orders @store) succeeded)
+                        (and (orders-pruned-as-modelled? sources (:orders @store) off-the-book)
                              (= (if refreshed?
                                   [[wallet-address nil] [wallet-address named-dex]]
                                   [])

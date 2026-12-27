@@ -154,14 +154,14 @@
      (let [by (frequencies (map :status rows))
            failed (get by :failed 0)
            resting (get by :resting 0)
-           [_ {:keys [headline subline]}] (ledger-outcome rows)]
+           [_ {:keys [headline detail]}] (ledger-outcome rows)]
        (cond
          (and (pos? failed) (pos? resting))
          (= "Execution partial" headline)
 
          (pos? failed)
          (and (= "Execution halted" headline)
-              (not (str/includes? subline "resting")))
+              (not (str/includes? detail "resting")))
 
          :else
          (not (contains? #{"Execution partial" "Execution halted"} headline)))))))
@@ -259,7 +259,6 @@
             :chip "halted"
             :headline "Execution halted — "
             :band-copy "Subsequent orders are never auto-retried."
-            :subtitle "· halted — partial fills sent"
             :orders-tone "text-trading-red"
             :health-title "Halted — your move"}})
 
@@ -280,7 +279,11 @@
             (includes-text? (:band-text facts) (:headline expected))
             (includes-text? (:band-text facts) (:band-copy expected))
             (= (:chip expected) (:header-chip facts))
-            (includes-text? (:header-text facts) (:subtitle expected))
+            (includes-text? (:header-text facts)
+                            (or (:subtitle expected)
+                                (if (some #(contains? #{:submitted :resting} (:status %)) rows)
+                                  "· halted — partial fills sent"
+                                  "· halted — no orders filled")))
             (contains? (:orders-value-classes facts) (:orders-tone expected))
             (includes-text? (:health-text facts) (:health-title expected))
             (= (name phase) (:progress-phase facts))

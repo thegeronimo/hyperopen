@@ -1,4 +1,6 @@
-(ns hyperopen.funding.application.hyperunit-query)
+(ns hyperopen.funding.application.hyperunit-query
+  (:require [hyperopen.account.requests :as account-requests]
+            [hyperopen.funding.submit-guard :as submit-guard]))
 
 (defn- response-items
   [operations-response key]
@@ -190,6 +192,7 @@
                               (keyword? selected-asset-key)
                               (seq selected-source-chain)
                               (seq wallet-address)
+                              (not (account-requests/account-changed? state modal))
                               (not (and (= selected-asset-key generated-asset-key)
                                         (seq generated-address))))]
     (when should-prefetch?
@@ -211,16 +214,20 @@
                                       active-generated-address (non-blank-text (:deposit-generated-address modal*))
                                       still-active? (and (= :deposit (:mode modal*))
                                                          (= :amount-entry (:deposit-step modal*))
-                                                         (= selected-asset-key active-asset-key))
+                                                         (= selected-asset-key active-asset-key)
+                                                         (= wallet-address
+                                                            (normalize-address (get-in state* [:wallet :address])))
+                                                         (not (account-requests/account-changed? state* modal*)))
                                       already-populated? (and (= selected-asset-key active-generated-key)
                                                               (seq active-generated-address))]
                                   (if (and still-active?
                                            (not already-populated?))
-                                    (-> state*
-                                        (assoc-in [:funding-ui :modal :error] nil)
-                                        (assoc-in [:funding-ui :modal :deposit-generated-address] (:address existing-address))
-                                        (assoc-in [:funding-ui :modal :deposit-generated-signatures] (:signatures existing-address))
-                                        (assoc-in [:funding-ui :modal :deposit-generated-asset-key] selected-asset-key))
+                                    (assoc-in state* [:funding-ui :modal]
+                                              (assoc (submit-guard/of-its-account state* modal*)
+                                                     :error nil
+                                                     :deposit-generated-address (:address existing-address)
+                                                     :deposit-generated-signatures (:signatures existing-address)
+                                                     :deposit-generated-asset-key selected-asset-key))
                                     state*)))))
                      existing-address))
             (.catch (fn [_err]

@@ -109,33 +109,38 @@
         (assoc-in [:account-info :funding-history :filters] filters)
         (assoc-in [:orders :fundings] projected))))
 
+(defn- shown-address?
+  [state address]
+  (= address (account-context/effective-account-address state)))
+
+(defn- end-history-request
+  "Ends the request that `tab` waits for. Its answer counts only while the
+  account it was made for is shown."
+  [state tab request-id address apply-answer]
+  (if (= request-id (get-in state [:account-info tab :request-id] 0))
+    (cond-> (assoc-in state [:account-info tab :loading?] false)
+      (shown-address? state address) apply-answer)
+    state))
+
 (defn- apply-funding-fetch-success!
-  [store request-id rows]
-  (swap! store
+  [store request-id address rows]
+  (swap! store end-history-request :funding-history request-id address
          (fn [state]
-           (if (= request-id (funding-actions/funding-history-request-id state))
-             (-> (merge-and-project-funding-history state rows)
-                 (assoc-in [:account-info :funding-history :loading?] false)
-                 (assoc-in [:account-info :funding-history :error] nil))
-             state))))
+           (-> (merge-and-project-funding-history state rows)
+               (assoc-in [:account-info :funding-history :error] nil)))))
 
 (defn- apply-funding-fetch-error!
-  [store request-id err]
-  (swap! store
-         (fn [state]
-           (if (= request-id (funding-actions/funding-history-request-id state))
-             (-> state
-                 (assoc-in [:account-info :funding-history :loading?] false)
-                 (assoc-in [:account-info :funding-history :error] (str err)))
-             state))))
+  [store request-id address err]
+  (swap! store end-history-request :funding-history request-id address
+         #(assoc-in % [:account-info :funding-history :error] (str err))))
 
 (defn- request-funding-history-with-fallback!
   [store request-id address opts]
   (-> (api/request-user-funding-history! address opts)
       (.then (fn [rows]
-               (apply-funding-fetch-success! store request-id rows)))
+               (apply-funding-fetch-success! store request-id address rows)))
       (.catch (fn [err]
-                (apply-funding-fetch-error! store request-id err)))))
+                (apply-funding-fetch-error! store request-id address err)))))
 
 (defn fetch-and-merge-funding-history!
   [store address opts]
@@ -153,7 +158,7 @@
                  (fn [rows]
                    (swap! store
                           (fn [state]
-                            (if (= address (account-context/effective-account-address state))
+                            (if (shown-address? state address)
                               (-> (merge-and-project-funding-history state rows)
                                   (assoc-in [:account-info :funding-history :error] nil))
                               state)))))
@@ -161,14 +166,14 @@
                  (fn [err]
                    (swap! store
                           (fn [state]
-                            (if (= address (account-context/effective-account-address state))
+                            (if (shown-address? state address)
                               (assoc-in state [:account-info :funding-history :error] (str err))
                               state)))))))
           apply-stream!
           (fn []
             (swap! store
                    (fn [state]
-                     (if (= address (account-context/effective-account-address state))
+                     (if (shown-address? state address)
                        (-> (apply-funding-history-stream-projection state)
                            (assoc-in [:account-info :funding-history :error] nil))
                        state))))]
@@ -274,26 +279,18 @@
                    state)))
         (js/Promise.resolve nil))
       (-> (request-historical-orders! address opts*)
-      (.then (fn [rows]
-               (swap! store
-                      (fn [state]
-                        (if (= request-id (order-actions/order-history-request-id state))
-                          (-> state
-                              (assoc-in [:account-info :order-history :loading?] false)
-                              (assoc-in [:account-info :order-history :error] nil)
-                                  (assoc-in [:account-info :order-history :loaded-at-ms] (platform/now-ms))
-                                  (assoc-in [:account-info :order-history :loaded-for-address]
-                                            requested-address)
-                                  (assoc-in [:orders :order-history] (vec (or rows []))))
-                              state)))))
-      (.catch (fn [err]
-                (swap! store
-                       (fn [state]
-                         (if (= request-id (order-actions/order-history-request-id state))
-                           (-> state
-                               (assoc-in [:account-info :order-history :loading?] false)
-                               (assoc-in [:account-info :order-history :error] (str err)))
-                               state)))))))))
+          (.then (fn [rows]
+                   (swap! store end-history-request :order-history request-id address
+                          (fn [state]
+                            (-> state
+                                (assoc-in [:account-info :order-history :error] nil)
+                                (assoc-in [:account-info :order-history :loaded-at-ms] (platform/now-ms))
+                                (assoc-in [:account-info :order-history :loaded-for-address]
+                                          requested-address)
+                                (assoc-in [:orders :order-history] (vec (or rows []))))))))
+          (.catch (fn [err]
+                    (swap! store end-history-request :order-history request-id address
+                           #(assoc-in % [:account-info :order-history :error] (str err)))))))))
 
 (defn api-fetch-historical-orders-effect
   [_ store request-id]

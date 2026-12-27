@@ -370,12 +370,14 @@
    {:placement placement :cursor? false :delay? true}))
 
 (defn- ready-panel
-  [{:keys [rec-result row-vm read-only? risk-mode]}]
+  [{:keys [rec rec-result row-vm read-only? risk-mode]}]
   (let [rec-result (margin-rec-state/select-risk-mode rec-result risk-mode)
         {:keys [as-of p-now p-after recommended curve status]} rec-result
         {:keys [additional]} recommended
         position-data (:row-data row-vm)
+        topup-sent? (:topup-sent? rec)
         actionable? (and (not read-only?)
+                         (not topup-sent?)
                          (= :ok status)
                          (number? additional)
                          (>= additional 0.01))]
@@ -384,6 +386,9 @@
      (when (= :within-target status)
        (status-note "Current margin already meets the selected risk target."
                     "margin-rec-within-target"))
+     (when topup-sent?
+       (status-note "A top-up was just sent. This is checked again once your account data include it."
+                    "margin-rec-topup-sent"))
      (margin-rec-curve/curve-card curve (:equity as-of) p-now
                                   (:equity recommended) p-after)
      (advanced-details rec-result (:coin-label row-vm))

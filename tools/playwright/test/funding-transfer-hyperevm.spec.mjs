@@ -682,7 +682,7 @@ test("(h) a wallet that rejects the deposit fails the run and Back to edit keeps
   await expect(role(page, "funding-transfer-form")).toBeVisible();
   await expectPlaces(page, "hyperevm", "spot");
   await expect(role(page, "funding-transfer-asset-option-0").locator("input")).toBeChecked();
-  await expect(page.locator("#funding-transfer-amount-input-field")).toHaveValue("1,000");
+  await expect(page.locator("#funding-transfer-amount-input-field")).toHaveValue("1000");
   await expect(page.locator("#funding-transfer-amount-input-field")).toBeFocused();
 });
 
@@ -877,6 +877,7 @@ test("(f) a selected subaccount sees why HyperEVM moves are master-only @regress
   const purrMove = role(page, "balances-move-spot-1-hyperevm");
   const purrReason = role(page, "balances-move-spot-1-hyperevm-reason");
   await expect(purrMove).toHaveAttribute("aria-disabled", "true");
+  await purrMove.evaluate((node) => node.scrollIntoView({ block: "center" }));
   await page.mouse.move(0, 0);
   await expect(purrReason).toHaveCSS("opacity", "0");
   await purrMove.focus();
@@ -939,6 +940,7 @@ test("(l) the Portfolio strip totals HyperEVM with Total Equity and its connecto
   const strip = role(page, "portfolio-funds-strip");
   await expect(strip).toBeVisible();
   await expect(role(page, "portfolio-funds-card-evm-value")).toHaveText(/^\$[0-9,]+\.[0-9]{2}$/);
+  await expect(role(page, "portfolio-funds-total-status")).toHaveText(/^Total Equity \$/);
 
   const figures = await page.evaluate(() => {
     const text = (name) => document.querySelector(`[data-role='${name}']`)?.textContent || "";

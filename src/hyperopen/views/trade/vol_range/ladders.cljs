@@ -283,8 +283,10 @@
        (map leg-row buys)]]]))
 
 (defn ladder-card
+  "Keyed, so that the focus never passes to the button of the ladder that moves up."
   [{:keys [grid-id market account placed-text selected? legs settings lineage status] :as row}]
-  [:article {:class ["rounded-md" "border" "border-ho-border" "bg-ho-surface"]
+  [:article {:replicant/key grid-id
+             :class ["rounded-md" "border" "border-ho-border" "bg-ho-surface"]
              :data-role "vol-ladder-row"
              :data-grid-id grid-id
              :data-status (some-> status name)}

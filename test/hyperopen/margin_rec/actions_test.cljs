@@ -1,6 +1,7 @@
 (ns hyperopen.margin-rec.actions-test
   (:require [cljs.spec.alpha :as s]
             [cljs.test :refer-macros [deftest is testing]]
+            [hyperopen.account.requests :as account-requests]
             [hyperopen.margin-rec.actions :as actions]
             [hyperopen.margin-rec.state :as state]
             [hyperopen.schema.contracts.action-args :as action-args]
@@ -145,13 +146,16 @@
 
 (defn- with-intent
   [state intent]
-  (assoc-in state (conj state/intents-path (:position-key intent)) intent))
+  (assoc-in state
+            (conj state/intents-path (:position-key intent))
+            (account-requests/for-this-account state intent)))
 
 (defn- pending-intent
   [& [overrides]]
   (state/make-intent (merge {:position-key "xyz:TSM|xyz"
                              :coin "xyz:TSM"
                              :dex "xyz"
+                             :size-before 0
                              :expected-size 0.36
                              :target-equity 18.64
                              :source :trade}
@@ -204,6 +208,7 @@
     (let [draft (state/make-intent-draft {:position-key "xyz:TSM|xyz"
                                           :coin "xyz:TSM"
                                           :dex "xyz"
+                                          :size-before 0
                                           :expected-size 0.36
                                           :target-equity 18.64
                                           :source :trade})
@@ -244,9 +249,13 @@
   [state status]
   (assoc-in state [:wallet :agent :status] status))
 
+(defn- open-batch
+  [state]
+  (assoc-in state (conj state/batch-path :open?) true))
+
 (defn- ready-batch-state
   []
-  (-> (base-state) with-high-risk-rec (with-agent-status :ready)))
+  (-> (base-state) with-high-risk-rec open-batch (with-agent-status :ready)))
 
 (deftest batch-toggle-arg-spec-accepts-dispatch-payloads
   (is (s/valid? ::action-args/margin-rec-batch-toggle-args
@@ -255,9 +264,10 @@
   (is (s/valid? ::action-args/margin-rec-batch-toggle-args [{:left 1 :top 2}])))
 
 (deftest batch-panel-toggle-and-dismiss
-  (testing "opening stores the normalized anchor and a fresh selection"
+  (testing "opening stores the normalized anchor, a fresh selection and the account"
     (is (= [[:effects/save state/batch-path
-             {:open? true :anchor anchor :deselected #{}}]]
+             {:open? true :anchor anchor :deselected #{}
+              :charged-account {:owner nil :vault nil}}]]
            (actions/toggle-margin-rec-batch-panel (base-state) anchor))))
   (testing "toggling while open closes"
     (let [open (assoc-in (base-state) (conj state/batch-path :open?) true)]
@@ -316,10 +326,10 @@
   (testing "no candidates -> panel just closes"
     (is (= [:effects/save]
            (mapv first (actions/apply-margin-rec-batch
-                        (with-agent-status (base-state) :ready)))))))
+                        (with-agent-status (open-batch (base-state)) :ready)))))))
 
 (deftest apply-batch-locked-prompts-unlock-and-replays
-  (let [state (-> (base-state) with-high-risk-rec (with-agent-status :locked))
+  (let [state (-> (base-state) with-high-risk-rec open-batch (with-agent-status :locked))
         effects (actions/apply-margin-rec-batch state)]
     (is (= [:effects/save-many :effects/unlock-agent-trading]
            (mapv first effects)))
@@ -339,15 +349,15 @@
                     [(second (second effects))])))))
 
 (deftest apply-batch-unlocking-holds-without-submitting
-  (let [state (-> (base-state) with-high-risk-rec (with-agent-status :unlocking))]
+  (let [state (-> (base-state) with-high-risk-rec open-batch (with-agent-status :unlocking))]
     (is (= [] (actions/apply-margin-rec-batch state)))))
 
 (deftest apply-batch-not-enabled-opens-recovery
-  (let [state (with-high-risk-rec (base-state))]
+  (let [state (open-batch (with-high-risk-rec (base-state)))]
     (is (= [[:effects/save [:wallet :agent :recovery-modal-open?] true]]
            (actions/apply-margin-rec-batch state))))
   (testing "nothing fundable short-circuits to a panel close even when locked"
-    (let [state (with-agent-status (base-state) :locked)]
+    (let [state (with-agent-status (open-batch (base-state)) :locked)]
       (is (= [:effects/save]
              (mapv first (actions/apply-margin-rec-batch state)))))))
 

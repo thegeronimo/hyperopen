@@ -23,6 +23,7 @@
             [hyperopen.funding.domain.transfer-balances :as transfer-balances]
             [hyperopen.funding.domain.transfer-invariants :as transfer-invariants]
             [hyperopen.funding.domain.transfer-run :as transfer-run]
+            [hyperopen.funding.submit-outcome :as submit-outcome]
             [hyperopen.hyperevm.domain.bridge :as bridge]
             [hyperopen.hyperevm.domain.tokens :as tokens]
             [hyperopen.hyperevm.domain.transfer-state :as transfer-state]
@@ -39,7 +40,9 @@
    phone the toast would cover the run view's own actions."
   [{:keys [store] :as deps} flow-id kind message]
   (when-not (run-state/run-current? @store flow-id)
-    (toast! deps kind message)))
+    (toast! deps kind (if (= :error kind)
+                        (submit-outcome/lasting-toast message)
+                        message))))
 
 (defn- error-text
   [f value fallback]
@@ -71,13 +74,14 @@
 
 (defn- fail-run!
   "Fail the run of `flow-id`. `opts` carries `:maybe-sent?` for a failure
-   whose outcome is unknown (see `transfer-run/failed`)."
+   whose outcome is unknown (see `transfer-run/failed`), and `:draft`, changes
+   to the form behind the run."
   ([deps flow-id step message]
    (fail-run! deps flow-id step message nil))
-  ([{:keys [store] :as deps} flow-id step message opts]
+  ([{:keys [store] :as deps} flow-id step message {:keys [draft] :as opts}]
    (run-state/update-run! store flow-id
                           #(transfer-run/failed % step message nil opts)
-                          run-state/finished-modal-changes)
+                          (merge run-state/finished-modal-changes draft))
    (outcome-toast! deps flow-id :error message)))
 
 (defn- refresh-user-data!
@@ -115,18 +119,29 @@
   (run-state/follow-up! deps "Spot" #(run-state/refresh-spot! deps owner))
   (run-state/follow-up! deps "arrival" #(run-state/track-arrival! deps flow-id arrival)))
 
+(defn- core-to-evm-error-message
+  [{:keys [runtime-error-message]} err]
+  (let [text (error-text runtime-error-message err "Unknown runtime error")]
+    (cond
+      (submit-outcome/tells-outcome? err) text
+      (submit-outcome/nothing-sent? err) (str "Transfer failed: " text)
+      :else (str "Transfer failed: " text
+                 ". Check your HyperEVM balance before trying again."))))
+
 (defn- core-to-evm-errored!
   "Signing or posting the `sendAsset` threw. The exchange may still have
    applied it (a timed-out POST), so the run is marked `:maybe-sent?` (no
    one-click \"Try again\": \"Back to edit\" shows the balances as they are
    now) and HyperEVM and the account are read again at once, so a retry
-   from the form is checked against the bridge capacity as it is now."
-  [{:keys [runtime-error-message] :as deps} flow-id owner err]
+   from the form is checked against the bridge capacity as it is now. When a
+   retry would be signed anew, the form behind the run is emptied too. Only
+   an error that says that nothing was sent can be tried again at once."
+  [deps flow-id owner err]
   (fail-run! deps flow-id :sign
-             (str "Transfer failed: "
-                  (error-text runtime-error-message err "Unknown runtime error")
-                  ". Check your HyperEVM balance before trying again.")
-             {:maybe-sent? true})
+             (core-to-evm-error-message deps err)
+             {:maybe-sent? (not (submit-outcome/nothing-sent? err))
+              :draft (when-not (submit-outcome/same-again-is-safe? err)
+                       {:amount-input ""})})
   (run-state/follow-up! deps "user data" #(refresh-user-data! deps owner))
   (run-state/follow-up! deps "HyperEVM balances" #(run-state/refresh-hyperevm-after-transfer! deps)))
 
@@ -216,7 +231,7 @@
       (outcome-toast! deps flow-id :info (:pending transfer-run/messages))
       (run-state/refresh-hyperevm-after-transfer! deps))
 
-    (let [unconfirmed? (= :no-hash (:kind result))]
+    (let [unconfirmed? (contains? #{:no-hash :unclear} (:kind result))]
       (if unconfirmed?
         (swap! store transfer-state/merge-in-flight owner flow-id
                {:status :unconfirmed :waiting-receipt? false})

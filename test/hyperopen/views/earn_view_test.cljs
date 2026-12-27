@@ -1,5 +1,6 @@
 (ns hyperopen.views.earn-view-test
   (:require [cljs.test :refer-macros [deftest is testing]]
+            [hyperopen.borrow-lend.account :as bl-account]
             [hyperopen.test-support.hiccup :as hiccup]
             [hyperopen.views.earn-view :as earn-view]))
 
@@ -43,6 +44,23 @@
                   (assoc-in state [:borrow-lend-ui :modal]
                             {:open? true :kind kind :token token :amount "10" :max? false}))]
         (is (some? (hiccup/find-by-data-role view "earn-modal")) (str kind token))))))
+
+(deftest lending-tokens-are-named-before-the-market-list-loads-test
+  (testing "the page, the interest and the modal read the same without the list"
+    (doseq [page [(with-tab :markets)
+                  (with-tab :positions)
+                  (assoc-in state [:borrow-lend-ui :modal]
+                            {:open? true :kind :supply :token 0 :amount "25" :max? false})]]
+      (is (= (earn-view/earn-view page)
+             (earn-view/earn-view (-> page
+                                      (assoc-in [:spot :meta] nil)
+                                      (assoc-in [:asset-selector :loading?] true)))))))
+  (testing "every lending token has its name, and the loaded list wins"
+    (is (= ["USDC" "HYPE" "UBTC" "USDT0" "USDH" "Token 9"]
+           (map #(bl-account/token-symbol {} %) [0 150 197 268 360 9])))
+    (is (= "RENAMED" (bl-account/token-symbol
+                      {:spot {:meta {:tokens [{:index 268 :name "RENAMED"}]}}}
+                      268)))))
 
 (deftest portfolio-margin-disables-borrow-test
   (let [view (earn-view/earn-view (assoc-in (with-tab :markets) [:account :abstraction-raw] "portfolioMargin"))]

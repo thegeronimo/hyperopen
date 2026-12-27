@@ -1,5 +1,6 @@
 (ns hyperopen.views.trade-view.layout-state
-  (:require [hyperopen.trade.layout-actions :as trade-layout-actions]
+  (:require [hyperopen.position-risk.controls :as risk]
+            [hyperopen.trade.layout-actions :as trade-layout-actions]
             [hyperopen.trade.pane-layout :as pane-layout]))
 
 (def ^:private desktop-breakpoint-px
@@ -7,6 +8,9 @@
 
 (def ^:private desktop-account-panel-height
   "clamp(12rem, 30vh, 23rem)")
+
+(def ^:private risk-detail-account-panel-height
+  "clamp(20rem, calc(100dvh - 29rem), 36rem)")
 
 (def ^:private desktop-chart-canvas-min-height
   "12rem")
@@ -167,7 +171,7 @@
 (defn trade-layout
   ([desktop-layout? mobile-surface funding-tooltip-open?]
    (trade-layout desktop-layout? mobile-surface funding-tooltip-open? nil))
-  ([desktop-layout? mobile-surface funding-tooltip-open? {:keys [outcome-market? asset-selector-open? chart-menu-open? movable-panes]}]
+  ([desktop-layout? mobile-surface funding-tooltip-open? {:keys [outcome-market? asset-selector-open? chart-menu-open? movable-panes risk-detail?]}]
    (let [
          outcome-sheet? (and (not desktop-layout?) (true? outcome-market?) (= :ticket mobile-surface))
          base-surface (if outcome-sheet? :chart mobile-surface)
@@ -195,6 +199,9 @@
                                 mobile-account-surface?)
       :movable-panes (when desktop-layout? movable-panes)
       :grid-style (merge (desktop-trade-grid-style desktop-layout?)
+                         (when (and desktop-layout? risk-detail?)
+                           {:--trade-account-default-height risk-detail-account-panel-height
+                            :--trade-account-panel-height risk-detail-account-panel-height})
                          (when desktop-layout?
                            (pane-layout/grid-style (:geometry movable-panes) (:panes movable-panes))))
       :mobile-active-asset-strip-classes (mobile-active-asset-strip-classes funding-tooltip-open?
@@ -240,5 +247,6 @@
                           :asset-selector-open? (= :asset-selector
                                                    (get-in state [:asset-selector :visible-dropdown]))
                           :chart-menu-open? (chart-menu-open? state)
-                          :movable-panes (movable-panes state viewport-width)})
+                          :movable-panes (movable-panes state viewport-width)
+                          :risk-detail? (risk/detail-open? state)})
            :mobile-surface mobile-surface)))

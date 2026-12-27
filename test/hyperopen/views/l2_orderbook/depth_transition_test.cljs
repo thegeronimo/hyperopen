@@ -60,28 +60,11 @@
 (defn- row-classes [node]
   (set (:class (second node))))
 
-(deftest changed-level-flashes-with-alternating-animation-test
-  (testing "a level that changed in an even update"
-    (is (contains? (row-classes (depth/order-row row :base true {:flash-version 2})) "ob-flash-bid-a")))
-  (testing "the same level changing again in the next update switches animation"
-    (is (contains? (row-classes (depth/order-row row :base true {:flash-version 3})) "ob-flash-bid-b")))
-  (testing "asks flash in the ask colour"
-    (is (contains? (row-classes (depth/order-row (assoc row :side :ask) :base true {:flash-version 4}))
-                   "ob-flash-ask-a"))))
-
-(deftest unchanged-or-unanimated-level-does-not-flash-test
-  (let [flash? (fn [node] (some #(.startsWith % "ob-flash-") (row-classes node)))]
-    (is (not (flash? (depth/order-row row :base true {}))))
-    (is (not (flash? (depth/order-row row :base true))))
-    (is (not (flash? (depth/order-row row :base false {:flash-version 2}))))))
-
-(deftest mobile-split-row-flashes-each-side-independently-test
-  (let [split {:bid row :ask (assoc row :side :ask :px "101")}
-        node (depth/mobile-split-order-row split :base true 6 nil)
-        classes (class-set node)]
-    (is (contains? classes "ob-flash-bid-a"))
-    (is (not (contains? classes "ob-flash-ask-a")))
-    (is (not (contains? classes "ob-flash-ask-b")))))
+(deftest activity-does-not-flash-desktop-or-mobile-test
+  (let [split {:bid row :ask (assoc row :side :ask :px "101")}]
+    (doseq [node [(depth/order-row row :base true {:flash-version 2})
+                  (depth/mobile-split-order-row split :base true 6 nil)]]
+      (is (not-any? #(.startsWith % "ob-flash-") (filter string? (class-set node)))))))
 
 (defn- collect-nodes [node pred]
   (cond
@@ -91,7 +74,7 @@
     (seq? node) (mapcat #(collect-nodes % pred) node)
     :else []))
 
-(deftest panel-flashes-only-the-levels-the-book-reports-as-changed-test
+(deftest panel-ignores-legacy-flash-metadata-test
   (let [orderbook-data {:bids [{:px "100" :sz "2"} {:px "99" :sz "1"}]
                         :asks [{:px "101" :sz "3"} {:px "102" :sz "4"}]
                         :changed-levels {:bids #{"99"} :asks #{"102"}}
@@ -111,5 +94,5 @@
                                          last last)
                                      (some #(when (.startsWith % "ob-flash-") %) (row-classes r))]))
                              rows)]
-    (is (= {"100" nil "99" "ob-flash-bid-b" "101" nil "102" "ob-flash-ask-b"}
+    (is (= {"100" nil "99" nil "101" nil "102" nil}
            flash-by-price))))

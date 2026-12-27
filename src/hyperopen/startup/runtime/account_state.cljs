@@ -4,6 +4,7 @@
 (defn reset-account-surface-state
   [state]
   (-> state
+      (dissoc :account-data-for)
       (assoc :webdata2 nil)
       (assoc-in [:orders :open-orders] [])
       (assoc-in [:orders :open-orders-hydrated?] false)

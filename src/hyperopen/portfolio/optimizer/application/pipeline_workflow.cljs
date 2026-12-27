@@ -1,5 +1,6 @@
 (ns hyperopen.portfolio.optimizer.application.pipeline-workflow
-  (:require [hyperopen.portfolio.optimizer.application.progress :as progress]
+  (:require [hyperopen.portfolio.optimizer.application.holdings-readiness :as holdings-readiness]
+            [hyperopen.portfolio.optimizer.application.progress :as progress]
             [hyperopen.portfolio.optimizer.application.run-identity :as run-identity]
             [hyperopen.portfolio.optimizer.application.setup-readiness :as setup-readiness]
             [hyperopen.portfolio.optimizer.contracts :as contracts]
@@ -68,8 +69,64 @@
    :request request
    :request-signature (run-identity/build-request-signature request)})
 
+(defn- run-given-up?
+  "True once another run, or a fresh start, has taken the place of `run-id`. The
+  draft by then is not the one it was asked for."
+  [state run-id]
+  (not= run-id (:run-id (current-progress state))))
+
+(defn- positions-missing?
+  [state]
+  (holdings-readiness/positions-missing? state (get-in state contracts/draft-universe-path)))
+
+(defn holdings-awaited?
+  "True while run `run-id` waits for the holdings of the shown account."
+  [state run-id]
+  (and (not (run-given-up? state run-id))
+       (or (holdings-readiness/waiting? state)
+           (positions-missing? state))))
+
+(defn- with-holdings
+  "Has run `run-id` take its next step, once the holdings it needs are there."
+  [{:keys [state run-id] :as ctx} next-step]
+  (cond
+    (run-given-up? state run-id)
+    {:state state
+     :commands []}
+
+    (holdings-awaited? state run-id)
+    {:state state
+     :commands [{:command/type :optimizer.workflow/wait-for-holdings
+                 :run-id run-id}]}
+
+    :else
+    (next-step ctx)))
+
+(defn- run-or-load-history
+  [{:keys [state run-id]}]
+  (let [{:keys [request runnable?] :as readiness} (setup-readiness/build-readiness state)]
+    (if (and runnable?
+             (not (setup-readiness/current-portfolio-history-load-needed? readiness)))
+      {:state (worker-run-state state run-id)
+       :commands [(request-worker-run-command run-id request)]}
+      {:state state
+       :commands [{:command/type :optimizer.workflow/load-history
+                   :run-id run-id}]})))
+
+(defn- run-after-prefetch
+  [{:keys [state run-id history-idle-poll-ms history-idle-timeout-ms] :as ctx}]
+  (if (selection-prefetch-loading? state)
+    {:state state
+     :commands [(cond-> {:command/type :optimizer.workflow/wait-for-history-idle
+                         :run-id run-id}
+                  (some? history-idle-poll-ms)
+                  (assoc :poll-ms history-idle-poll-ms)
+                  (some? history-idle-timeout-ms)
+                  (assoc :timeout-ms history-idle-timeout-ms))]}
+    (run-or-load-history ctx)))
+
 (defn begin-run
-  [{:keys [state run-id started-at-ms history-idle-poll-ms history-idle-timeout-ms]}]
+  [{:keys [state run-id started-at-ms] :as ctx}]
   (let [state (clear-stale-refinement state)
         draft (get-in state contracts/draft-path)
         universe (vec (:universe draft))
@@ -82,8 +139,7 @@
                              :risk-model (:risk-model draft)
                              :objective (:objective draft)})
         state* (begin-pipeline-progress state run-id initial-request started-at-ms)]
-    (cond
-      (empty? universe)
+    (if (empty? universe)
       {:state (update-progress state*
                                run-id
                                progress/fail-progress
@@ -91,56 +147,42 @@
                                (progress-error :missing-universe
                                                "Select a universe before running."))
        :commands []}
+      (with-holdings (assoc ctx :state state*) run-after-prefetch))))
 
-      (selection-prefetch-loading? state)
-      {:state state*
-       :commands [(cond-> {:command/type :optimizer.workflow/wait-for-history-idle
-                           :run-id run-id}
-                    (some? history-idle-poll-ms)
-                    (assoc :poll-ms history-idle-poll-ms)
-                    (some? history-idle-timeout-ms)
-                    (assoc :timeout-ms history-idle-timeout-ms))]}
+(defn- without-waiting-longer
+  [state]
+  (cond-> state
+    (holdings-readiness/waiting? state) holdings-readiness/end-wait))
 
-      (setup-readiness/current-portfolio-history-load-needed? initial-readiness)
-      {:state state*
-       :commands [{:command/type :optimizer.workflow/load-history
-                   :run-id run-id}]}
+(defn after-holdings-wait
+  "Goes on with the holdings there are by now, unless the orders would be wrong.
+  Later runs do not wait again for what this one goes on without."
+  [{:keys [state run-id] :as ctx}]
+  (cond
+    (run-given-up? state run-id)
+    {:state state
+     :commands []}
 
-      (:runnable? initial-readiness)
-      {:state (worker-run-state state* run-id)
-       :commands [(request-worker-run-command run-id (:request initial-readiness))]}
+    (positions-missing? state)
+    (throw (js/Error. (setup-readiness/readiness-error-message {:reason :holdings-loading})))
 
-      :else
-      {:state state*
-       :commands [{:command/type :optimizer.workflow/load-history
-                   :run-id run-id}]})))
+    :else
+    (run-after-prefetch (update ctx :state without-waiting-longer))))
 
 (defn after-history-idle
-  [{:keys [state run-id]}]
-  (let [{:keys [request runnable?] :as readiness}
-        (setup-readiness/build-readiness state)]
-    (cond
-      (setup-readiness/current-portfolio-history-load-needed? readiness)
-      {:state state
-       :commands [{:command/type :optimizer.workflow/load-history
-                   :run-id run-id}]}
-
-      runnable?
-      {:state (worker-run-state state run-id)
-       :commands [(request-worker-run-command run-id request)]}
-
-      :else
-      {:state state
-       :commands [{:command/type :optimizer.workflow/load-history
-                   :run-id run-id}]})))
+  [ctx]
+  (with-holdings ctx run-or-load-history))
 
 (defn after-history-loaded
-  [{:keys [state run-id]}]
-  (let [{:keys [request runnable?] :as readiness} (setup-readiness/build-readiness state)]
-    (if runnable?
-      {:state (worker-run-state state run-id)
-       :commands [(request-worker-run-command run-id request)]}
-      (throw (js/Error. (setup-readiness/readiness-error-message readiness))))))
+  [ctx]
+  (with-holdings
+   ctx
+   (fn [{:keys [state run-id]}]
+     (let [{:keys [request runnable?] :as readiness} (setup-readiness/build-readiness state)]
+       (if runnable?
+         {:state (worker-run-state state run-id)
+          :commands [(request-worker-run-command run-id request)]}
+         (throw (js/Error. (setup-readiness/readiness-error-message readiness))))))))
 
 (defn fail-run
   [{:keys [state run-id completed-at-ms error]}]

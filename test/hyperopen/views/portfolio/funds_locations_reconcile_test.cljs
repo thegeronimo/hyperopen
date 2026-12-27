@@ -80,7 +80,7 @@
           (hiccup/find-all-nodes card #(contains? (classes %) "summary-kv-row")))))
 
 (deftest a-unified-account-with-vault-equity-never-shows-two-values-under-one-label-test
-  (let [unified (assoc state :account {:mode :unified})
+  (let [unified (assoc state :account {:mode :unified :abstraction-raw "unifiedAccount"})
         page-node (page unified ["500"])
         rows (summary-rows page-node)
         strip-node (by-role page-node "portfolio-funds-strip")

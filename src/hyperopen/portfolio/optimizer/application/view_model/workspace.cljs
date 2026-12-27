@@ -1,27 +1,39 @@
 (ns hyperopen.portfolio.optimizer.application.view-model.workspace
-  (:require [hyperopen.account.context :as account-context]
-            [hyperopen.portfolio.optimizer.application.current-portfolio :as current-portfolio]
+  (:require [hyperopen.portfolio.optimizer.application.current-portfolio :as current-portfolio]
+            [hyperopen.portfolio.optimizer.application.holdings-readiness :as holdings-readiness]
             [hyperopen.portfolio.optimizer.application.rebalance-preview :as rebalance-preview]
             [hyperopen.portfolio.optimizer.application.run-identity :as run-identity]
             [hyperopen.portfolio.optimizer.application.setup-readiness :as setup-readiness]
             [hyperopen.portfolio.optimizer.contracts :as contracts]
             [hyperopen.portfolio.optimizer.defaults :as optimizer-defaults]
-            [hyperopen.portfolio.routes :as portfolio-routes]))
+            [hyperopen.portfolio.routes :as portfolio-routes]
+            [hyperopen.subaccounts.saved-selection :as saved-selection]))
+
+(defn- new-draft-untouched?
+  [route draft]
+  (and (= :optimize-new (:kind route))
+       (optimizer-defaults/untouched-draft? draft)))
+
+(defn- draft-awaited?
+  "True while the draft to show depends on whether a saved subaccount replaces the
+  shown account. An edit made now would replace a saved draft nobody has seen."
+  [state route draft]
+  (boolean
+   (and (new-draft-untouched? route draft)
+        (saved-selection/awaited? state))))
 
 (defn holdings-loading?
   "True while the /optimize/new default path is still waiting for account data to
   seed the universe: an untouched draft (no restored, cleared, or hand-edited
   input — a deliberate clear records a custom universe source, which makes the
-  draft touched), an account whose holdings are coming, and no perp
-  clearinghouse snapshot yet. Keyed off source ARRIVAL rather than \"seed
-  happened\" because the seed writes nothing for an empty book — an empty
-  account must resolve to the normal empty-universe copy, not load forever."
+  draft touched) and an account whose holdings are coming. Keyed off ARRIVAL
+  rather than \"seed happened\" because the seed writes nothing for an empty
+  book — an empty account must resolve to the normal empty-universe copy, not
+  load forever."
   [state route draft]
   (boolean
-   (and (= :optimize-new (:kind route))
-        (optimizer-defaults/untouched-draft? draft)
-        (some? (account-context/effective-account-address state))
-        (not (:perp? (current-portfolio/holdings-sources-signature state))))))
+   (and (new-draft-untouched? route draft)
+        (holdings-readiness/waiting? state))))
 
 (defn- with-holdings-loading-reason
   "While holdings are being waited on, the honest blocker is the wait itself, not
@@ -51,23 +63,27 @@
   [state]
   (= :solved (:status (result state))))
 
+(defn- run-context
+  [state readiness]
+  {:draft (optimizer-draft state)
+   :readiness readiness
+   :run-state (get-in state contracts/run-state-path)
+   :running? (optimizer-running? state)
+   :last-successful-run (get-in state contracts/last-successful-run-path)})
+
 (defn scenario-stale?
   [state readiness]
-  (run-identity/stale-run?
-   {:draft (optimizer-draft state)
-    :readiness readiness
-    :run-state (get-in state contracts/run-state-path)
-    :running? (optimizer-running? state)
-    :last-successful-run (get-in state contracts/last-successful-run-path)}))
+  (run-identity/stale-run? (run-context state readiness)))
+
+(defn other-accounts-result?
+  "True when the finished result in view is up to date, but was made for another
+  account than the shown one."
+  [state readiness]
+  (run-identity/completed-for-other-account? (run-context state readiness)))
 
 (defn current-result?
   [state readiness]
-  (run-identity/current-solved-run?
-   {:draft (optimizer-draft state)
-    :readiness readiness
-    :run-state (get-in state contracts/run-state-path)
-    :running? (optimizer-running? state)
-    :last-successful-run (get-in state contracts/last-successful-run-path)}))
+  (run-identity/current-solved-run? (run-context state readiness)))
 
 (defn- retained-result-path
   [_state]
@@ -110,6 +126,7 @@
      :scenario-id (:scenario-id route)
      :snapshot snapshot
      :draft draft
+     :draft-awaited? (draft-awaited? state route draft)
      :readiness readiness
      :preview-snapshot preview-snapshot
      :run-state run-state

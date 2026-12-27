@@ -292,7 +292,7 @@
       trigger]
      (when open?*
        [:div {:class (into [(if fixed-layer? "fixed" "absolute")
-                            "z-[140]"
+                            "z-[142]"
                             "transition-opacity"
                             "duration-200"
                             "pointer-events-auto"]

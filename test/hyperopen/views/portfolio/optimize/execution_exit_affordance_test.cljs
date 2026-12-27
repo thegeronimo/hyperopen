@@ -6,7 +6,7 @@
   (:require [cljs.test :refer-macros [deftest is]]
             [clojure.string :as str]
             [hyperopen.portfolio.optimizer.fixtures :as fixtures]
-            [hyperopen.views.portfolio-view :as portfolio-view]))
+            [hyperopen.views.portfolio.optimize.view :as optimize-view]))
 
 (defn- node-children
   [node]
@@ -60,7 +60,7 @@
 
 (defn- scenario-view
   [optimizer]
-  (portfolio-view/portfolio-view
+  (optimize-view/route-view
    {:router {:path "/portfolio/optimize/scn_01"}
     :portfolio-ui {:optimizer {:results-tab :execution}}
     :portfolio {:optimizer
@@ -127,7 +127,7 @@
     (is (true? (get-in checkbox [1 :checked])))
     (is (= [[:actions/set-portfolio-optimizer-execution-auto-exit false]]
            (get-in checkbox [1 :on :change])))
-    (let [off-view (portfolio-view/portfolio-view
+    (let [off-view (optimize-view/route-view
                     {:router {:path "/portfolio/optimize/scn_01"}
                      :trading-settings {:optimizer-auto-exit-excluded? false}
                      :portfolio-ui {:optimizer {:results-tab :execution}}

@@ -91,7 +91,7 @@
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
-    animation: header-nav-flagship-shimmer 3s linear infinite;
+    animation: header-nav-flagship-shimmer 3s linear 4;
   }
 
   .header-nav-link-flagship::after {
@@ -106,9 +106,16 @@
     opacity: 0;
     transform: scale(0.6);
     animation:
-      header-nav-flagship-sparkle 3s ease-in-out infinite,
-      header-nav-flagship-sparkle-move 12s linear infinite;
+      header-nav-flagship-sparkle 3s ease-in-out 4,
+      header-nav-flagship-sparkle-move 12s linear 1;
     pointer-events: none;
+  }
+
+  .header-nav-link-flagship:hover,
+  .header-nav-link-flagship:hover::after,
+  .header-nav-link-flagship:focus-visible,
+  .header-nav-link-flagship:focus-visible::after {
+    animation-iteration-count: infinite;
   }
 
   @keyframes header-nav-flagship-shimmer {

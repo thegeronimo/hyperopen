@@ -50,6 +50,7 @@
     (let [store (atom (support/base-position-store
                        :margin-modal
                        {:positions-ui {:margin-modal {:submitting? true
+                                                      :coin "BTC"
                                                       :error "old-error"}}}))
           dispatched (atom [])
           refresh-calls (atom [])
@@ -91,6 +92,7 @@
     (let [store (atom (support/base-position-store
                        :margin-modal
                        {:positions-ui {:margin-modal {:submitting? true
+                                                      :coin "BTC"
                                                       :error nil}}}))
           deps (support/position-submit-deps (atom []))
           original-submit-order trading-api/submit-order!]
@@ -126,6 +128,7 @@
     (let [store (atom (support/base-position-store
                        :margin-modal
                        {:positions-ui {:margin-modal {:submitting? true
+                                                      :coin "BTC"
                                                       :error nil}}}))
           deps (support/position-submit-deps (atom []))
           original-submit-order trading-api/submit-order!]

@@ -5,6 +5,7 @@
             [hyperopen.api.projections :as api-projections]
             [hyperopen.runtime.effect-adapters :as effect-adapters]
             [hyperopen.runtime.effect-adapters.common :as common]
+            [hyperopen.runtime.effect-adapters.order :as order-adapters]
             [hyperopen.runtime.effect-adapters.vaults :as vault-adapters]
             [hyperopen.vaults.effects :as vault-effects]
             [hyperopen.vaults.infrastructure.list-cache :as vault-list-cache]))
@@ -236,7 +237,7 @@
       (is (identical? api-projections/apply-vault-ledger-updates-success
                       (get-in captured [:ledger-updates :apply-vault-ledger-updates-success])))
       (is (identical? api-projections/apply-vault-ledger-updates-error
-                      (get-in captured [:ledger-updates :apply-vault-ledger-updates-error])))))
+                      (get-in captured [:ledger-updates :apply-vault-ledger-updates-error]))))))
 
 (deftest vault-preview-persist-helper-delegates-only-when-route-module-hook-is-loaded-test
   (let [calls (atom [])]
@@ -277,11 +278,12 @@
                       (:exchange-response-error default-deps)))
       (is (identical? common/runtime-error-message
                       (:runtime-error-message default-deps)))
-      (is (nil? ((:show-toast! default-deps) store :info "ignored")))
+      (is (identical? order-adapters/show-order-feedback-toast!
+                      (:show-toast! default-deps)))
 
       (is (= store (:store custom-deps)))
       (is (= request (:request custom-deps)))
-      (is (identical? custom-show-toast! (:show-toast! custom-deps)))))))
+      (is (identical? custom-show-toast! (:show-toast! custom-deps))))))
 
 (deftest vault-submit-adapter-refreshes-vault-equity-through-the-route-override-seam-test
   (let [store (atom {})

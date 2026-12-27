@@ -1,5 +1,6 @@
 (ns hyperopen.views.l2-orderbook.tabs
-  (:require [hyperopen.views.l2-orderbook.dropdowns :refer [precision-dropdown
+  (:require [hyperopen.views.l2-orderbook.net-size :as net]
+            [hyperopen.views.l2-orderbook.dropdowns :refer [precision-dropdown
                                                              size-unit-dropdown]]
             [hyperopen.views.l2-orderbook.styles :refer [orderbook-tab-indicator-class]]))
 
@@ -23,15 +24,12 @@
                         size-unit
                         size-dropdown-visible?
                         show-freshness-cue?
-   freshness-cue]
-  [:div.ob-ctl-row.flex.items-center.justify-between.px-3.py-2.bg-base-100.border-b.border-base-300
+                        freshness-cue & [ui]]
+  [:div.ob-ctl-row.flex.items-center.justify-between.px-2.py-2.bg-base-100.border-b.border-base-300
    (precision-dropdown selected-option price-options price-dropdown-visible?)
-   [:div {:class ["flex" "items-center" "gap-3"]}
-    (when show-freshness-cue?
-      ^{:replicant/key "orderbook-freshness-cue"}
-      (freshness-cue-node freshness-cue))
-    ^{:replicant/key "orderbook-size-unit"}
-    (size-unit-dropdown base-symbol quote-symbol size-unit size-dropdown-visible?)]])
+   (net/controls ui)
+   (size-unit-dropdown base-symbol quote-symbol size-unit size-dropdown-visible?)
+   (when show-freshness-cue? (freshness-cue-node freshness-cue))])
 
 (defn orderbook-tab-button
   ([active-tab tab-id label]

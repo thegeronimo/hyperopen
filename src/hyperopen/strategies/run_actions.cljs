@@ -17,8 +17,11 @@
             [hyperopen.strategies.contracts :as contracts]
             [hyperopen.strategies.domain.attention :as attention]
             [hyperopen.strategies.domain.cycle :as cycle]
+            [hyperopen.strategies.domain.holdings :as holdings]
             [hyperopen.strategies.domain.live-cycle :as live-cycle]
             [hyperopen.strategies.domain.schedule :as schedule]
+            [hyperopen.strategies.domain.settings :as settings]
+            [hyperopen.strategies.domain.unentered :as unentered]
             [hyperopen.strategies.actions :as actions]))
 
 (def busy-path (conj contracts/state-path :busy))
@@ -49,11 +52,6 @@
   orders (HO-SPEC-015 section 13.3); every other run is paper."
   [state sleeve]
   (if (and (= :live (:mode sleeve)) (sleeves/live-eligible? state sleeve)) :live :paper))
-
-(defn- active?
-  "Only armed sleeves with capital run cycles."
-  [sleeve]
-  (and (:armed? sleeve) (pos? (or (:allocated-usd sleeve) 0))))
 
 (defn- flatten-pending?
   [run]
@@ -136,12 +134,12 @@
   [:effects/strategies-io :commit-run {:run run :step-id step-id}])
 
 (defn execution-params
-  "What every execute effect carries about the sleeve's venue account."
+  "What every execute effect carries about the run's venue account."
   [document sleeve run]
   (let [policy (cycle/resolved-policy document (:parameters run))]
     {:sleeve-id (:id sleeve)
      :run-id (:id run)
-     :account (select-keys (:account sleeve) [:address :kind :vault-address])
+     :account (select-keys (sleeves/run-account sleeve run) [:address :kind :vault-address])
      :dex (get-in document [:universe :dex])
      :cap-bps (or (:slippage-cap-bps policy) 10)
      :depth-window-bps (or (:depth-window-bps policy) 10)}))
@@ -196,6 +194,7 @@
         (= :holding run-state) (commit-effect (-> (live-cycle/begin-exit run step now-ms)
                                                   (attention/note-late-exit step now-ms))
                                               :exit)
+        (= :fills-lost (:runner-health run)) nil
         (= :exit-submitted run-state) [:effects/strategies-io :execute-exit
                                        (assoc params :document document :run run :now-ms now-ms)]
         :else (paper-work document sleeve run due now-ms))
@@ -203,7 +202,7 @@
       :reconcile
       (if (= :flat run-state)
         [:effects/strategies-io :read-fills
-         (assoc params :address (get-in sleeve [:account :address])
+         (assoc params :address (get-in params [:account :address])
                 :start-ms (:cycle-start-ms run) :end-ms now-ms)]
         (paper-work document sleeve run due now-ms))
 
@@ -223,11 +222,15 @@
 (defn- sleeve-work
   "Effects for one sleeve at `now-ms`, or nil when nothing is due. A live run
   whose last flatten pass left something open gets another pass before any
-  scheduled step."
+  scheduled step, unless that pass was too long ago, and one that never
+  entered ends."
   [state document sleeve now-ms]
   (when-let [run (open-or-new-run state document sleeve now-ms)]
     (cond
-      (flatten-pending? run) (flatten-effect document sleeve run now-ms)
+      (flatten-pending? run) (if (and (holdings/flatten-may-close? run) (attention/flatten-lapsed? run now-ms))
+                               (commit-effect (attention/end-lapsed-flatten run now-ms) :flatten)
+                               (flatten-effect document sleeve run now-ms))
+      (unentered/unentered? run) (commit-effect (unentered/end-run run now-ms) :exit)
       (attention/held? run) nil
       :else
       (when-let [{:keys [step status] :as due} (cycle/due-step document run now-ms)]
@@ -252,7 +255,7 @@
      (let [now-ms (actions/now-ms state fallback-ms)
            idle (remove #(contains? (busy state) (:id %)) (vals (sleeves/sleeves state)))
            work (keep (fn [sleeve]
-                        (when (or (active? sleeve)
+                        (when (or (settings/active? sleeve)
                                   (some-> (sleeves/current-run state (:id sleeve)) flatten-pending?))
                           (when-let [document (sleeves/document-for-sleeve state sleeve)]
                             (when-let [effect (sleeve-work state document sleeve now-ms)]

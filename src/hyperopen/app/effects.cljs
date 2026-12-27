@@ -34,7 +34,7 @@
   (let [lazy-portfolio-optimizer-effect-deps
         (route-modules/lazy-route-effect-leaf-deps
          runtime
-         :portfolio
+         :portfolio-optimizer
          :portfolio-optimizer
          lazy-portfolio-optimizer-effect-keys)
         lazy-vault-effect-deps

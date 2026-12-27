@@ -241,13 +241,13 @@
                        :market-type :perp}))
         remembered* (atom nil)
         {node :node} (support/fake-scroll-node)
-        expected-keys #{:on-wheel
+        expected-keys #{:on-wheel :on-touch-start
                         :on-scroll
                         :props*
                         :pending-props*
                         :scroll-top*
                         :host-node*
-                        :last-window-state*
+                        :last-window-state* :overscan-rows* :fill-scheduled?* :row-store
                         :last-scroll-activity-ms*
                         :scrolling?*
                         :scroll-settle-timeout*

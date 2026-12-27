@@ -1,4 +1,5 @@
 import { expect, test } from "../support/guarded_test.mjs";
+import { dispatch } from "../support/hyperopen.mjs";
 import { installOutcomeWorld, seedReadySession } from "../support/outcome_markets_world.mjs";
 
 const desktop = { width: 1440, height: 900 };
@@ -329,6 +330,31 @@ test.describe("trade page panes", () => {
     await expect.poll(priceLine, { message: "beside a book with trades" }).toEqual({ lines: 2, clear: true });
     await bookLine(page).press("End");
     await expect.poll(priceLine, { message: "beside the widest book" }).toEqual({ lines: 2, clear: true });
+  });
+
+  test("a risk detail grows the account panel until the trader picks a height @regression", async ({ page }) => {
+    await openTrade(page);
+    test.skip(!(await page.evaluate(() => globalThis.cljs?.core)), "its risk detail needs a development build");
+    await seedReadySession(page);
+    await dispatch(page, [":actions/select-account-info-tab", ":positions"]);
+    await dispatch(page, [":actions/position-risk", ":view", ":risk"]);
+    const showDetail = (coin) => dispatch(page, [":actions/position-risk", ":expand", coin]);
+
+    await showDetail("BTC");
+    await expectPanes(page, { book: 280, account: 436, saved: {} });
+    await accountLine(page).press("ArrowDown");
+    const chosen = { book: 280, account: 426, saved: { "account-share": 0.5427 } };
+    await expectPanes(page, chosen, "a key starts from the height on screen");
+
+    await showDetail(null);
+    await expectPanes(page, chosen, "the chosen height stays without the detail");
+    await showDetail("BTC");
+    await expectPanes(page, chosen, "and with it");
+
+    await accountLine(page).dblclick({ position: { x: 60, y: 4 } });
+    await expectPanes(page, { book: 280, account: 436, saved: {} }, "a double-click is the detail's default");
+    await showDetail(null);
+    await expectPanes(page, { book: 280, account: 270, saved: {} });
   });
 
   test("a narrower window has one line and a phone has none @regression", async ({ page }) => {

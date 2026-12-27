@@ -5,13 +5,16 @@
             [hyperopen.account.context :as account-context]
             [hyperopen.api.info-client :as info-client]
             [hyperopen.platform :as platform]
-            [hyperopen.startup.runtime.account-state :as account-state]
+            [hyperopen.startup.runtime.account-bootstrap :as account-bootstrap]
+            [hyperopen.startup.runtime.support :as support]
             [hyperopen.startup.route-refresh :as route-refresh]
+            [hyperopen.subaccounts.saved-selection :as saved-selection]
             [hyperopen.wallet.address-watcher :as address-watcher]))
 (defn default-startup-runtime-state
   []
   {:deferred-scheduled? false
    :bootstrapped-address nil
+   :early-account nil
    :summary-logged? false})
 (def default-address-handler-name
   "startup-account-bootstrap-handler")
@@ -19,8 +22,10 @@
   "user-ws-subscription-handler")
 (def ^:private default-webdata2-handler-name
   "webdata2-subscription-handler")
-(def ^:private default-route-aware-deferred-delay-ms
-  1200)
+(def clear-disconnected-account-state! account-bootstrap/clear-disconnected-account-state!)
+(def stage-b-account-bootstrap! account-bootstrap/stage-b-account-bootstrap!)
+(def start-visible-account-surfaces! account-bootstrap/start-visible-account-surfaces!)
+(def bootstrap-account-data! account-bootstrap/bootstrap-account-data!)
 
 (defn mark-performance!
   [mark-name]
@@ -45,12 +50,6 @@
   [f]
   (platform/set-timeout! f 0))
 
-(defn- normalize-delay-ms
-  [value fallback]
-  (if (number? value)
-    (max 0 (js/Math.floor value))
-    fallback))
-
 (defn yield-to-main!
   []
   (let [scheduler-object (some-> (when (exists? js/globalThis) js/globalThis)
@@ -71,31 +70,28 @@
       (timeout-fallback))))
 
 (defn reify-address-handler
-  [on-address-changed-fn handler-name]
-  (reify address-watcher/IAddressChangeHandler
-    (on-address-changed [_ _ new-address]
-      (on-address-changed-fn new-address))
-    (get-handler-name [_]
-      handler-name)))
+  ([on-address-changed-fn handler-name]
+   (reify address-watcher/IAddressChangeHandler
+     (on-address-changed [_ _ new-address]
+       (on-address-changed-fn new-address))
+     (get-handler-name [_]
+       handler-name)))
+  ([on-address-changed-fn handler-name on-early-address-changed-fn]
+   (reify
+     address-watcher/IAddressChangeHandler
+     (on-address-changed [_ _ new-address]
+       (on-address-changed-fn new-address))
+     (get-handler-name [_]
+       handler-name)
 
-(defn- startup-state
-  [{:keys [startup-runtime runtime]}]
-  (if startup-runtime
-    @startup-runtime
-    (:startup @runtime)))
-
-(defn- swap-startup-state!
-  [{:keys [startup-runtime runtime]} update-fn & args]
-  (if startup-runtime
-    (apply swap! startup-runtime update-fn args)
-    (swap! runtime update :startup
-           (fn [state]
-             (apply update-fn state args)))))
+     address-watcher/IEarlyAddressHandler
+     (on-early-address-changed [_ new-address]
+       (on-early-address-changed-fn new-address)))))
 
 (defn schedule-startup-summary-log!
   [{:keys [store get-request-stats delay-ms log-fn] :as deps}]
-  (when-not (:summary-logged? (startup-state deps))
-    (swap-startup-state! deps assoc :summary-logged? true)
+  (when-not (:summary-logged? (support/startup-state deps))
+    (support/swap-startup-state! deps assoc :summary-logged? true)
     (platform/set-timeout!
      (fn []
        (let [stats (get-request-stats)
@@ -141,71 +137,6 @@
     (or input-like?
         content-editable?
         within-content-editable?)))
-
-(defn- next-order-history-request-id
-  [state]
-  (inc (get-in state [:account-info :order-history :request-id] 0)))
-
-(defn- invalidate-order-history-request
-  [state]
-  (-> state
-      (assoc-in [:account-info :order-history :request-id]
-                (next-order-history-request-id state))
-      (assoc-in [:account-info :order-history :loading?] false)
-      (assoc-in [:account-info :order-history :error] nil)
-      (assoc-in [:account-info :order-history :loaded-at-ms] nil)
-      (assoc-in [:account-info :order-history :loaded-for-address] nil)
-      (assoc-in [:orders :order-history] [])))
-
-(defn- prefetch-order-history!
-  [{:keys [store fetch-historical-orders!]}]
-  (when (fn? fetch-historical-orders!)
-    (let [request-id (next-order-history-request-id @store)]
-      (swap! store
-             (fn [state]
-               (-> state
-                   (assoc-in [:account-info :order-history :request-id] request-id)
-                   (assoc-in [:account-info :order-history :loading?] true)
-                   (assoc-in [:account-info :order-history :error] nil)
-                   (assoc-in [:account-info :order-history :loaded-at-ms] nil)
-                   (assoc-in [:account-info :order-history :loaded-for-address] nil))))
-      (fetch-historical-orders! store request-id {:priority :low}))))
-
-(def ^:private default-startup-funding-history-lookback-ms
-  (* 7 24 60 60 1000))
-
-(defn- normalize-startup-funding-history-lookback-ms
-  [value]
-  (if (number? value)
-    (max 0 (js/Math.floor value))
-    default-startup-funding-history-lookback-ms))
-
-(defn- startup-funding-history-request-opts
-  [startup-funding-history-lookback-ms]
-  (let [end-time-ms (platform/now-ms)
-        lookback-ms (normalize-startup-funding-history-lookback-ms
-                     startup-funding-history-lookback-ms)]
-    {:priority :high
-     :start-time-ms (max 0 (- end-time-ms lookback-ms))
-     :end-time-ms end-time-ms}))
-
-(defn clear-disconnected-account-state!
-  [{:keys [store
-           address
-           unsubscribe-user!
-           stop-user-vault-equity-poller!]
-    :as deps}]
-  (when address
-    (when (fn? unsubscribe-user!)
-      (unsubscribe-user! address)))
-  (when (fn? stop-user-vault-equity-poller!)
-    (stop-user-vault-equity-poller!))
-  (swap-startup-state! deps assoc :bootstrapped-address nil)
-  (swap! store
-         (fn [state]
-           (-> state
-               account-state/reset-account-surface-state
-               invalidate-order-history-request))))
 
 (defn install-asset-selector-shortcuts!
   [{:keys [store dispatch!]}]
@@ -319,44 +250,6 @@
                 (fn []
                   (.removeEventListener window-object "mousedown" handler)))))))
 
-(defn stage-b-account-bootstrap!
-  [deps]
-  (account-surface-service/stage-b-account-bootstrap!
-   (assoc deps :resolve-current-address account-context/effective-account-address)))
-
-(defn bootstrap-account-data!
-  [{:keys [store address fetch-historical-orders!
-           startup-funding-history-lookback-ms
-           non-visible-account-bootstrap-delay-ms
-           stop-user-vault-equity-poller!]
-    :as deps}]
-  (when address
-    (when-not (= address (:bootstrapped-address (startup-state deps)))
-      (let [funding-request-opts
-            (startup-funding-history-request-opts
-             startup-funding-history-lookback-ms)
-            portfolio-performance-route?
-            (account-surface-service/portfolio-performance-metrics-route? @store)]
-        (swap-startup-state! deps assoc :bootstrapped-address address)
-        (when (fn? stop-user-vault-equity-poller!)
-          (stop-user-vault-equity-poller!))
-        (swap! store account-state/reset-account-surface-state)
-        (when-not portfolio-performance-route?
-          (prefetch-order-history! {:store store
-                                    :fetch-historical-orders! fetch-historical-orders!}))
-        (account-surface-service/bootstrap-account-surfaces!
-         (cond-> (assoc deps
-                        :startup-funding-request-opts funding-request-opts
-                        :resolve-current-address account-context/effective-account-address)
-           portfolio-performance-route?
-           (assoc :defer-non-visible-account-surfaces? true
-                  :non-visible-account-bootstrap-delay-ms
-                  (normalize-delay-ms non-visible-account-bootstrap-delay-ms
-                                      default-route-aware-deferred-delay-ms)
-                  :set-timeout-fn
-                  (fn [f delay-ms]
-                    (platform/set-timeout! f delay-ms)))))))))
-
 (defn- refresh-current-route!
   [store dispatch! new-address]
   (when (fn? dispatch!)
@@ -365,9 +258,20 @@
                              new-address))]
       (dispatch! store nil effects))))
 
+(defn- request-saved-subaccount!
+  "Has the wallet's subaccounts loaded before the WebSocket first connects when
+   one of them is about to replace the shown account."
+  [{:keys [store dispatch! local-storage-get]
+    :or {local-storage-get platform/local-storage-get}}
+   address]
+  (when (and (fn? dispatch!)
+             (saved-selection/pending? @store address local-storage-get))
+    (dispatch! store nil [[:effects/api-load-subaccounts]])))
+
 (defn install-address-handlers!
   [{:keys [store
            bootstrap-account-data!
+           start-visible-account-surfaces!
            dispatch!
            add-handler!
            remove-handler!
@@ -394,14 +298,20 @@
   (when (fn? start-watching!)
     (start-watching! store))
   (add-handler! (create-user-handler subscribe-user! unsubscribe-user!))
-  (add-handler!
-   (address-handler-reify
-    (fn [new-address]
-      (if new-address
-        (bootstrap-account-data! new-address)
-        (clear-disconnected-account-state! deps))
-      (refresh-current-route! store dispatch! new-address))
-    address-handler-name))
+  (let [on-address-changed (fn [new-address]
+                             (account-bootstrap/forget-bootstrapped-account! deps)
+                             (if new-address
+                               (bootstrap-account-data! new-address)
+                               (clear-disconnected-account-state! deps))
+                             (refresh-current-route! store dispatch! new-address))]
+    (add-handler!
+     (if (fn? start-visible-account-surfaces!)
+       (address-handler-reify on-address-changed
+                              address-handler-name
+                              (fn [address]
+                                (start-visible-account-surfaces! address)
+                                (request-saved-subaccount! deps address)))
+       (address-handler-reify on-address-changed address-handler-name))))
   (when sync-current-address-on-install?
     (sync-current-address! store)))
 
@@ -415,24 +325,29 @@
            fetch-asset-contexts!
            fetch-asset-selector-markets!
            mark-performance!]}]
-  (-> (if (account-surface-service/portfolio-performance-metrics-route? @store)
-        (js/Promise.resolve nil)
-        (-> (js/Promise.all
-             (clj->js [(fetch-asset-contexts! store {:priority :high})
-                       (fetch-asset-selector-markets! store {:phase :bootstrap})]))
+  (let [fetch-full-list! #(fetch-asset-selector-markets! store {:phase :full})]
+    (-> (if (account-surface-service/portfolio-performance-metrics-route? @store)
+          (js/Promise.resolve nil)
+          (let [requests (clj->js [(fetch-asset-contexts! store {:priority :high})
+                                   (fetch-asset-selector-markets! store {:phase :bootstrap})])]
             (.then
+             (js/Promise.all requests)
              (fn [results]
                (let [state @store]
                  (when (or (and (some? (:active-asset state))
                                 (nil? (:active-market state)))
-                           (route-refresh/spot-catalog-markets-needed?
-                            state
-                            (route-refresh/current-route-path state)))
-                   (fetch-asset-selector-markets! store {:phase :full})))
-               results))))
-      (.finally
-       (fn []
-         (mark-performance! "app:critical-data:ready")))))
+                           (route-refresh/current-page-needs-spot-catalog? state))
+                   (fetch-full-list!)))
+               results)
+             (fn [error]
+               (.then (js/Promise.allSettled requests)
+                      (fn [_]
+                        (when (route-refresh/current-page-needs-spot-catalog? @store)
+                          (fetch-full-list!))
+                        (js/Promise.reject error)))))))
+        (.finally
+         (fn []
+           (mark-performance! "app:critical-data:ready"))))))
 
 (defn run-deferred-bootstrap!
   [{:keys [mark-performance!]}]
@@ -449,13 +364,12 @@
            run-deferred-bootstrap!
            deferred-bootstrap-delay-ms]
     :as deps}]
-  (when-not (:deferred-scheduled? (startup-state deps))
-    (swap-startup-state! deps assoc :deferred-scheduled? true)
+  (when-not (:deferred-scheduled? (support/startup-state deps))
+    (support/swap-startup-state! deps assoc :deferred-scheduled? true)
     (if (and store
              (account-surface-service/portfolio-performance-metrics-route? @store))
       (platform/set-timeout! run-deferred-bootstrap!
-                             (normalize-delay-ms deferred-bootstrap-delay-ms
-                                                 default-route-aware-deferred-delay-ms))
+                             (support/route-aware-delay-ms deferred-bootstrap-delay-ms))
       (schedule-idle-or-timeout! run-deferred-bootstrap!))))
 
 (defn initialize-remote-data-streams!
@@ -484,10 +398,10 @@
   (init-webdata2! store)
   (when (fn? init-subscription-errors!)
     (init-subscription-errors!))
+  (install-address-handlers!)
   (when-let [asset (:active-asset @store)]
     (dispatch! store nil [[:actions/subscribe-to-asset asset]]))
   (refresh-current-route! store dispatch! nil)
-  (install-address-handlers!)
   (start-critical-bootstrap!)
   (when (fn? schedule-deferred-bootstrap!)
     (schedule-deferred-bootstrap!)))

@@ -91,6 +91,7 @@
    ["apply-api-wallets-default-agent-error" projections/apply-api-wallets-default-agent-error api-wallets/apply-api-wallets-default-agent-error]
 
    ["apply-user-abstraction-snapshot" projections/apply-user-abstraction-snapshot user-abstraction/apply-user-abstraction-snapshot]
+   ["apply-user-abstraction-error" projections/apply-user-abstraction-error user-abstraction/apply-user-abstraction-error]
 
    ["begin-vault-index-load" projections/begin-vault-index-load vaults/begin-vault-index-load]
    ["apply-vault-index-cache-hydration" projections/apply-vault-index-cache-hydration vaults/apply-vault-index-cache-hydration]

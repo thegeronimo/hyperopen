@@ -48,31 +48,61 @@
   [value]
   (contains? grouped-significant-figures value))
 
-(defn- level-price-value
+(defn- level-price-number
+  "A level's price as a positive number, or nil when it does not carry one."
   [level]
-  (or (:px level) (:p level) (:price level)))
+  (let [value (when (map? level)
+                (or (:px level) (:p level) (:price level)))]
+    (when (or (string? value) (number? value))
+      (let [price (js/Number value)]
+        (when (and (js/isFinite price) (pos? price))
+          price)))))
 
-(defn- grouped-price?
-  [significant-figures value]
-  (when (or (string? value) (number? value))
-    (let [price (js/Number value)]
-      (and (js/isFinite price)
-           (pos? price)
-           (= price (js/Number (.toPrecision price significant-figures)))))))
+(defn- decade
+  "Power of ten of the leading digit: 1 for 89, -1 for 0.99."
+  [price]
+  (let [text (.toExponential price)]
+    (js/parseInt (subs text (inc (.indexOf text "e"))) 10)))
+
+(def ^:private step-tolerance 1e-6)
+
+(def ^:private just-under
+  (- 1 1e-9))
+
+(defn- on-price-step?
+  "Whether every price is a whole number of steps, where a step is the last of
+   `significant-figures` figures at the lower of the two best prices. Asks are
+   rounded up to a step, so a lone best ask of 100 can stand for 99.5 and is
+   read with the finer step."
+  [significant-figures bids asks]
+  (let [best-prices (cond-> []
+                      (seq bids) (conj (apply max bids))
+                      (seq asks) (conj (* just-under (apply min asks))))]
+    (or (empty? best-prices)
+        (let [steps-per-unit (js/Math.pow 10 (- (dec significant-figures)
+                                                (decade (apply min best-prices))))
+              whole-steps? (fn [price]
+                             (let [steps (* price steps-per-unit)]
+                               (< (js/Math.abs (- steps (js/Math.round steps)))
+                                  step-tolerance)))]
+          (and (every? whole-steps? bids)
+               (every? whole-steps? asks))))))
 
 (defn grouped-levels-compatible?
+  "Whether a whole book `[bids asks]` fits the grouping it was requested with.
+
+   The provider picks one price step per book from the price it trades at, so a
+   two-figure book at 89 steps by 1 and still lists 100 and 101. Counting the
+   figures of each level on its own rejects such books."
   [significant-figures levels]
   (or (not (grouped-significant-figures? significant-figures))
       (and (sequential? levels)
            (= 2 (count levels))
-           (every? (fn [side]
-                     (and (sequential? side)
-                          (every? (fn [level]
-                                    (and (map? level)
-                                         (grouped-price? significant-figures
-                                                         (level-price-value level))))
-                                  side)))
-                   levels))))
+           (every? sequential? levels)
+           (let [[bids asks] (mapv #(mapv level-price-number %) levels)]
+             (and (every? some? bids)
+                  (every? some? asks)
+                  (on-price-step? significant-figures bids asks))))))
 
 (defn snapshot-payload
   "The snapshot map from an `l2` frame's `:data`, or nil when the frame is a delta."

@@ -8,6 +8,10 @@
   leg changes the held position and caps a shrinking leg at the held size, so the plan
   can mark it reduce-only and size a full exit from the position itself.")
 
+(def min-order-notional-usd
+  "Smallest order notional the venue accepts, in USD."
+  10)
+
 (defn- sign-of
   [x]
   (when (and (number? x) (not (js/isNaN x)))

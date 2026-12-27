@@ -6,13 +6,13 @@
   header line for the selected kind. Lives beside setup-view-test — that
   namespace sits against the size gate."
   (:require [cljs.test :refer-macros [deftest is testing]]
-            [hyperopen.views.portfolio-view :as portfolio-view]
+            [hyperopen.views.portfolio.optimize.view :as optimize-view]
             [hyperopen.views.portfolio.optimize.test-support
              :refer [click-actions collect-strings node-by-role]]))
 
 (defn- setup-view
   [objective]
-  (portfolio-view/portfolio-view
+  (optimize-view/route-view
    {:router {:path "/portfolio/optimize/new"}
     :portfolio {:optimizer {:draft {:objective objective}}}}))
 

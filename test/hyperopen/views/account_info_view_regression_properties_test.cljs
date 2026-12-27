@@ -8,6 +8,7 @@
             [hyperopen.views.account-info.test-support.fixtures :as fixtures]
             [hyperopen.views.account-info-view :as view]
             [hyperopen.views.portfolio.account-tabs :as portfolio-account-tabs]
+            [hyperopen.views.portfolio.optimize.view :as optimize-view]
             [hyperopen.views.portfolio.test-support :as portfolio-support]
             [hyperopen.views.portfolio-view :as portfolio-view]))
 
@@ -134,9 +135,9 @@
 
 (defn- optimizer-frame-footer-clearance-rem
   []
-  (-> (portfolio-view/portfolio-view (assoc-in portfolio-support/sample-state
-                                               [:router :path]
-                                               "/portfolio/optimize/new"))
+  (-> (optimize-view/route-view (assoc-in portfolio-support/sample-state
+                                          [:router :path]
+                                          "/portfolio/optimize/new"))
       (get-in [1 :style :padding-bottom])
       rem-amount))
 

@@ -1,6 +1,5 @@
 (ns hyperopen.views.trade-view
-  (:require [clojure.string :as str]
-            [hyperopen.hyperevm.panel-slice :as hyperevm-panel-slice]
+  (:require [hyperopen.hyperevm.panel-slice :as hyperevm-panel-slice]
             [hyperopen.surface-modules :as surface-modules]
             [hyperopen.trade-modules :as trade-modules]
             [hyperopen.views.active-asset.outcome-header-vm :as outcome-header-vm]
@@ -17,6 +16,7 @@
             [hyperopen.views.trade-view.layout-state :as layout-state]
             [hyperopen.views.trade-view.loading-shell :as loading-shell]
             [hyperopen.views.trade-view.market-lookup :as market-lookup]
+            [hyperopen.views.trade-view.outcome-slices :as outcome-slices]
             [hyperopen.views.trade-view.shell :as shell]
             [hyperopen.vol-range-modules :as vol-range-modules]))
 
@@ -43,6 +43,7 @@
   [:account
    :account-context
    :account-info
+   :account-requests
    :account-tab-modules
    :borrow-lend
    :margin-rec
@@ -133,16 +134,6 @@
     (assoc :websocket (:websocket state)
            :websocket-ui (:websocket-ui state))))
 
-(defn- outcome-books-slice
-  "Outcome share values are marked at the best bid, so the account tables get
-   the outcome books (and the fee rates that price the exit), nothing else."
-  [state]
-  {:orderbooks (into {}
-                     (filter (fn [[coin _]]
-                               (and (string? coin) (str/starts-with? coin "#"))))
-                     (:orderbooks state))
-   :portfolio {:user-fees (get-in state [:portfolio :user-fees])}})
-
 (defn- account-info-view-state
   [state]
   (cond-> (merge (select-view-state state account-info-view-base-state-keys)
@@ -151,26 +142,18 @@
                  (vol-dock/view-state state)
                  (hyperevm-panel-slice/balances-panel-slice state))
     (= :outcomes (get-in state [:account-info :selected-tab]))
-    (merge (outcome-books-slice state))
+    (merge (outcome-slices/books state))
     (= :trade-history (get-in state [:account-info :selected-tab]))
     (assoc :chart-trades (:chart-trades state))
     (surface-freshness-cues-enabled? state)
     (assoc :websocket (:websocket state)
            :websocket-ui (:websocket-ui state))))
 
-(defn- outcome-underlying-slice
-  "An outcome ladder's ticket draws its rungs against the underlying's live
-   price; pass that one number rather than the whole market catalog."
-  [state]
-  (when-let [subject (get-in state [:active-market :outcome-subject])]
-    {:outcome-underlying-price
-     (or (get-in state [:active-assets :contexts subject :mark])
-         (get-in state [:asset-selector :market-by-key (str "perp:" subject) :mark]))}))
-
 (defn- order-form-view-state
   [state]
   (merge (select-view-state state order-form-view-state-keys)
-         (outcome-underlying-slice state)
+         (outcome-slices/ticket state)
+         (outcome-slices/underlying-price state)
          (vol-dock/order-form-slice state)
          (ui-voice-state state)
          (vol-dock/ticket-input-slice state)))
@@ -355,7 +338,7 @@
           :impact (book-impact/market-impact state)
           :trading-settings (:trading-settings state)
           :show-surface-freshness-cues? show-surface-freshness-cues?
-          :websocket-health (when show-surface-freshness-cues?
+          :websocket-health (when (or show-surface-freshness-cues? (get-in state [:orderbook-ui :net-size?]))
                               websocket-health)
           :loading (and active-asset (nil? orderbook-data))}
          (ui-voice-state state)))
@@ -504,6 +487,14 @@
                     "max-lg:scrollbar-hide"
                     "overflow-y-auto"]
             :data-role "trade-scroll-shell"}
+      (when-let [notice (:risk-notice state)]
+        [:div {:role "alert" :class ["fixed" "z-[260]" "top-16" "right-3" "p-4" "shadow-lg" "rounded-lg"
+                                     "border" "border-base-300" "bg-base-200" "text-sm" "max-w-[90vw]"]}
+         [:strong (if-let [base (:label notice)]
+                    (str "Review " base " · Spot holding")
+                    (str "Review " (:coin notice) " · Your position stays open."))]
+         [:button {:type "button" :class ["text-ho-accent" "ml-3"]
+                   :on {:click [[:actions/position-risk :dismiss nil]]}} "Dismiss"]])
       (degen-widgets/stats-strip state)
       (shell/render-mobile-active-asset-strip state layout-context renderers)
       (shell/render-mobile-surface-tabs mobile-surface

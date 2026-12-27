@@ -7,6 +7,7 @@
             [hyperopen.order.cancel-visible-confirmation :as cancel-visible-confirmation]
             [hyperopen.platform :as platform]
             [hyperopen.portfolio.routes :as portfolio-routes]
+            [hyperopen.position-risk.controls :as risk]
             [hyperopen.views.account-info.derived-cache :as derived-cache]
             [hyperopen.views.account-info.projections :as projections]
             [hyperopen.views.account-info.projections.balances-hyperevm :as balances-hyperevm]
@@ -169,11 +170,15 @@
                          resolved-mark (or existing-mark
                                            (resolve-position-market-mark-price market-by-key position-row))
                          nested-mark (projections/parse-optional-num (get-in position-row [:position :markPx]))
-                         display-name (:display-name (resolve-position-market market-by-key position-row))]
+                         market (resolve-position-market market-by-key position-row)
+                         display-name (:display-name market)]
                      (cond-> position-row
                        (and (number? resolved-mark)
                             (not (number? nested-mark)))
                        (assoc-in [:position :markPx] resolved-mark)
+
+                       (seq (:quote market))
+                       (assoc-in [:position :quote] (:quote market))
 
                        (seq display-name)
                        (assoc-in [:position :display-name] display-name)))))))))
@@ -408,6 +413,12 @@
                                         :navigate-to-trade-on-coin-click?
                                         (portfolio-routes/portfolio-route? route)}
                                        (get-in state [:account-info :positions] {}))
+                          (not= (risk/scope state) (get-in state [:account-info :positions :analytics :scope]))
+                          (dissoc :analytics)
+                          (not= (risk/scope state) (get-in state [:account-info :positions :expanded-scope]))
+                          (dissoc :expanded-risk)
+                          (get-in state [:account-info :positions :holding])
+                          (assoc :holding (risk/selected-holding state))
                           true (assoc :read-only? read-only?)
                           true (assoc :margin-rec (margin-rec-batch-plan/ui-slice state))
                           (seq read-only-message) (assoc :read-only-message read-only-message))
