@@ -105,7 +105,7 @@
 (deftest opening-draws-the-visible-rows-first-and-the-rest-in-idle-steps-test
   (mounted-list (markets 400) 0
     (fn [{:keys [rows run-step! steps* rendered*]}]
-      (is (<= 11 (count (rows)) 40) "enough rows for the viewport, not the whole list")
+      (is (<= 27 (count (rows)) 60) "enough rows for the viewport, not the whole list")
       (loop [previous (count (rows))]
         (when (seq @steps*)
           (is (= 1 (count @steps*)) "one step waits at a time")

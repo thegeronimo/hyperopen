@@ -204,7 +204,7 @@
    positioned, pointer-events-none, never intercepts chart interaction."
   [state]
   (when (voice/degen? state)
-    [:div {:class ["pointer-events-none" "absolute" "inset-0" "z-[5]"
+    [:div {:class ["pointer-events-none" "absolute" "inset-0" "z-[5]" "overflow-hidden"
                    "hidden" "lg:block" "opacity-80"]
            :data-role "degen-chart-doodles"}
      [:div {:class ["absolute" "left-[8%]" "top-[40%]" "w-[26%]" "text-ho-buy"]}

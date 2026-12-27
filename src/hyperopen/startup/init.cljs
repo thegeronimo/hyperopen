@@ -23,6 +23,8 @@
            restore-agent-storage-mode!
            restore-agent-passkey-capability!
            restore-trading-settings!
+           restore-trade-panes!
+           restore-optimizer-panes!
            restore-spectate-mode-preferences!
            restore-spectate-mode-url!
            restore-trade-route-tab!
@@ -41,6 +43,10 @@
     (restore-agent-passkey-capability! store))
   (when (fn? restore-trading-settings!)
     (restore-trading-settings! store))
+  (when (fn? restore-trade-panes!)
+    (restore-trade-panes! store))
+  (when (fn? restore-optimizer-panes!)
+    (restore-optimizer-panes! store))
   (restore-spectate-mode-preferences! store)
   (restore-spectate-mode-url! store)
   (restore-trade-route-tab! store)

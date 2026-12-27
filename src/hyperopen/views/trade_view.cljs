@@ -1,7 +1,5 @@
 (ns hyperopen.views.trade-view
-  (:require [clojure.string :as str]
-            [hyperopen.hyperevm.panel-slice :as hyperevm-panel-slice]
-            [hyperopen.outcomes.application.merge-submission :as merge-submission]
+  (:require [hyperopen.hyperevm.panel-slice :as hyperevm-panel-slice]
             [hyperopen.surface-modules :as surface-modules]
             [hyperopen.trade-modules :as trade-modules]
             [hyperopen.views.active-asset.outcome-header-vm :as outcome-header-vm]
@@ -18,6 +16,7 @@
             [hyperopen.views.trade-view.layout-state :as layout-state]
             [hyperopen.views.trade-view.loading-shell :as loading-shell]
             [hyperopen.views.trade-view.market-lookup :as market-lookup]
+            [hyperopen.views.trade-view.outcome-slices :as outcome-slices]
             [hyperopen.views.trade-view.shell :as shell]
             [hyperopen.vol-range-modules :as vol-range-modules]))
 
@@ -129,20 +128,11 @@
   (cond-> (merge (select-view-state state trade-chart-view-base-state-keys)
                  (asset-selector-market-lookup-state state)
                  {:active-market (market-lookup/stable-active-market (:active-market state))}
-                 {:vol-range-chart (vol-range-modules/stable-chart-model state (.now js/Date))})
+                 {:vol-range-chart (vol-range-modules/stable-chart-model state (.now js/Date))
+                  :trade-ui {:panes (select-keys (get-in state [:trade-ui :panes]) [:volume-share])}})
     (surface-freshness-cues-enabled? state)
     (assoc :websocket (:websocket state)
            :websocket-ui (:websocket-ui state))))
-
-(defn- outcome-books-slice
-  "Outcome share values are marked at the best bid, so the account tables get
-   the outcome books (and the fee rates that price the exit), nothing else."
-  [state]
-  {:orderbooks (into {}
-                     (filter (fn [[coin _]]
-                               (and (string? coin) (str/starts-with? coin "#"))))
-                     (:orderbooks state))
-   :portfolio {:user-fees (get-in state [:portfolio :user-fees])}})
 
 (defn- account-info-view-state
   [state]
@@ -152,35 +142,18 @@
                  (vol-dock/view-state state)
                  (hyperevm-panel-slice/balances-panel-slice state))
     (= :outcomes (get-in state [:account-info :selected-tab]))
-    (merge (outcome-books-slice state))
+    (merge (outcome-slices/books state))
     (= :trade-history (get-in state [:account-info :selected-tab]))
     (assoc :chart-trades (:chart-trades state))
     (surface-freshness-cues-enabled? state)
     (assoc :websocket (:websocket state)
            :websocket-ui (:websocket-ui state))))
 
-(defn- outcome-underlying-slice
-  "An outcome ladder's ticket draws its rungs against the underlying's live
-   price; pass that one number rather than the whole market catalog."
-  [state]
-  (when-let [subject (get-in state [:active-market :outcome-subject])]
-    {:outcome-underlying-price
-     (or (get-in state [:active-assets :contexts subject :mark])
-         (get-in state [:asset-selector :market-by-key (str "perp:" subject) :mark]))}))
-
-(defn- outcome-ticket-slice
-  "What only an outcome market's ticket reads: the merge ticket, the typed limit and the
-   fee rates that say what an exit pays."
-  [state]
-  (when (= :outcome (get-in state [:active-market :market-type]))
-    {:outcome-ticket (merge-submission/shown-ticket state)
-     :portfolio {:user-fees (get-in state [:portfolio :user-fees])}}))
-
 (defn- order-form-view-state
   [state]
   (merge (select-view-state state order-form-view-state-keys)
-         (outcome-ticket-slice state)
-         (outcome-underlying-slice state)
+         (outcome-slices/ticket state)
+         (outcome-slices/underlying-price state)
          (vol-dock/order-form-slice state)
          (ui-voice-state state)
          (vol-dock/ticket-input-slice state)))
@@ -457,14 +430,17 @@
                                 frozen-hyperevm-line-model*
                                 freeze-heavy-panels?
                                 #(hyperevm-line-model state)))
+        trades-beside-book? (get-in layout [:movable-panes :modes :trades-beside-book?])
         orderbook-panel-state (selector-scroll-snapshot
                                frozen-orderbook-view-state*
                                freeze-heavy-panels?
-                               #(orderbook-view-state state
-                                                     active-asset
-                                                     orderbook-data
-                                                     show-surface-freshness-cues?
-                                                     websocket-health))
+                               trades-beside-book?
+                               #(cond-> (orderbook-view-state state
+                                                              active-asset
+                                                              orderbook-data
+                                                              show-surface-freshness-cues?
+                                                              websocket-health)
+                                  trades-beside-book? (assoc :trades-beside-book? true)))
         order-form-panel-state (selector-scroll-snapshot
                                 frozen-order-form-view-state*
                                 freeze-heavy-panels?
@@ -498,6 +474,7 @@
                    :trade-chart-panel-content-state trade-chart-panel-content-state
                    :chart-doodles (degen-widgets/chart-doodles state)}]
     [:div {:class ["flex-1" "flex" "flex-col" "min-h-0" "overflow-hidden"]
+           :replicant/key "trade-root"
            :data-parity-id "trade-root"}
      [:div {:class ["w-full"
                     "h-full"

@@ -75,7 +75,7 @@
                      "relative"
                      "flex-1"
                      "min-h-[360px]"
-                     "lg:min-h-[12rem]"
+                     "lg:min-h-0"
                      "min-w-0"
                      "bg-base-100"
                      "trading-chart-host"]}

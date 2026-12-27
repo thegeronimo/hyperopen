@@ -262,7 +262,8 @@ function perpCandles(coinName, { interval = "1d", endTime = Date.now(), bars = 9
   return out;
 }
 
-export async function installOutcomeWorld(page, { now = Date.now(), candles = false, catalog = null } = {}) {
+export async function installOutcomeWorld(page, { now = Date.now(), candles = false, catalog = null, extraPerps = 0 } = {}) {
+  const extraPerpMeta = Array.from({ length: extraPerps }, (_, i) => ({ name: `PERP${i + 1}`, szDecimals: 1, maxLeverage: 5 }));
   const world = {
     now,
     overrides: {},
@@ -301,7 +302,10 @@ export async function installOutcomeWorld(page, { now = Date.now(), candles = fa
           ]
         ]);
       case "metaAndAssetCtxs":
-        return json([PERP_META, [perpCtx(66880), perpCtx(3410), perpCtx(168)]]);
+        return json([
+          { ...PERP_META, universe: [...PERP_META.universe, ...extraPerpMeta] },
+          [perpCtx(66880), perpCtx(3410), perpCtx(168), ...extraPerpMeta.map(() => perpCtx(12))]
+        ]);
       case "perpDexs":
         return json([null]);
       case "perpConciseAnnotations":

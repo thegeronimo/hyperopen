@@ -1,6 +1,7 @@
 (ns hyperopen.portfolio.optimizer.runtime-catalog
   (:require [hyperopen.portfolio.optimizer.actions :as actions]
             [hyperopen.portfolio.optimizer.black-litterman-actions :as bl-actions]
+            [hyperopen.portfolio.optimizer.actions.results-panes :as results-panes-actions]
             [hyperopen.portfolio.optimizer.actions.tear-sheet :as tear-sheet-actions]
             [hyperopen.portfolio.optimizer.actions.vault-funding :as vault-funding-actions]
             [hyperopen.portfolio.optimizer.frontier-actions :as frontier-actions]
@@ -169,6 +170,12 @@
     frontier-actions/set-portfolio-optimizer-constrain-frontier
     :set-portfolio-optimizer-tear-sheet-option
     tear-sheet-actions/set-portfolio-optimizer-tear-sheet-option
+    :set-portfolio-optimizer-results-panes
+    results-panes-actions/set-portfolio-optimizer-results-panes
+    :set-portfolio-optimizer-results-pane-menu
+    results-panes-actions/set-portfolio-optimizer-results-pane-menu
+    :measure-portfolio-optimizer-results-panes
+    results-panes-actions/measure-portfolio-optimizer-results-panes
     :set-portfolio-optimizer-vault-funding-field
     vault-funding-actions/set-portfolio-optimizer-vault-funding-field
     :portfolio-optimizer-vault-funding-command

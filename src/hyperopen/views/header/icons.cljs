@@ -154,6 +154,15 @@
        [:path {:d "M2 5.5 H12 M2 8.5 H12"
                :stroke-width "1.1"}]]
 
+      :panes
+      [:svg {:viewBox "0 0 16 16"
+             :fill "none"
+             :stroke "currentColor"
+             :class icon-classes}
+       [:path {:d "M2.5 2.5h11v11h-11zM9 2.5v7M2.5 9.5h11"
+               :stroke-width "1.25"
+               :stroke-linejoin "round"}]]
+
       :marker
       [:svg {:viewBox "0 0 14 14"
              :fill "none"

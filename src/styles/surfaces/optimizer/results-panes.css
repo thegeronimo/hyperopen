@@ -1,0 +1,231 @@
+@layer components {
+  .portfolio-optimizer .optimizer-results-grid {
+    position: relative;
+  }
+
+  .portfolio-optimizer .optimizer-results-center-panel {
+    container: optimizer-charts / inline-size;
+  }
+
+  .portfolio-optimizer .optimizer-results-pane {
+    --ho-accent: 212 181 88;
+    --ho-accent-bright: 240 214 140;
+    --ho-accent-soft: 52 45 25;
+    --ho-bg: 10 11 13;
+    --ho-bg-deep: 4 5 6;
+    --ho-surface: 21 24 28;
+    --ho-surface-raised: 41 45 51;
+    --ho-text-dim: 90 95 104;
+    --ho-text-hi: 230 231 234;
+    --ho-text-secondary: 138 143 152;
+  }
+
+  .portfolio-optimizer .optimizer-results-pane-line {
+    z-index: 2;
+    grid-area: 1 / 2;
+    touch-action: pan-y;
+  }
+
+  .portfolio-optimizer .optimizer-results-pane-line[data-pane-dragged] {
+    z-index: 164;
+  }
+
+  .portfolio-optimizer .optimizer-results-pane-line > .pane-grip {
+    display: block;
+    position: sticky;
+    top: 50vh;
+    left: auto;
+    margin: 32px auto;
+    transform: translateY(-50%);
+  }
+
+  .portfolio-optimizer .optimizer-results-pane-marks {
+    display: none;
+    position: relative;
+    z-index: 165;
+    grid-area: 1 / 1 / 2 / -1;
+    overflow: clip;
+    pointer-events: none;
+  }
+
+  .portfolio-optimizer .optimizer-results-pane-marks-in-view {
+    position: sticky;
+    top: 0;
+    height: 0;
+  }
+
+  .portfolio-optimizer .optimizer-results-pane-menu {
+    grid-area: 1 / 2;
+    align-self: start;
+    justify-self: start;
+    position: sticky;
+    top: calc(50vh - 64px);
+    margin-left: 12px;
+  }
+
+  @media (pointer: coarse) {
+    .portfolio-optimizer .optimizer-results-pane-line > .pane-grip::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 44px;
+      height: 44px;
+      transform: translate(-50%, -50%);
+    }
+
+    .portfolio-optimizer .optimizer-results-pane-menu {
+      margin-left: 32px;
+    }
+  }
+
+  @media (min-width: 1280px) {
+    .portfolio-optimizer .optimizer-results-grid {
+      --optimizer-table-column: clamp(
+        420px,
+        var(--optimizer-live-table, var(--optimizer-table-width, 500px)),
+        100% - 560px
+      );
+      grid-template-columns: var(--optimizer-table-column) minmax(0, 1fr);
+      overflow: clip;
+    }
+
+    .portfolio-optimizer .optimizer-results-grid > .optimizer-results-left-panel {
+      grid-area: 1 / 1;
+    }
+
+    .portfolio-optimizer .optimizer-results-grid > .optimizer-results-center-panel {
+      grid-area: 1 / 2;
+    }
+
+    .portfolio-optimizer .optimizer-results-grid > .optimizer-results-right-panel {
+      grid-area: 2 / 1 / auto / -1;
+    }
+
+    .portfolio-optimizer :is(.optimizer-results-pane-line, .optimizer-results-pane-marks) {
+      display: block;
+    }
+
+    .portfolio-optimizer .optimizer-target-exposure-table {
+      min-height: 100%;
+    }
+
+    .portfolio-optimizer .optimizer-target-exposure-scroll {
+      container: optimizer-allocation / inline-size;
+    }
+
+    .portfolio-optimizer .optimizer-target-exposure-pnl-corr {
+      white-space: normal;
+    }
+
+    .portfolio-optimizer .optimizer-target-exposure-name {
+      flex-wrap: wrap;
+      row-gap: 2px;
+    }
+
+    .portfolio-optimizer .optimizer-target-exposure-asset-cell {
+      min-width: 4.75rem;
+      overflow-wrap: anywhere;
+    }
+
+    .portfolio-optimizer .optimizer-results-left-panel .optimizer-target-exposure-table table :is(th, td) {
+      padding-inline: 8px;
+    }
+
+    @container optimizer-allocation (max-width: 491px) {
+      .portfolio-optimizer
+        :is(.optimizer-target-exposure-delta-bar-header, .optimizer-target-exposure-delta-bar-cell) {
+        display: none;
+      }
+    }
+
+    .portfolio-optimizer .optimizer-risk-balance-header {
+      flex-wrap: wrap;
+    }
+
+    .portfolio-optimizer .optimizer-risk-balance-header > :first-child {
+      flex: 1 1 14rem;
+    }
+
+    .portfolio-optimizer .optimizer-risk-balance-tabs {
+      flex-shrink: 1;
+      flex-wrap: wrap;
+      gap: 1px;
+      background-color: var(--optimizer-border-strong);
+    }
+
+    .portfolio-optimizer .optimizer-risk-balance-tab {
+      flex: 1 1 auto;
+      justify-content: center;
+      background-color: var(--optimizer-surface);
+    }
+
+    .portfolio-optimizer .optimizer-risk-balance-tab + .optimizer-risk-balance-tab {
+      border-left-width: 0;
+    }
+
+    .portfolio-optimizer .optimizer-risk-balance-kpis {
+      display: flex;
+      flex-wrap: wrap;
+    }
+
+    .portfolio-optimizer .optimizer-risk-balance-kpi {
+      flex: 1 1 160px;
+    }
+
+    @container optimizer-charts (max-width: 767px) {
+      .portfolio-optimizer .optimizer-frontier-toolbar {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .portfolio-optimizer .optimizer-frontier-controls {
+        flex-wrap: wrap;
+        justify-content: flex-start;
+        min-width: 0;
+      }
+
+      .portfolio-optimizer .optimizer-equal-risk-facts {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .portfolio-optimizer .optimizer-equal-risk-impact-chips {
+        grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+      }
+
+      .portfolio-optimizer :is(.optimizer-equal-risk-fact-label, .optimizer-risk-return-box-title) {
+        white-space: normal;
+      }
+    }
+
+    @container optimizer-charts (max-width: 671px) {
+      .portfolio-optimizer .optimizer-risk-balance-tab {
+        padding-inline: 8px;
+      }
+
+      .portfolio-optimizer .optimizer-leverage-impact-tip-card {
+        width: 17rem;
+      }
+    }
+
+    @container optimizer-charts (max-width: 667px) {
+      .portfolio-optimizer .optimizer-risk-asset-bar-label {
+        display: none;
+      }
+    }
+  }
+
+  @media (min-width: 1536px) {
+    .portfolio-optimizer .optimizer-results-grid {
+      --optimizer-table-column: clamp(
+        420px,
+        var(--optimizer-live-table, var(--optimizer-table-width, 500px)),
+        100% - 880px
+      );
+      grid-template-columns: var(--optimizer-table-column) minmax(0, 1fr) 320px;
+    }
+
+    .portfolio-optimizer .optimizer-results-grid > .optimizer-results-right-panel {
+      grid-area: 1 / 3;
+    }
+  }
+}

@@ -149,6 +149,8 @@
         price-unit
         formatters
         volume-visible?
+        volume-share
+        on-volume-share-change
         indicator-runtime-ready?
         on-hide-volume-indicator
         on-history-backfill-request
@@ -168,6 +170,8 @@
       :legend-deps (legend-deps price-unit formatters)
       :price-formatters formatters
       :volume-visible? volume-visible?
+      :volume-share volume-share
+      :on-volume-share-change on-volume-share-change
       :indicator-runtime-ready? indicator-runtime-ready?
       :show-chart-trades? show-chart-trades?
       :on-hide-volume-indicator on-hide-volume-indicator
@@ -344,6 +348,8 @@
                                (chart-price-unit state)
                                formatters
                                volume-visible?
+                               (get-in state [:trade-ui :panes :volume-share])
+                               (actions/volume-share-callback dispatch-fn)
                                indicator-runtime-ready?
                                on-hide-volume-indicator
                                on-history-backfill-request

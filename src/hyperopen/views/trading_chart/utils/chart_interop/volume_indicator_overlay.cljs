@@ -390,6 +390,12 @@
         top (+ pane-top 8)]
     (set! (.-top (.-style root)) (str top "px"))))
 
+(defn reposition-volume-indicator-overlay!
+  [chart-obj]
+  (let [{:keys [root chart volume-pane-index]} (overlay-state chart-obj)]
+    (when (and root chart)
+      (set-overlay-position! root chart volume-pane-index))))
+
 (defn- render-entry!
   [value-node candle]
   (let [volume (when candle (:volume candle))]
@@ -426,9 +432,7 @@
               (render-entry! value-node candle))))
         pane-handler
         (fn [_]
-          (let [{:keys [root chart volume-pane-index]} (overlay-state chart-obj)]
-            (when (and root chart)
-              (set-overlay-position! root chart volume-pane-index))))]
+          (reposition-volume-indicator-overlay! chart-obj))]
     (invoke-method chart "subscribeCrosshairMove" crosshair-handler)
     (invoke-method time-scale "subscribeSizeChange" pane-handler)
     {:chart chart

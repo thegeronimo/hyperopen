@@ -99,6 +99,14 @@
    :toggle-trade-mobile-asset-details trade-layout-actions/toggle-trade-mobile-asset-details
    :toggle-market-info-panel trade-layout-actions/toggle-market-info-panel
    :close-market-info-panel trade-layout-actions/close-market-info-panel
+   :set-trade-panes trade-layout-actions/set-trade-panes
+   :reset-trade-panes trade-layout-actions/reset-trade-panes
+   :toggle-trade-account-panel trade-layout-actions/toggle-trade-account-panel
+   :show-trade-account-panel trade-layout-actions/show-trade-account-panel
+   :open-trade-pane-menu trade-layout-actions/open-trade-pane-menu
+   :close-trade-pane-menu trade-layout-actions/close-trade-pane-menu
+   :preview-trade-panes trade-layout-actions/preview-trade-panes
+   :measure-trade-panes trade-layout-actions/measure-trade-panes
    :add-indicator chart-settings/add-indicator
    :remove-indicator chart-settings/remove-indicator
    :update-indicator-period chart-settings/update-indicator-period

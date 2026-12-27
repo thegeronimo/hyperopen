@@ -20,6 +20,10 @@
 (def ^:private mounted-at-once-rows
   150)
 
+(def ^:private rows-in-view
+  (int (js/Math.ceil (/ list-metrics/viewport-height-px
+                        list-metrics/row-height-px))))
+
 (defn asset-list-full-render?
   [assets]
   (<= (count assets) asset-list-full-render-threshold))
@@ -42,14 +46,10 @@
          limit total
          full-render? (asset-list-full-render? assets*)
          scroll-top* (query/normalize-scroll-top scroll-top)
-         visible-row-count (-> (/ list-metrics/viewport-height-px
-                                  list-metrics/row-height-px)
-                               js/Math.ceil
-                               int)
          first-visible-row (-> (/ scroll-top* list-metrics/row-height-px)
                                js/Math.floor
                                int)
-         last-visible-row (-> (+ first-visible-row visible-row-count)
+         last-visible-row (-> (+ first-visible-row rows-in-view)
                               (min limit)
                               (max first-visible-row))]
      {:total total
@@ -113,7 +113,7 @@
   "One step wider than `overscan-rows`; nil once that mounts the whole list."
   [assets overscan-rows]
   (let [wider (+ overscan-rows fill-step-overscan-rows)]
-    (when (< (* 2 wider) (count assets))
+    (when (< (+ rows-in-view (* 2 wider)) (count assets))
       wider)))
 
 (defn overscan-rows-after-update

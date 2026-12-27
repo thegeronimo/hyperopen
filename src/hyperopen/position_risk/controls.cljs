@@ -11,6 +11,15 @@
   (when-let [[account base] (get-in state (conj path :holding))]
     (when (= account (scope state)) base)))
 
+(defn detail-open?
+  "Whether the account panel shows the risk detail of a position or a holding."
+  [state]
+  (case (get-in state [:account-info :selected-tab])
+    :balances (some? (selected-holding state))
+    :positions (let [{:keys [risk? expanded-risk]} (get-in state path)]
+                 (boolean (and risk? expanded-risk)))
+    false))
+
 (defn expanded-coin [state]
   (let [{:keys [risk? expanded-risk expanded-scope]} (get-in state path)]
     (when (and risk? (= :positions (get-in state [:account-info :selected-tab]))

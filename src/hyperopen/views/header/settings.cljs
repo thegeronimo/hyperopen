@@ -27,6 +27,12 @@
          :data-role (str data-role "-icon")}
    (icons/trading-settings-row-icon icon-kind checked?)])
 
+(defn- row-text
+  [{:keys [hint title]}]
+  [:div {:class ["ts-row-text"]}
+   [:div {:class ["ts-row-label"]} title]
+   [:div {:class ["ts-row-hint"]} hint]])
+
 (defn- choice-option
   [row-data-role {:keys [action active? label tooltip value]}]
   (let [tooltip-id (str row-data-role "-option-" value "-tooltip")]
@@ -47,27 +53,36 @@
         tooltip])]))
 
 (defn- choice-row
-  [{:keys [data-role hint options title] :as row}]
+  [{:keys [data-role options title] :as row}]
   [:div {:class ["ts-row" "ts-row-choice"]
          :data-role data-role}
    (row-icon row)
-   [:div {:class ["ts-row-text"]}
-    [:div {:class ["ts-row-label"]} title]
-    [:div {:class ["ts-row-hint"]} hint]]
+   (row-text row)
    (into
     [:div {:class ["ts-choice"]
            :role "group"
            :aria-label title}]
     (map (partial choice-option data-role) options))])
 
+(defn- button-row
+  [{:keys [action aria-label button-label data-role] :as row}]
+  [:div {:class ["ts-row"]
+         :data-role data-role}
+   (row-icon row)
+   (row-text row)
+   [:button {:type "button"
+             :class ["ts-row-button"]
+             :aria-label aria-label
+             :data-role (str data-role "-button")
+             :on {:click action}}
+    button-label]])
+
 (defn- toggle-row
-  [{:keys [checked? confirmation data-role disabled? hint on-change title] :as row}]
+  [{:keys [checked? confirmation data-role disabled? on-change title] :as row}]
   [:div {:class ["ts-row" (when disabled? "is-disabled")]
          :data-role data-role}
    (row-icon row)
-   [:div {:class ["ts-row-text"]}
-    [:div {:class ["ts-row-label"]} title]
-    [:div {:class ["ts-row-hint"]} hint]]
+   (row-text row)
    (toggle/toggle {:on? (boolean checked?)
                    :aria-label title
                    :data-role (str data-role "-toggle")
@@ -77,8 +92,9 @@
 
 (defn- setting-row
   [{:keys [kind] :as row}]
-  (if (= :choice kind)
-    (choice-row row)
+  (case kind
+    :choice (choice-row row)
+    :button (button-row row)
     (toggle-row row)))
 
 (defn- settings-section

@@ -345,6 +345,15 @@
   (clear-chart-navigation-overlay! chart-obj)
   (clear-vol-range-overlays! chart-obj))
 
+(defn reposition-chart-overlays!
+  "Put what is drawn over the chart back in place after its panes changed
+   height."
+  [chart-obj]
+  (open-order-overlays/render-overlays! chart-obj)
+  (position-overlays/render-overlays! chart-obj)
+  (vol-range-overlays/rerender! chart-obj)
+  (volume-indicator-overlay/reposition-volume-indicator-overlay! chart-obj))
+
 (defn- create-volume-series!
   [chart pane-index]
   (.addSeries ^js chart HistogramSeries
@@ -369,9 +378,6 @@
      (set-series-data! main-series data chart-type series-options)
      (when volume-series
        (set-volume-data! volume-series data))
-     (when-let [volume-pane (some->> volume-pane-index
-                                     (aget (.panes ^js chart)))]
-       (.setHeight ^js volume-pane 150))
      (fit-content! chart)
      #js {:chart chart
           :mainSeries main-series
@@ -411,9 +417,6 @@
      (doseq [pane-index (range 1 next-pane-index)]
        (when-let [pane (aget (.panes ^js chart) pane-index)]
          (.setHeight ^js pane 120)))
-     (when-let [volume-pane (some->> volume-pane-index
-                                     (aget (.panes ^js chart)))]
-       (.setHeight ^js volume-pane 150))
      (fit-content! chart)
      #js {:chart chart
           :mainSeries main-series

@@ -1,6 +1,8 @@
 (ns hyperopen.views.trade-view.shell
   (:require [hyperopen.platform :as platform]
             [hyperopen.system :as app-system]
+            [hyperopen.views.trade-view.pane-dividers :as pane-dividers]
+            [hyperopen.views.trade-view.pane-resize :as pane-resize]
             [hyperopen.views.ui.dialog-focus :as dialog-focus]
             [hyperopen.views.ui.funding-modal-positioning :as funding-modal-positioning]
             [nexus.registry :as nxr]))
@@ -190,12 +192,14 @@
    {:keys [active-asset-panel-state trade-chart-panel-state]}
    {:keys [render-active-asset-panel-state trade-chart-panel-content-state chart-doodles]}]
   [:div {:class (:chart-panel-classes layout)
+         :data-menu-open (when (:chart-menu-open? layout) "true")
          :data-parity-id "trade-chart-panel"}
    [:div {:class (:desktop-active-asset-shell-classes layout)}
     (when desktop-layout?
       (render-active-asset-panel-state active-asset-panel-state))]
    (when (:chart-panel-visible? layout)
-     [:div {:class ["relative" "overflow-hidden" "flex-1" "min-h-0" "min-w-0"]}
+     [:div {:class ["relative" "overflow-hidden" "group-data-[menu-open=true]/chart-panel:overflow-visible"
+                    "flex-1" "min-h-0" "min-w-0"]}
       (trade-chart-panel-content-state trade-chart-panel-state)
       chart-doodles])])
 
@@ -210,7 +214,7 @@
     (when (and (:orderbook-panel-visible? layout)
                (not desktop-layout?))
       (render-orderbook-panel mobile-orderbook-panel-state))]
-   [:div {:class ["hidden" "h-full" "min-h-0" "lg:block"]}
+   [:div {:class ["hidden" "h-full" "min-h-0" "lg:block" "xl:-ml-px"]}
     (when (and (:orderbook-panel-visible? layout)
                desktop-layout?)
       (render-orderbook-panel orderbook-panel-state))]])
@@ -251,6 +255,11 @@
           (desktop-secondary-panel-placeholder "Account Equity"
                                                "trade-desktop-account-equity-placeholder")))])])
 
+(defn- account-panel-options
+  [{:keys [wide? modes]}]
+  (cond-> {:default-panel-classes ["h-full"]}
+    wide? (assoc :panel-toggle {:hidden? (:account-hidden? modes)})))
+
 (defn render-account-panel-shell
   [state
    desktop-layout?
@@ -273,7 +282,7 @@
                desktop-layout?)
       (if desktop-secondary-panels-ready?
         (or (render-account-info-panel-state account-info-panel-state
-                                             {:default-panel-classes ["h-full"]})
+                                             (account-panel-options (:movable-panes layout)))
             (desktop-secondary-panel-placeholder "Account"
                                                  "trade-desktop-account-panel-placeholder"
                                                  :fill-height? true))
@@ -290,12 +299,14 @@
 
 (defn render-trade-grid
   [state
-   {:keys [desktop-layout? layout] :as layout-context}
+   {:keys [desktop-layout?] {:keys [movable-panes] :as layout} :layout :as layout-context}
    panel-context
    renderers]
-  [:div {:class ["relative" "flex-1" "min-h-0"]}
+  [:div {:class ["relative" "flex-1" "min-h-0"]
+         :replicant/on-mount pane-resize/on-box-mount}
    [:div {:class ["hidden" "xl:block" "absolute" "top-0" "bottom-0" "right-[320px]" "w-px" "bg-base-300" "pointer-events-none" "z-10"]}]
-   [:div {:class ["grid"
+   [:div {:class ["trade-grid"
+                  "grid"
                   "h-full"
                   "min-h-0"
                   "grid-cols-1"
@@ -305,9 +316,16 @@
                   "lg:h-full"
                   "lg:grid-cols-[minmax(0,1fr)_320px]"
                   "xl:grid-cols-[minmax(0,1fr)_280px_320px]"]
-          :style (:grid-style layout)}
+          :style (:grid-style layout)
+          :data-trade-account-panel (when (get-in movable-panes [:modes :account-hidden?]) "tabs")
+          :data-role "trade-grid"}
     (render-trade-chart-panel desktop-layout? layout-context panel-context renderers)
+    (when movable-panes (pane-dividers/line movable-panes :book))
     (render-orderbook-panel-shell desktop-layout? layout-context panel-context renderers)
     (render-order-entry-panel-shell desktop-layout? layout-context panel-context renderers)
-    (render-account-panel-shell state desktop-layout? layout-context panel-context renderers)]
+    (when movable-panes (pane-dividers/corner))
+    (when movable-panes (pane-dividers/line movable-panes :account))
+    (render-account-panel-shell state desktop-layout? layout-context panel-context renderers)
+    (when movable-panes (pane-dividers/marks-host))
+    (when movable-panes (pane-dividers/size-menu movable-panes))]
    (render-mobile-account-summary state layout-context panel-context renderers)])

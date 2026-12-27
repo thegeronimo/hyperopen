@@ -77,6 +77,8 @@
     (is (support/contains-class? view-node "md:grid-cols-[minmax(max-content,1.4fr)_repeat(6,minmax(max-content,1fr))_minmax(max-content,1.5fr)]"))
     (is (and (support/contains-class? view-node "min-w-min") (not (support/contains-class? view-node "w-max"))))
     (is (= "Market statistics" (get-in statistics-scroll [1 :aria-label])))
+    (is (every? (set (get-in statistics-scroll [1 :class])) ["market-stats" "scrollbar-hide"])
+        "a visible scrollbar would make the bar taller")
     (is (= 0 (get-in statistics-scroll [1 :tabindex])))
     (is (some? (support/find-node-by-role view-node "market-volatility-trigger")))
     (is (some? statistic-cell))))

@@ -722,6 +722,7 @@
             [hyperopen.portfolio.optimizer.instrument-keyed-codec-regression-properties-test]
             [hyperopen.portfolio.optimizer.instrument-keyed-codec-test]
             [hyperopen.portfolio.optimizer.inverse-volatility-plan-test]
+            [hyperopen.portfolio.optimizer.pane-layout-test]
             [hyperopen.portfolio.optimizer.query-state-test]
             [hyperopen.portfolio.optimizer.recommended-assumptions-actions-test]
             [hyperopen.portfolio.optimizer.refinement-actions-test]
@@ -950,6 +951,7 @@
             [hyperopen.test-runner-support-test]
             [hyperopen.test-support.node-env-test]
             [hyperopen.trade-modules-test]
+            [hyperopen.trade.pane-layout-test]
             [hyperopen.trading-crypto-modules-test]
             [hyperopen.trading-crypto.module-exports-test]
             [hyperopen.trading-indicators-modules-regression-properties-test]
@@ -969,6 +971,7 @@
             [hyperopen.ui.fonts-test]
             [hyperopen.ui.fx-test]
             [hyperopen.ui.held-key-test]
+            [hyperopen.ui.pane-line-steps-test]
             [hyperopen.ui.preferences-test]
             [hyperopen.ui.sfx-test]
             [hyperopen.ui.table.sort-kernel-test]
@@ -1252,6 +1255,7 @@
             [hyperopen.views.portfolio.optimize.result-vault-labels-test]
             [hyperopen.views.portfolio.optimize.results-diagnostics-rail-regression-properties-test]
             [hyperopen.views.portfolio.optimize.results-diagnostics-rail-test]
+            [hyperopen.views.portfolio.optimize.results-pane-line-test]
             [hyperopen.views.portfolio.optimize.results-panel-equal-risk-structure-test]
             [hyperopen.views.portfolio.optimize.results-panel-equal-risk-test]
             [hyperopen.views.portfolio.optimize.results-panel-hierarchy-test]
@@ -1361,6 +1365,7 @@
             [hyperopen.views.trade-view.mobile-surface-test]
             [hyperopen.views.trade-view.outcome-mobile-sheet-test]
             [hyperopen.views.trade-view.outcome-ticket-slice-test]
+            [hyperopen.views.trade-view.pane-dividers-test]
             [hyperopen.views.trade-view.render-cache-test]
             [hyperopen.views.trade-view.startup-defer-test]
             [hyperopen.views.trade-view.vol-range-slice-repaint-test]
@@ -1398,6 +1403,7 @@
             [hyperopen.views.trading-chart.chart-type-dropdown-test]
             [hyperopen.views.trading-chart.core-test]
             [hyperopen.views.trading-chart.derived-cache-test]
+            [hyperopen.views.trading-chart.pane-sizes-test]
             [hyperopen.views.trading-chart.runtime-deferred-mount-test]
             [hyperopen.views.trading-chart.runtime-edge-test]
             [hyperopen.views.trading-chart.runtime-history-backfill-test]
@@ -1453,6 +1459,7 @@
             [hyperopen.views.ui.dismissible-tooltip-test]
             [hyperopen.views.ui.funding-modal-positioning-test]
             [hyperopen.views.ui.location-chip-test]
+            [hyperopen.views.ui.pane-line-drag-test]
             [hyperopen.views.ui.toggle-test]
             [hyperopen.views.vaults.detail-view-hover-freeze-test]
             [hyperopen.views.vaults.detail-view-test]
@@ -2401,6 +2408,7 @@
              'hyperopen.portfolio.optimizer.instrument-keyed-codec-regression-properties-test
              'hyperopen.portfolio.optimizer.instrument-keyed-codec-test
              'hyperopen.portfolio.optimizer.inverse-volatility-plan-test
+             'hyperopen.portfolio.optimizer.pane-layout-test
              'hyperopen.portfolio.optimizer.query-state-test
              'hyperopen.portfolio.optimizer.recommended-assumptions-actions-test
              'hyperopen.portfolio.optimizer.refinement-actions-test
@@ -2629,6 +2637,7 @@
              'hyperopen.test-runner-support-test
              'hyperopen.test-support.node-env-test
              'hyperopen.trade-modules-test
+             'hyperopen.trade.pane-layout-test
              'hyperopen.trading-crypto-modules-test
              'hyperopen.trading-crypto.module-exports-test
              'hyperopen.trading-indicators-modules-regression-properties-test
@@ -2648,6 +2657,7 @@
              'hyperopen.ui.fonts-test
              'hyperopen.ui.fx-test
              'hyperopen.ui.held-key-test
+             'hyperopen.ui.pane-line-steps-test
              'hyperopen.ui.preferences-test
              'hyperopen.ui.sfx-test
              'hyperopen.ui.table.sort-kernel-test
@@ -2931,6 +2941,7 @@
              'hyperopen.views.portfolio.optimize.result-vault-labels-test
              'hyperopen.views.portfolio.optimize.results-diagnostics-rail-regression-properties-test
              'hyperopen.views.portfolio.optimize.results-diagnostics-rail-test
+             'hyperopen.views.portfolio.optimize.results-pane-line-test
              'hyperopen.views.portfolio.optimize.results-panel-equal-risk-structure-test
              'hyperopen.views.portfolio.optimize.results-panel-equal-risk-test
              'hyperopen.views.portfolio.optimize.results-panel-hierarchy-test
@@ -3040,6 +3051,7 @@
              'hyperopen.views.trade-view.mobile-surface-test
              'hyperopen.views.trade-view.outcome-mobile-sheet-test
              'hyperopen.views.trade-view.outcome-ticket-slice-test
+             'hyperopen.views.trade-view.pane-dividers-test
              'hyperopen.views.trade-view.render-cache-test
              'hyperopen.views.trade-view.startup-defer-test
              'hyperopen.views.trade-view.vol-range-slice-repaint-test
@@ -3077,6 +3089,7 @@
              'hyperopen.views.trading-chart.chart-type-dropdown-test
              'hyperopen.views.trading-chart.core-test
              'hyperopen.views.trading-chart.derived-cache-test
+             'hyperopen.views.trading-chart.pane-sizes-test
              'hyperopen.views.trading-chart.runtime-deferred-mount-test
              'hyperopen.views.trading-chart.runtime-edge-test
              'hyperopen.views.trading-chart.runtime-history-backfill-test
@@ -3132,6 +3145,7 @@
              'hyperopen.views.ui.dismissible-tooltip-test
              'hyperopen.views.ui.funding-modal-positioning-test
              'hyperopen.views.ui.location-chip-test
+             'hyperopen.views.ui.pane-line-drag-test
              'hyperopen.views.ui.toggle-test
              'hyperopen.views.vaults.detail-view-hover-freeze-test
              'hyperopen.views.vaults.detail-view-test

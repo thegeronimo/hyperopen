@@ -129,6 +129,10 @@
 (def ui-history-assumptions-io-note-path
   (conj optimizer-ui-path :history-assumptions-io-note))
 (def ui-tear-sheet-path (conj optimizer-ui-path :tear-sheet))
+(def ui-results-panes-path (conj optimizer-ui-path :results-panes))
+(def ui-results-pane-menu-path (conj optimizer-ui-path :results-pane-menu))
+(def ui-results-pane-geometry-path
+  (conj optimizer-ui-path :results-pane-geometry))
 (def ui-vault-funding-path (conj optimizer-ui-path :vault-funding))
 (def ui-vault-funding-run-path (conj ui-vault-funding-path :run))
 
@@ -241,6 +245,9 @@
    :optimizer-ui/history-assumptions-io-note ui-history-assumptions-io-note-path
    :optimizer-ui/history-assumption-active ui-history-assumption-active-path
    :optimizer-ui/tear-sheet ui-tear-sheet-path
+   :optimizer-ui/results-panes ui-results-panes-path
+   :optimizer-ui/results-pane-menu ui-results-pane-menu-path
+   :optimizer-ui/results-pane-geometry ui-results-pane-geometry-path
    :optimizer-ui/vault-funding ui-vault-funding-path
    :optimizer-ui/vault-funding-run ui-vault-funding-run-path})
 

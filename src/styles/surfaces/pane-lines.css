@@ -1,0 +1,100 @@
+@layer components {
+  .pane-line {
+    --pane-line-color: transparent;
+    --pane-grip-color: rgb(var(--ho-text-dim));
+    --pane-grip-depth: 3px;
+    --pane-grip-length: 28px;
+    display: none;
+    position: relative;
+    z-index: 60;
+    outline: none;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .pane-line::before,
+  .pane-line::after {
+    content: "";
+    position: absolute;
+  }
+
+  .pane-line::before {
+    background: var(--pane-line-color);
+  }
+
+  .pane-line::after {
+    display: none;
+  }
+
+  .pane-grip {
+    position: absolute;
+    border-radius: 3px;
+    background: var(--pane-grip-color);
+  }
+
+  .pane-line-vertical {
+    justify-self: start;
+    width: 9px;
+    margin-left: -4px;
+    cursor: col-resize;
+  }
+
+  .pane-line-vertical::before {
+    top: 0;
+    bottom: 0;
+    left: 3px;
+    width: 3px;
+  }
+
+  .pane-line-vertical > .pane-grip {
+    top: 50%;
+    left: 4.5px;
+    width: var(--pane-grip-depth);
+    height: var(--pane-grip-length);
+    transform: translate(-50%, -50%);
+  }
+
+  .pane-line:is(:focus-visible, [data-menu-open], [data-pane-dragged]) {
+    --pane-line-color: rgb(var(--ho-accent));
+    --pane-grip-color: rgb(var(--ho-accent-bright));
+    --pane-grip-depth: 5px;
+    --pane-grip-length: 40px;
+  }
+
+  .pane-line:focus-visible > .pane-grip {
+    box-shadow: 0 0 0 2px rgb(var(--ho-bg)), 0 0 0 4px rgb(var(--ho-accent-bright));
+  }
+
+  @media (hover: hover) {
+    .pane-line:hover {
+      --pane-line-color: rgb(var(--ho-accent));
+      --pane-grip-color: rgb(var(--ho-accent-bright));
+      --pane-grip-depth: 5px;
+      --pane-grip-length: 40px;
+    }
+  }
+
+  [data-line][data-pane-dragged] {
+    z-index: 400;
+  }
+
+  [data-line][data-pane-dragged]::after {
+    content: "";
+    display: block;
+    position: fixed;
+    inset: 0;
+    width: auto;
+    height: auto;
+    transform: none;
+  }
+
+  .pane-label {
+    background: linear-gradient(rgb(var(--ho-accent-soft) / 0.3) 0 0) rgb(var(--ho-bg));
+    box-shadow: 0 8px 24px rgb(var(--ho-bg-deep) / 0.7);
+  }
+
+  .pane-menu {
+    box-shadow: 0 12px 32px rgb(var(--ho-bg-deep) / 0.7);
+  }
+}

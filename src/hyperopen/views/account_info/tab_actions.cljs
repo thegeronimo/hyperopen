@@ -2,6 +2,7 @@
   (:require [hyperopen.config :as config]
             [hyperopen.ui.fonts :as fonts]
             [hyperopen.views.account-info.margin-rec-batch-panel :as margin-rec-batch-panel]
+            [hyperopen.views.account-info.panel-toggle :as panel-toggle]
             [hyperopen.views.account-info.tab-registry :as tab-registry]
             [hyperopen.views.account-info.tab-filters :as tab-filters]
             [hyperopen.views.account-info.tabs.balances.location-filter :as location-filter]))
@@ -437,7 +438,8 @@
    (tab-navigation selected-tab counts hide-small? _funding-history-state trade-history-state order-history-state positions-state open-orders-state freshness-cues "" {}))
   ([selected-tab counts hide-small? _funding-history-state trade-history-state order-history-state positions-state open-orders-state freshness-cues balances-coin-search]
    (tab-navigation selected-tab counts hide-small? _funding-history-state trade-history-state order-history-state positions-state open-orders-state freshness-cues balances-coin-search {}))
-  ([selected-tab counts hide-small? _funding-history-state trade-history-state order-history-state positions-state open-orders-state freshness-cues balances-coin-search {:keys [extra-tabs
+  ([selected-tab counts hide-small? _funding-history-state trade-history-state order-history-state positions-state open-orders-state freshness-cues balances-coin-search {toggle :panel-toggle
+                                                                                                                                                                         :keys [extra-tabs
                                                                                                                                                                                 balances-location-filter
                                                                                                                                                                                 tab-click-actions-by-tab
                                                                                                                                                                                 tab-label-overrides
@@ -470,7 +472,8 @@
                                                     (get freshness-cues :open-orders))
 
                         nil)]
-     [:div {:class (header-classes account-tab-header-shell-classes (= :balances selected-tab))}
+     [:div {:class (cond->> (header-classes account-tab-header-shell-classes (= :balances selected-tab))
+                     (:hidden? toggle) (filterv #(not= "border-b" %)))}
       [:div {:class (header-classes account-tab-strip-viewport-classes (= :balances selected-tab))}
        [:div {:class ["account-info-tab-strip"]
               :data-role "account-info-tab-strip"
@@ -488,8 +491,10 @@
                                  (if (= selected-tab tab)
                                    ["account-info-tab-button-active"]
                                    ["account-info-tab-button-inactive"]))
-                    :on {:click (or (get tab-click-actions-by-tab tab)
-                                    [[:actions/select-account-info-tab tab]])}}
+                    :on {:click (panel-toggle/tab-click-actions
+                                 toggle (or (get tab-click-actions-by-tab tab)
+                                            [[:actions/select-account-info-tab tab]]))}}
            (tab-registry/tab-label tab counts tab-labels*)])]]
-      (or actions-node
-          (empty-tab-actions-shell))])))
+      (when-not (:hidden? toggle)
+        (or actions-node (empty-tab-actions-shell)))
+      (panel-toggle/button toggle)])))

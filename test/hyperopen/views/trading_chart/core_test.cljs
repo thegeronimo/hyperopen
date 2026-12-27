@@ -315,8 +315,11 @@
                                                              :active-indicators {}}})
         panel (find-first-node view #(= "chart-panel" (get-in % [1 :data-parity-id])))
         panel-classes (set (class-values (get-in panel [1 :class])))
-        shell-classes (set (class-values (get-in (nth panel 2) [1 :class])))]
+        shell-classes (set (class-values (get-in (nth panel 2) [1 :class])))
+        lets-menus-out "group-data-[menu-open=true]/chart-panel:overflow-visible"]
     (is (some? panel))
+    (is (contains? panel-classes lets-menus-out))
+    (is (contains? shell-classes lets-menus-out))
     (is (contains? panel-classes "overflow-hidden"))
     (is (contains? panel-classes "min-h-0"))
     (is (contains? panel-classes "min-w-0"))

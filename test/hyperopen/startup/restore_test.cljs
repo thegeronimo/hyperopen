@@ -263,6 +263,30 @@
         (restore-fn store)
         (is (= true (get-in @store [:trading-settings :fill-alerts-enabled?])))))))
 
+(deftest restore-trade-panes-brings-back-saved-sizes-test
+  (let [restored (fn [raw]
+                   (let [store (atom {:trade-ui {:mobile-surface :chart}})]
+                     (with-redefs [platform/local-storage-get #(when (= "hyperopen:trade-panes:v1" %) raw)]
+                       (startup-restore/restore-trade-panes! store))
+                     (:trade-ui @store)))]
+    (is (= {:mobile-surface :chart
+            :panes {:book-width 412 :account-share 0.47 :account-hidden? true :volume-share 0.25}}
+           (restored "{\"book-width\":412,\"account-share\":0.47,\"account-hidden?\":true,\"volume-share\":0.25}")))
+    (is (= {:mobile-surface :chart} (restored nil)))
+    (is (= {:mobile-surface :chart} (restored "{}")))
+    (is (= {:mobile-surface :chart} (restored "{oops")))))
+
+(deftest restore-optimizer-panes-brings-back-the-saved-width-test
+  (let [restored (fn [raw]
+                   (let [store (atom {:portfolio-ui {:optimizer {:results-tab :execution}}})]
+                     (with-redefs [platform/local-storage-get #(when (= "hyperopen:optimizer-panes:v1" %) raw)]
+                       (startup-restore/restore-optimizer-panes! store))
+                     (get-in @store [:portfolio-ui :optimizer])))]
+    (is (= {:results-tab :execution :results-panes {:table-width 620}}
+           (restored "{\"table-width\":620}")))
+    (doseq [raw [nil "{}" "{oops"]]
+      (is (= {:results-tab :execution} (restored raw))))))
+
 (deftest restore-spectate-mode-url-activates-spectate-without-mutating-watchlist-test
   (let [store (atom {:account-context {:spectate-mode {:active? false
                                                        :address nil

@@ -12,6 +12,7 @@
              :as leverage-impact-panel]
             [hyperopen.views.portfolio.optimize.refinement-status-card :as refinement-card]
             [hyperopen.views.portfolio.optimize.results-diagnostics-rail :as diagnostics-rail]
+            [hyperopen.views.portfolio.optimize.results-pane-line :as results-pane-line]
             [hyperopen.views.portfolio.optimize.results-summary :as summary]
             [hyperopen.views.portfolio.optimize.risk-contributions-card :as risk-contributions-card]
             [hyperopen.views.portfolio.optimize.risk-weighted-sizing-card
@@ -62,11 +63,10 @@
                   :replicant/key "optimizer-results-surface"
                   :data-role "portfolio-optimizer-results-surface"}
         (summary/stale-result-banner stale?)
-        [:div {:class ["optimizer-results-grid" "grid" "grid-cols-1"
-                       "xl:grid-cols-[420px_minmax(0,1fr)]"
-                       "2xl:grid-cols-[500px_minmax(0,1fr)_320px]"]
-               :replicant/key "optimizer-results-grid"
-               :data-role "portfolio-optimizer-results-grid"}
+        [:div (merge {:class ["optimizer-results-grid" "grid" "grid-cols-1"]
+                      :replicant/key "optimizer-results-grid"
+                      :data-role "portfolio-optimizer-results-grid"}
+                     (results-pane-line/grid-attrs state))
          [:div {:class ["optimizer-results-left-panel" "min-h-0" "space-y-0"]
                 :data-role "portfolio-optimizer-results-left-panel"}
           (target-exposure-table/target-exposure-table result
@@ -74,6 +74,7 @@
                                                          :draft draft
                                                          :selected-risk-instrument
                                                          selected-risk-instrument})]
+         (results-pane-line/line state)
          [:div {:class ["optimizer-results-center-panel" "min-h-0" "bg-base-100" "p-6"
                         "space-y-4"]
                 :data-role "portfolio-optimizer-results-center-panel"}
@@ -107,8 +108,7 @@
              (summary/target-context-card result))
            (when frontier?
              (refinement-card/refinement-status-card refinement))]]
-         [:div {:class ["optimizer-results-right-panel" "min-h-0"
-                        "xl:col-span-2" "2xl:col-span-1"]
+         [:div {:class ["optimizer-results-right-panel" "min-h-0"]
                 :data-role "portfolio-optimizer-results-right-panel"}
           (or (equal-risk-confidence-rail/equal-risk-confidence-rail result)
               (when frontier?
@@ -123,4 +123,6 @@
             frontier?
             (diagnostics-rail/result-confidence-quality-rail refinement))
           (diagnostics-rail/trust-diagnostics-rail result)
-          (active-views-editor state draft result readiness)]]]))))
+          (active-views-editor state draft result readiness)]
+         (results-pane-line/marks-host)
+         (results-pane-line/size-menu state)]]))))

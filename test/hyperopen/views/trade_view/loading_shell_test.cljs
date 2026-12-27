@@ -19,7 +19,7 @@
           "the loaded chart replaces the shell instead of reusing and sliding its nodes")
       (is (some? host-node))
       (is (contains? (support/node-class-set host-node) "min-h-[360px]"))
-      (is (contains? (support/node-class-set host-node) "lg:min-h-[12rem]"))
+      (is (contains? (support/node-class-set host-node) "lg:min-h-0"))
       (is (some #{"Loading Chart"} (support/collect-strings shell-node))))))
 
 (deftest trade-view-chart-shell-fills-the-desktop-top-row-test

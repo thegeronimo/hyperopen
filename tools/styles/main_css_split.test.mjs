@@ -18,6 +18,7 @@ const expectedImports = [
   "./themes/dark.css",
   "./themes/institutional.css",
   "./themes/hyperdegen.css",
+  "./surfaces/pane-lines.css",
   "./surfaces/trading.css",
   "./surfaces/optimizer.css",
   "./surfaces/app-shell.css",

@@ -1944,7 +1944,19 @@
     color: var(--optimizer-text-2);
   }
 
-  @media (max-width: 719px) {
+  @container optimizer-charts (max-width: 683px) {
+    .portfolio-optimizer .optimizer-risk-diversification-header,
+    .portfolio-optimizer .optimizer-risk-diversification-row {
+      grid-template-columns:
+        minmax(9.5rem, 1.15fr)
+        minmax(5.5rem, 1fr)
+        minmax(4rem, 0.5fr)
+        minmax(5rem, 0.6fr)
+        minmax(6.5rem, 0.75fr);
+    }
+  }
+
+  @container optimizer-charts (max-width: 667px) {
     .portfolio-optimizer .optimizer-risk-diversification-intro {
       min-width: 0;
       flex-direction: column;
@@ -2887,6 +2899,7 @@
 
   .portfolio-optimizer .optimizer-target-exposure-pnl-corr {
     margin-top: 2px;
+    font-family: "Inter Variable", var(--font-ui-system);
     font-size: 10.5px;
     font-weight: 400;
     white-space: nowrap;

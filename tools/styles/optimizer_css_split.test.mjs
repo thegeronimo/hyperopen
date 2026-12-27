@@ -33,6 +33,7 @@ const expectedPartials = [
   "universe.css",
   "frontier.css",
   "execution.css",
+  "results-panes.css",
 ];
 
 const expectedEntryImports = expectedPartials.map(

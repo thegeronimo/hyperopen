@@ -313,6 +313,10 @@
     (is (nil? (hiccup/find-first-node controls #(contains? (hiccup/direct-texts %) "View All"))))
     (is (nil? (hiccup/find-first-node controls #(contains? (hiccup/direct-texts %) "Export as CSV"))))))
 
+(deftest funding-history-filter-takes-its-height-before-the-rows-and-scrolls-in-a-short-panel-test
+  (let [controls (funding-history-tab/funding-history-controls {:filter-open? true} [])]
+    (is (every? (hiccup/node-class-set controls) ["shrink-0" "max-h-full" "overflow-y-auto"]))))
+
 (deftest funding-history-filter-panel-renders-apply-and-cancel-controls-test
   (let [funding-row {:id "1700000000000|HYPE|120.0|-0.42|0.0006"
                      :time-ms 1700000000000

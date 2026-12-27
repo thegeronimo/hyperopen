@@ -17,7 +17,6 @@ const daisyThemes = palette.themeOrder.map((id) => ({
 
 module.exports = {
   safelist: [
-    "2xl:grid-cols-[500px_minmax(0,1fr)_320px]",
     "grid-cols-[58px_minmax(0,1fr)_44px]",
     "grid-cols-[8rem_minmax(0,1fr)_4rem]",
     "grid-cols-[auto_auto_minmax(0,1fr)]",
@@ -27,7 +26,6 @@ module.exports = {
     "grid-cols-[minmax(0,1fr)_minmax(0,1.28fr)_minmax(0,0.78fr)]",
     "grid-cols-[minmax(8rem,1.1fr)_repeat(4,minmax(5rem,0.8fr))]",
     "lg:grid-cols-[minmax(0,1fr)_auto]",
-    "xl:grid-cols-[420px_minmax(0,1fr)]",
     "xl:grid-cols-[minmax(0,1fr)_380px]",
     "xl:grid-cols-[minmax(300px,5fr)_minmax(0,12fr)_minmax(360px,7fr)]",
   ],

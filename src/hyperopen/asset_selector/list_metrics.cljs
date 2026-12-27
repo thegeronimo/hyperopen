@@ -7,4 +7,5 @@
   24)
 
 (def viewport-height-px
-  256)
+  "The tallest the market list gets: `40rem` in its `max-h` class."
+  640)

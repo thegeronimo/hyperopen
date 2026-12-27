@@ -2,6 +2,7 @@
   (:require [hyperopen.strategies.application.inbox-model :as inbox-model]
             [hyperopen.account.context :as account-context]
             [hyperopen.account.spectate-mode-links :as spectate-mode-links]
+            [hyperopen.trade.pane-layout :as pane-layout]
             [hyperopen.trading-settings :as trading-settings]
             [hyperopen.ui.theme :as ui-theme]
             [hyperopen.ui.voice :as voice]
@@ -279,6 +280,18 @@
                        :action [[:actions/set-open-order-safety-mode value]]})
                     open-order-safety-options)}))
 
+(defn- pane-sizes-row
+  [{:keys [trade-ui]}]
+  {:id :pane-sizes
+   :kind :button
+   :data-role "trading-settings-pane-sizes-row"
+   :title "Pane sizes"
+   :hint (pane-layout/summary (:pane-geometry trade-ui) (:panes trade-ui))
+   :icon-kind :panes
+   :aria-label "Reset pane sizes"
+   :button-label "Reset"
+   :action [[:actions/reset-trade-panes]]})
+
 (defn- settings-vm
   [state]
   (let [confirmation (settings-confirmation-copy
@@ -397,6 +410,7 @@
                                 [[:actions/set-animate-orderbook-enabled
                                   (not (trading-settings/animate-orderbook? state))]]
                                 :tooltip "Smooth bid and ask depth changes as the book updates.")
+                  (pane-sizes-row state)
                   (settings-row :chart-trades
                                 "Trades on chart"
                                 "Show your buys, sells and position history on the price chart."
