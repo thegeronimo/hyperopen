@@ -105,9 +105,23 @@
                                   rows))
      :start-ms (some-> start-index rows :time-ms)}))
 
+(defn- first-index-reaching
+  "Index of the first row after the start row whose time is `time-ms` or
+   later. `rows` is a vector sorted by time that reaches `time-ms`."
+  [rows time-ms]
+  (loop [low 1
+         high (dec (count rows))]
+    (if (< low high)
+      (let [middle (quot (+ low high) 2)]
+        (if (< (first (nth rows middle)) time-ms)
+          (recur (inc middle) high)
+          (recur low middle)))
+      low)))
+
 (defn- cumulative-percent-at
-  "Linear interpolation over `[[time-ms cumulative-percent] ...]`, sorted by
-   time. Nil before the first point: the history cannot say what happened."
+  "Linear interpolation over `[[time-ms cumulative-percent] ...]`, a vector
+   sorted by time. Nil before the first point: the history cannot say what
+   happened."
   [rows time-ms]
   (let [first-row (first rows)
         last-row (peek rows)]
@@ -121,11 +135,9 @@
       (second last-row)
 
       :else
-      (let [[[t0 v0] [t1 v1]] (->> (partition 2 1 rows)
-                                   (some (fn [[[ta] [tb] :as pair]]
-                                           (when (and (<= ta time-ms)
-                                                      (<= time-ms tb))
-                                             pair))))]
+      (let [index (first-index-reaching rows time-ms)
+            [t0 v0] (nth rows (dec index))
+            [t1 v1] (nth rows index)]
         (if (= t0 t1)
           v1
           (+ v0 (* (- v1 v0) (/ (- time-ms t0) (- t1 t0)))))))))

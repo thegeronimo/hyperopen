@@ -263,3 +263,14 @@
     (is (near? -10 (position/max-drawdown-since [rows] 0)))
     (is (near? (* 100 (- (/ 0.99 1.10) 1)) (position/max-drawdown-since [rows] 10)))
     (is (nil? (position/max-drawdown-since [rows] -5)))))
+
+(deftest vault-return-since-reads-the-history-between-its-samples-test
+  (let [rows [[0 0] [10 10] [20 20] [20 50] [23 80] [40 100]]
+        percent-at (fn [time-ms]
+                     (let [since (position/vault-return-since rows time-ms)]
+                       (* 100 (- (/ 2 (+ 1 (/ since 100))) 1))))]
+    (doseq [[time-ms percent] [[0 0] [1 1] [5 5] [9 9] [10 10] [11 11] [19 19]
+                               [20 20] [21 60] [22 70] [23 80] [31.5 90] [40 100] [50 100]]]
+      (is (near? percent (percent-at time-ms)) (str "at " time-ms)))
+    (is (nil? (position/vault-return-since rows -1)))
+    (is (near? 25 (position/vault-return-since [[0 0] [10 60] [20 100]] 10)))))
