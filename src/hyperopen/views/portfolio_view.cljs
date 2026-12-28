@@ -3,6 +3,7 @@
             [hyperopen.platform :as platform]
             [hyperopen.portfolio.actions :as portfolio-actions]
             [hyperopen.portfolio.fee-schedule :as fee-schedule]
+            [hyperopen.ui.viewport :as viewport]
             [hyperopen.views.account-info-view :as account-info-view]
             [hyperopen.views.chart.d3.hover-state :as chart-hover-state]
             [hyperopen.views.portfolio.account-tabs :as account-tabs]
@@ -60,11 +61,13 @@
                                 (get-in state [:vol-range :report])
                                 (get-in state [:strategies])]
         vault-attribution (get-in state [:portfolio :vault-attribution])
+        layout-size (viewport/layout-size)
         cached-entry @portfolio-view-cache
         sections (if (and hover-active?
                           (not volume-history-open?)
                           (false? (:volume-history-open? cached-entry))
                           (= route (:route cached-entry))
+                          (= layout-size (:layout-size cached-entry))
                           (= fee-schedule-cache-key (:fee-schedule-cache-key cached-entry))
                           (= account-tab-modules (:account-tab-modules cached-entry))
                           (= custom-range-cache-key (:custom-range-cache-key cached-entry))
@@ -73,6 +76,7 @@
                    (:sections cached-entry)
                    (let [next-sections (build-portfolio-view-sections state fee-schedule-model)]
                      (reset! portfolio-view-cache {:route route
+                                                  :layout-size layout-size
                                                   :volume-history-open? volume-history-open?
                                                   :fee-schedule-cache-key fee-schedule-cache-key
                                                   :account-tab-modules account-tab-modules

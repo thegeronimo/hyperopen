@@ -1,6 +1,7 @@
 (ns hyperopen.views.portfolio-view-hover-freeze-test
   (:require [cljs.test :refer-macros [deftest is use-fixtures]]
             [hyperopen.account-tab-modules :as account-tab-modules]
+            [hyperopen.test-support.hiccup :as hiccup]
             [hyperopen.views.account-info-view :as account-info-view]
             [hyperopen.views.chart.d3.hover-state :as chart-hover-state]
             [hyperopen.views.portfolio-view :as portfolio-view]
@@ -96,3 +97,20 @@
       (chart-hover-state/set-surface-hover-active! :portfolio true)
       (portfolio-view/portfolio-view ready)
       (is (= 2 @calls) "hover must not freeze the vault attribution loading state"))))
+
+(deftest portfolio-view-follows-the-window-layout-size-during-hover-test
+  (let [state (assoc sample-state :router {:path "/portfolio-hover-layout-size-test"})
+        calls (atom 0)
+        calls-at (fn [width]
+                   (hiccup/with-viewport-width width #(portfolio-view/portfolio-view state))
+                   @calls)]
+    (with-redefs [account-info-view/account-info-view
+                  (fn
+                    ([_state] (swap! calls inc) [:div])
+                    ([_state _options] (swap! calls inc) [:div]))]
+      (is (= 1 (calls-at 1440)))
+      (chart-hover-state/set-surface-hover-active! :portfolio true)
+      (is (= 1 (calls-at 1300)) "sections stay while the layout size does")
+      (is (= 2 (calls-at 1000)) "hover must not hold back the layout of another size")
+      (is (= 2 (calls-at 1000)) "and they are kept again at the new size")
+      (is (= 3 (calls-at 1440)) "also on the way back"))))
