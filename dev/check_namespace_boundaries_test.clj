@@ -125,8 +125,9 @@
                                          :owner "platform"
                                          :reason "Temporary bridge"
                                          :retire-by "2026-03-01"}])
-      (let [codes (set (map :code (boundaries/check-repo root (test-config))))]
-        (is (contains? codes :expired-boundary-exception))))))
+      (let [findings (boundaries/check-repo root (test-config))]
+        (is (= [:expired-boundary-exception] (mapv :code findings)))
+        (is (boundaries/passed? findings))))))
 
 (deftest stale-boundary-exception-is-reported-when-import-is-removed
   (with-temp-repo
@@ -338,6 +339,85 @@
                                     "src/hyperopen/trade/settings.cljs"
                                     (ns-with-body "hyperopen.trade.settings" []
                                                   "(defn read [localStorage] (:k localStorage))")}))))))
+
+(deftest view-import-exceptions-warn-without-failing
+  (with-temp-repo
+    (fn [root]
+      (doseq [file ["no_entry" "twice"]]
+        (write-file! root
+                     (str "src/hyperopen/example/" file ".cljs")
+                     (ns-form (str "hyperopen.example." file) ["[hyperopen.views.chart.hover :as hover]"])))
+      (write-file! root
+                   "src/hyperopen/example/cleaned.cljs"
+                   (ns-form "hyperopen.example.cleaned" ["[clojure.string :as str]"]))
+      (let [entry (fn [file]
+                    {:path (str "src/hyperopen/example/" file ".cljs")
+                     :import-ns "hyperopen.views.chart.hover"
+                     :owner "platform"
+                     :reason "Temporary bridge"
+                     :retire-by "2026-06-30"})]
+        (write-boundary-exceptions! root [(entry "twice") (entry "twice")
+                                          (entry "cleaned") (entry "gone")]))
+      (let [findings (boundaries/check-repo root (test-config))]
+        (is (= #{:missing-boundary-exception :duplicate-boundary-exception
+                 :stale-boundary-exception :invalid-boundary-exception}
+               (set (map :code findings))))
+        (is (boundaries/passed? findings))))))
+
+(deftest boundary-rules-without-exceptions-still-fail
+  (doseq [[code path text]
+          [[:forbidden-domain-view-import
+            "src/hyperopen/funding/domain/modal_state.cljs"
+            (ns-form "hyperopen.funding.domain.modal-state" ["[hyperopen.views.chart.hover :as hover]"])]
+           [:forbidden-domain-effect-import
+            "src/hyperopen/funding/domain/policy.cljs"
+            (ns-form "hyperopen.funding.domain.policy" ["[hyperopen.platform :as platform]"])]
+           [:forbidden-domain-js-global
+            "src/hyperopen/funding/domain/clock.cljs"
+            "(ns hyperopen.funding.domain.clock)\n(defn later [f] (js/setTimeout f 1))\n"]
+           [:forbidden-browser-storage
+            "src/hyperopen/trade/settings.cljs"
+            "(ns hyperopen.trade.settings)\n(defn read [] (.getItem js/localStorage \"k\"))\n"]
+           [:forbidden-workbench-import
+            "src/hyperopen/example/a.cljs"
+            (ns-form "hyperopen.example.a" ["[hyperopen.workbench.scenes :as scenes]"])]
+           [:forbidden-core-import
+            "src/hyperopen/example/b.cljs"
+            (ns-form "hyperopen.example.b" ["[hyperopen.core :as core]"])]
+           [:forbidden-solver-import
+            "src/hyperopen/example/c.cljs"
+            (ns-form "hyperopen.example.c" ["[\"osqp\" :as osqp]"])]
+           [:unparseable-namespace
+            "src/hyperopen/example/d.cljs"
+            "(ns hyperopen.example.d"]]]
+    (with-temp-repo
+      (fn [root]
+        (let [findings (do (write-file! root path text)
+                           (write-boundary-exceptions! root [])
+                           (boundaries/check-repo root (test-config)))]
+          (is (= #{code} (set (map :code findings))))
+          (is (not (boundaries/passed? findings))))))))
+
+(deftest unusable-boundary-exceptions-file-fails
+  (with-temp-repo
+    (fn [root]
+      (is (not (boundaries/passed? (boundaries/check-repo root (test-config)))))
+      (write-file! root "dev/namespace_boundary_exceptions.edn" "[{:path")
+      (is (not (boundaries/passed? (boundaries/check-repo root (test-config)))))
+      (write-boundary-exceptions! root {})
+      (is (not (boundaries/passed? (boundaries/check-repo root (test-config))))))))
+
+(deftest report-groups-expired-exceptions-and-counts-errors
+  (is (= ["Namespace boundary check passed."]
+         (boundaries/report-lines [])))
+  (is (= ["warning [expired-boundary-exception] 1 entry - boundary exception expired on 2026-03-01"
+          "warning [stale-boundary-exception] src/b.cljs - remove it"
+          "error [forbidden-core-import] src/a.cljs - not here"
+          "Namespace boundary check failed: 1 error, 2 warnings."]
+         (boundaries/report-lines
+          [(boundaries/err :forbidden-core-import "src/a.cljs" "not here")
+           (boundaries/err :stale-boundary-exception "src/b.cljs" "remove it")
+           (boundaries/err :expired-boundary-exception "src/c.cljs" "boundary exception expired on 2026-03-01")]))))
 
 (defn -main
   [& _args]

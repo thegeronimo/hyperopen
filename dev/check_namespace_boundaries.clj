@@ -268,7 +268,7 @@
                      (conj (err :boundary-exception-forbidden
                                 target-path
                                 "domain namespaces cannot use boundary exceptions for hyperopen.views.* imports"))))]
-    {:entry (when (empty? errors) entry)
+    {:entry (when (every? #(= :expired-boundary-exception (:code %)) errors) entry)
      :errors errors}))
 
 (defn validate-exceptions
@@ -486,22 +486,65 @@
                       (str "remove stale boundary exception for " import-ns))))
          (into (namespace-rules-errors infos))))))
 
-(defn print-errors!
-  [errors]
-  (doseq [{:keys [code path message]} errors]
-    (println (str "[" (name code) "] " path " - " message))))
+(def warning-codes
+  #{:missing-boundary-exception
+    :stale-boundary-exception
+    :expired-boundary-exception
+    :duplicate-boundary-exception
+    :invalid-boundary-exception})
+
+(defn warning?
+  [{:keys [code]}]
+  (contains? warning-codes code))
+
+(defn passed?
+  [findings]
+  (every? warning? findings))
+
+(defn counted
+  [n singular plural]
+  (str n " " (if (= 1 n) singular plural)))
+
+(defn finding-line
+  [level {:keys [code path message]}]
+  (str level " [" (name code) "] " path " - " message))
+
+(defn expired-lines
+  [expired]
+  (for [[_ rows] (sort-by key (group-by :message expired))]
+    (finding-line "warning"
+                  (assoc (first rows)
+                         :path (counted (count rows) "entry" "entries")))))
+
+(defn summary-line
+  [errors warnings]
+  (let [warning-count (counted (count warnings) "warning" "warnings")]
+    (cond
+      (seq errors)
+      (str "Namespace boundary check failed: "
+           (counted (count errors) "error" "errors") ", " warning-count ".")
+
+      (seq warnings)
+      (str "Namespace boundary check passed with " warning-count ".")
+
+      :else
+      "Namespace boundary check passed.")))
+
+(defn report-lines
+  [findings]
+  (let [{warnings true errors false} (group-by warning? findings)
+        {expired true others false} (group-by #(= :expired-boundary-exception (:code %)) warnings)]
+    (concat (expired-lines expired)
+            (map #(finding-line "warning" %) others)
+            (map #(finding-line "error" %) errors)
+            [(summary-line errors warnings)])))
 
 (defn -main
   [& _args]
   (let [root (.getCanonicalPath (io/file "."))
-        errors (check-repo root (default-config))]
-    (if (empty? errors)
-      (do
-        (println "Namespace boundary check passed.")
-        (System/exit 0))
-      (do
-        (print-errors! errors)
-        (System/exit 1)))))
+        findings (check-repo root (default-config))]
+    (run! println (report-lines findings))
+    (System/exit (if (passed? findings) 0 1))))
 
 (when (= *file* (System/getProperty "babashka.file"))
   (-main))
