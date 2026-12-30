@@ -151,7 +151,7 @@
                  (conj (err :expired-size-exception
                             target-path
                             (str "size exception expired on " retire-by-raw))))]
-    {:entry (when (empty? errors) entry)
+    {:entry (when (every? #(= :expired-size-exception (:code %)) errors) entry)
      :errors errors}))
 
 (defn validate-exceptions
@@ -231,22 +231,66 @@
                       path
                       (str "namespace has " lines " lines; exception allows at most " max-lines))))))))
 
-(defn print-errors!
-  [errors]
-  (doseq [{:keys [code path message]} errors]
-    (println (str "[" (name code) "] " path " - " message))))
+(def warning-codes
+  #{:missing-size-exception
+    :size-exception-exceeded
+    :stale-size-exception
+    :expired-size-exception
+    :duplicate-size-exception
+    :invalid-size-exception})
+
+(defn warning?
+  [{:keys [code]}]
+  (contains? warning-codes code))
+
+(defn passed?
+  [findings]
+  (every? warning? findings))
+
+(defn counted
+  [n singular plural]
+  (str n " " (if (= 1 n) singular plural)))
+
+(defn finding-line
+  [level {:keys [code path message]}]
+  (str level " [" (name code) "] " path " - " message))
+
+(defn expired-lines
+  [expired]
+  (for [[_ rows] (sort-by key (group-by :message expired))]
+    (finding-line "warning"
+                  (assoc (first rows)
+                         :path (counted (count rows) "entry" "entries")))))
+
+(defn summary-line
+  [errors warnings]
+  (let [warning-count (counted (count warnings) "warning" "warnings")]
+    (cond
+      (seq errors)
+      (str "Namespace size check failed: "
+           (counted (count errors) "error" "errors") ", " warning-count ".")
+
+      (seq warnings)
+      (str "Namespace size check passed with " warning-count ".")
+
+      :else
+      "Namespace size check passed.")))
+
+(defn report-lines
+  [findings]
+  (let [{warnings true errors false} (group-by warning? findings)
+        {expired true others false} (group-by #(= :expired-size-exception (:code %)) warnings)]
+    (concat (expired-lines expired)
+            (map #(finding-line "warning" %) others)
+            (map #(finding-line "error" %) errors)
+            [(summary-line errors warnings)])))
 
 (defn -main
   [& _args]
   (let [root (.getCanonicalPath (io/file "."))
-        errors (check-repo root (default-config))]
-    (if (empty? errors)
-      (do
-        (println "Namespace size check passed.")
-        (System/exit 0))
-      (do
-        (print-errors! errors)
-        (System/exit 1)))))
+        findings (check-repo root (default-config))]
+    (run! println (report-lines findings))
+    (System/exit (if (passed? findings) 0 1))))
 
 (when (= *file* (System/getProperty "babashka.file"))
   (-main))
