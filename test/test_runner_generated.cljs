@@ -754,7 +754,14 @@
             [hyperopen.portfolio.vault-attribution-test]
             [hyperopen.portfolio.worker-test]
             [hyperopen.position-risk-modules-test]
+            [hyperopen.position-risk.account-switch-test]
             [hyperopen.position-risk.analytics-test]
+            [hyperopen.position-risk.continuity-test]
+            [hyperopen.position-risk.gaps-test]
+            [hyperopen.position-risk.hidden-tab-test]
+            [hyperopen.position-risk.recheck-test]
+            [hyperopen.position-risk.replay-test]
+            [hyperopen.position-risk.runtime-test]
             [hyperopen.referrals.actions-test]
             [hyperopen.referrals.effects-test]
             [hyperopen.referrals.submit-once-test]
@@ -1110,6 +1117,7 @@
             [hyperopen.views.account-info.tabs.positions.desktop-actions-test]
             [hyperopen.views.account-info.tabs.positions.desktop-render-test]
             [hyperopen.views.account-info.tabs.positions.mobile-test]
+            [hyperopen.views.account-info.tabs.positions.risk-test]
             [hyperopen.views.account-info.tabs.positions.shared-regression-properties-test]
             [hyperopen.views.account-info.tabs.trade-history-regression-properties-test]
             [hyperopen.views.account-info.tabs.trade-history-test]
@@ -1143,6 +1151,7 @@
             [hyperopen.views.api-wallets-view-test]
             [hyperopen.views.api-wallets.vm-test]
             [hyperopen.views.app-view-test]
+            [hyperopen.views.app-view.reminder-notices-test]
             [hyperopen.views.asset-icon-optimizer-regression-properties-test]
             [hyperopen.views.asset-icon-regression-properties-test]
             [hyperopen.views.asset-icon-test]
@@ -2443,7 +2452,14 @@
              'hyperopen.portfolio.vault-attribution-test
              'hyperopen.portfolio.worker-test
              'hyperopen.position-risk-modules-test
+             'hyperopen.position-risk.account-switch-test
              'hyperopen.position-risk.analytics-test
+             'hyperopen.position-risk.continuity-test
+             'hyperopen.position-risk.gaps-test
+             'hyperopen.position-risk.hidden-tab-test
+             'hyperopen.position-risk.recheck-test
+             'hyperopen.position-risk.replay-test
+             'hyperopen.position-risk.runtime-test
              'hyperopen.referrals.actions-test
              'hyperopen.referrals.effects-test
              'hyperopen.referrals.submit-once-test
@@ -2799,6 +2815,7 @@
              'hyperopen.views.account-info.tabs.positions.desktop-actions-test
              'hyperopen.views.account-info.tabs.positions.desktop-render-test
              'hyperopen.views.account-info.tabs.positions.mobile-test
+             'hyperopen.views.account-info.tabs.positions.risk-test
              'hyperopen.views.account-info.tabs.positions.shared-regression-properties-test
              'hyperopen.views.account-info.tabs.trade-history-regression-properties-test
              'hyperopen.views.account-info.tabs.trade-history-test
@@ -2832,6 +2849,7 @@
              'hyperopen.views.api-wallets-view-test
              'hyperopen.views.api-wallets.vm-test
              'hyperopen.views.app-view-test
+             'hyperopen.views.app-view.reminder-notices-test
              'hyperopen.views.asset-icon-optimizer-regression-properties-test
              'hyperopen.views.asset-icon-regression-properties-test
              'hyperopen.views.asset-icon-test

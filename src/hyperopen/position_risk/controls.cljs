@@ -26,6 +26,16 @@
                (= expanded-scope (scope state)))
       (if (vector? expanded-risk) (get expanded-risk 3) expanded-risk))))
 
+(defn opened?
+  "Whether `state` shows the risk detail of another position or holding than `old`."
+  [old state]
+  (letfn [(detail [state]
+            (let [tab (get-in state [:account-info :selected-tab])]
+              [tab (if (= :balances tab) (selected-holding state) (expanded-coin state))]))]
+    (and (not (identical? (:account-info old) (:account-info state)))
+         (some? (peek (detail state)))
+         (not= (detail old) (detail state)))))
+
 (defn reminder [trade minutes revision]
   (when (and (:key trade) (some #{minutes} durations))
     {:trade (pr-str (:key trade)) :duration minutes :revision revision
@@ -53,7 +63,8 @@
                                     [(conj path :editing-risk) nil] [(conj path :inspected-risk) nil]]]]
       :edit (toggle :editing-risk)
       :inspect (save :inspected-risk value)
-      :dismiss [[:effects/save [:risk-notice] nil]]
+      :dismiss [[:effects/save [:risk-notices]
+                 (filterv #(not= value (:revision %)) (:risk-notices state))]]
       :sort (let [{:keys [column direction]} (:risk-sort ui {:column :giveback :direction :desc})]
               (save :risk-sort {:column value
                                 :direction (if (and (= column value) (= direction :desc))

@@ -16,7 +16,7 @@
     {:at boundary :from boundary :received received :price price :source :mark}))
 
 (defn interval-for [now start]
-  (some #(when (<= (- now start) (* 4999 (interval/interval-to-milliseconds %))) %)
+  (some #(when (<= (- now start) (* 4998 (interval/interval-to-milliseconds %))) %)
         intervals))
 
 (defn candle [step {:keys [t h l c]}]
@@ -37,10 +37,8 @@
            :notional (* (js/Math.abs q) best))))
 
 (defn- contiguous? [a b]
-  (and a (= (:segment a) (:segment b)) (= (:source a) (:source b))
-       (if (= :mark (:source a))
-         (<= 0 (- (:from b) (:at a)) grid)
-         (= (:at a) (:from b)))))
+  (and a (= (:segment a) (:segment b)) (= :mark (:source a) (:source b))
+       (<= 0 (- (:from b) (:at a)) grid)))
 
 (defn- duration [acc b]
   (let [a (:previous acc)
@@ -81,6 +79,22 @@
         ends (concat (map #(-> % first :from) spans) [end])]
     (vec (keep (fn [[a b]] (when (> (- b a) max-age) [a b])) (map vector starts ends)))))
 
+(defn- recovery
+  "The candles that cover the hole from `a` to `b` in a segment lasting from `start` to `end`.
+   A hole too long to skip without a whole candle inside it takes the ones it only partly
+   covers, once a price has ended it."
+  [[a b] start end now]
+  (let [step (or (interval-for now a) :15m)
+        width (interval/interval-to-milliseconds step)
+        before #(vol/boundary % width)
+        after #(before (+ % (dec width)))
+        none-inside? (and (< b now) (>= (- b a) width) (>= (after a) (before b)))
+        first-bar (if (and none-inside? (>= (before a) start)) (before a) (after a))
+        last-end (if (and none-inside? (<= (after b) (min end now))) (after b) (before (min b now)))
+        available (max first-bar (- (before now) (* 4998 width)))]
+    {:from a :to b :step step :width width :start first-bar
+     :available available :end last-end}))
+
 (defn- split-segments [{:keys [segments]} marks now]
   (loop [remaining (seq segments) samples (seq marks) out []]
     (if-let [{:keys [at id] :as segment} (first remaining)]
@@ -97,24 +111,21 @@
                        (mapv #(point segment %)))]
         (recur (next remaining) rest*
                (cond-> out
-                 (< at end) (conj {:segment segment :end end :marks valid
-                                    :holes (missing at end valid)}))))
+                 (< at end) (conj {:segment segment :marks valid
+                                   :holes (mapv #(recovery % at end now) (missing at end valid))}))))
       out)))
 
-(defn- recovery [[a b] now]
-  (let [step (or (interval-for now a) :15m)
-        width (interval/interval-to-milliseconds step)
-        first-bar (vol/boundary (+ a (dec width)) width)
-        last-end (vol/boundary (min b now) width)
-        available (max first-bar (- (vol/boundary now width) (* 4998 width)))]
-    {:from a :to b :step step :width width :start first-bar
-     :available available :end last-end}))
+(defn- join [holes {:keys [step available end] :as hole}]
+  (let [previous (peek holes)]
+    (if (and (= step (:step previous)) (<= available (:end previous)))
+      (conj (pop holes) (update previous :end max end))
+      (conj holes hole))))
 
 (defn windows [trade marks now]
   (->> (split-segments trade marks now)
        (mapcat :holes)
-       (map #(recovery % now))
        (filter #(< (:available %) (:end %)))
+       (reduce join [])
        (mapv (fn [{:keys [step available end width]}]
                [step end (quot (- end available) width)]))))
 
@@ -125,23 +136,30 @@
       (let [through (+ (last missing) width)]
         [step through (quot (- through start) width)]))))
 
-(defn- recover [segment span candles now]
-  (let [{:keys [start end available width step from to]} (recovery span now)
-        bar-times (range available end width)
+(defn- timed [{:keys [p] :as candle} from to]
+  (let [ms (- (min to (:at candle)) (max from (:from candle)))]
+    (assoc candle :observed-ms ms :underwater-ms (if (neg? p) ms 0))))
+
+(defn- recover [segment {:keys [start end available width step from to]} candles]
+  (let [bar-times (range available end width)
         missing-bars (remove #(get candles [step %]) bar-times)
         bars (keep #(get candles [step %]) bar-times)
-        points (mapv #(point segment %) bars)
-        excluded (- to from (* width (max 0 (quot (- end start) width))))]
-    {:span span :points points :excluded excluded
-     :gaps (cond-> (mapv #(vector % (+ % width)) missing-bars)
-             (< start available) (conj [start (min to available)])
-             (and (empty? points) (>= (- to from) width)) (conj span))
-     :partial? (or (< start available)
-                   (< (count points) (quot (- end start) width))
-                   (and (empty? points) (>= (- to from) width)))}))
+        points (mapv #(timed (point segment %) from to) bars)
+        unknown? (and (empty? points) (>= (- to from) width))
+        excluded (if (< start end)
+                   (+ (max 0 (- start from)) (max 0 (- to end)))
+                   (- to from))]
+    {:points points :excluded excluded
+     :gaps (if unknown?
+             [[from to]]
+             (cond-> (mapv #(vector (max from %) (min to (+ % width))) missing-bars)
+               (< start available) (conj [start (min to available)])))
+     :partial? (or unknown?
+                   (< start available)
+                   (< (count points) (quot (- end start) width)))}))
 
-(defn- build-segment [candles now {:keys [segment marks holes]}]
-  (let [recovered (mapv #(recover segment % candles now) holes)
+(defn- build-segment [candles {:keys [segment marks holes]}]
+  (let [recovered (mapv #(recover segment % candles) holes)
         points (vec (sort-by :at (into marks (mapcat :points recovered))))]
     {:points points :partial? (or (empty? points) (some :partial? recovered))
      :excluded (reduce + 0 (map :excluded recovered))
@@ -159,7 +177,7 @@
 
 (defn evaluate
   [{:keys [segments opened-at] :as trade} marks candles now current]
-  (let [parts (mapv #(build-segment candles now %) (split-segments trade marks now))
+  (let [parts (mapv #(build-segment candles %) (split-segments trade marks now))
         points (vec (mapcat :points parts))
         last-segment (peek segments)
         live (when current (point last-segment current))
@@ -171,12 +189,13 @@
         trough (extreme all :worst <)
         excluded (reduce + 0 (map :excluded parts))
         steps (vec (distinct (remove #{:mark} (map :source points))))
-        durations (reduce duration {} points)
+        mark? #(= :mark (:source %))
+        durations (reduce duration {} (concat (filter mark? points) (remove mark? points)))
         coverage (cond partial? :partial (seq steps) :estimated
                        (pos? excluded) :boundary :else :sampled)
         path {:coverage coverage :steps steps :excluded-ms excluded
               :gaps (vec (mapcat :gaps parts))
-              :coverage-start (:from (first points)) :as-of (:at (peek all))
+              :coverage-start (some->> (seq points) (map :from) (reduce min)) :as-of (:at (peek all))
               :observed-ms (:observed-ms durations 0)
               :underwater-ms (:underwater-ms durations 0)
               :peak peak :trough trough :peak-notional (:notional peak)
@@ -192,16 +211,45 @@
                                            (extreme chunk :worst <) (last chunk)]))))
          vec)))
 
+(defn- widen [path p]
+  (let [peak (if (> (:p p) (get-in path [:peak :best])) p (:peak path))]
+    (assoc path :peak peak :peak-notional (:notional peak) :as-of (:at p)
+           :trough (if (< (:p p) (get-in path [:trough :worst])) p (:trough path)))))
+
 (defn with-current [path trade mark now]
   (if (and path mark)
     (let [live (point (peek (:segments trade)) {:price mark :at now :from now :source :mark})
-          peak (if (> (:p live) (get-in path [:peak :best])) live (:peak path))
-          trough (if (< (:p live) (get-in path [:trough :worst])) live (:trough path))
-          updated (assoc path :peak peak :trough trough :as-of now :peak-notional (:notional peak)
-                         :points (conj (:points path) live))]
+          updated (update (widen path live) :points conj live)]
       (merge updated (excursions updated (:p live))))
     path))
 
-(defn without-current [path]
-  (cond-> (dissoc path :giveback :giveback-pct)
-    (:observed path) (update :observed dissoc :giveback :giveback-pct)))
+(defn with-last-price
+  "Keeps the result at the last live price, which no recorded mark may hold."
+  [path trade {:keys [mark at]}]
+  (let [seen (point (peek (:segments trade)) {:price mark :at at :from at :source :mark})
+        latest (or (:at (peek (:points path))) 0)
+        updated (cond-> (assoc (widen path seen) :as-of (max at (:as-of path 0)))
+                  (> at latest) (update :points conj seen))]
+    (merge updated (excursions updated nil))))
+
+(defn follow
+  "Carries the best and worst results of an evaluated path through the marks recorded since.
+   A minute without a mark makes them partial, because only candles can cover it."
+  [path trade marks now]
+  (let [{:keys [from at]} (peek (:points path))
+        through (:through path at)
+        allowed (if (:through path) minute (max minute (- at from)))
+        segment (peek (:segments trade))
+        added (->> (some-> (not-empty marks) rseq)
+                   (take-while #(> (:at %) through))
+                   (filter #(>= (:received %) (:at segment)))
+                   reverse)
+        times (concat (map :at added) [now])
+        gap? (or (>= (- (first times) through) allowed)
+                 (some true? (map #(>= (- %2 %1) minute) times (rest times))))]
+    (if (or (seq added) gap?)
+      (let [followed (cond-> (reduce widen (dissoc path :mae :mfe) (map #(point segment %) added))
+                       true (assoc :through (:at (last added) through))
+                       gap? (assoc :coverage :partial :missed? true))]
+        (merge followed (excursions followed nil)))
+      path)))

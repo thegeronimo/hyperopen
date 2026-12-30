@@ -94,6 +94,22 @@
                    :data-role "spectate-mode-banner-stop"}
           "Stop Spectate Mode"]]]])))
 
+(defn- reminder-notices
+  "Position reminders that came due, shown on every page."
+  [{:keys [risk-notices]}]
+  (when (seq risk-notices)
+    [:div {:role "alert"
+           :class ["fixed" "z-[260]" "top-16" "right-3" "p-4" "shadow-lg" "rounded-lg"
+                   "border" "border-base-300" "bg-base-200" "text-sm" "max-w-[90vw]" "space-y-2"]}
+     (for [{:keys [coin label revision]} risk-notices]
+       [:div {:replicant/key revision}
+        [:strong "Review " (or label coin) " · " (if label "Spot holding" "Your position stays open.")]
+        [:button {:type "button"
+                  :class ["text-ho-accent" "ml-3"]
+                  :aria-label (str "Dismiss " (or label coin))
+                  :on {:click [[:actions/position-risk :dismiss revision]]}}
+         "Dismiss"]])]))
+
 (defn- deferred-route-loading-shell
   [state route]
   (let [error-message (route-modules/route-error state route)]
@@ -185,6 +201,7 @@
             (deferred-route-loading-shell state route))
         deferred-route? (deferred-route-loading-shell state route)
         :else (trade-view/trade-view state))]
+     (reminder-notices state)
      (surface-modules/render-surface-view state :funding-modal)
      (surface-modules/render-surface-view state :spectate-mode-modal)
      (surface-modules/render-surface-view state :pnl-share-modal)

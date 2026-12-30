@@ -27,6 +27,12 @@
   (and (exists? js/navigator)
        (false? (.-onLine js/navigator))))
 
+(defn hidden?
+  "True while the page is in a background tab or a hidden window."
+  []
+  (and (exists? js/document)
+       (= "hidden" (.-visibilityState js/document))))
+
 (defn local-storage-set! [key value]
   (when (exists? js/localStorage)
     (js/localStorage.setItem key value)))

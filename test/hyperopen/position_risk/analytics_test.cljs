@@ -123,12 +123,66 @@
     (is (= [[:15m now 4998]] (history/windows t [] now)))
     (is (= [:partial start-of-window] ((juxt :coverage :coverage-start) path)))
     (is (= 4998 (count (:points path))))
-    (is (= (* 4997 width) (:underwater-ms path)))
+    (is (= (* 4998 width) (:underwater-ms path)))
     (is (every? nil? ((juxt :mae :mfe :giveback) priced)))
     (is (= [-20 0 8 nil] ((juxt :mae :mfe :giveback :giveback-pct) (:observed priced))))
     (is (= [5 0] ((juxt :mfe :giveback) (:observed later))))
-    (is (nil? (get-in (history/without-current priced) [:observed :giveback])))
+    (is (= [-20 10 nil] ((juxt :mae :mfe :giveback) (:observed (history/with-last-price path t {:mark 110 :at now})))))
     (is (nil? (:observed (history/evaluate t [] {} now nil))))))
+
+(deftest the-last-live-price-widens-the-path-without-reordering-it
+  (let [t {:segments [{:at 0 :id 1 :q 1 :entry 100 :realized 0}] :opened-at 0}
+        path (history/evaluate t [(history/sample 5000 [5000 100]) (history/sample 10000 [10000 90])] {} 10000 nil)
+        seen (fn [mark at] (history/with-last-price path t {:mark mark :at at}))
+        times #(map :at (:points %))]
+    (is (= [-10 0] ((juxt :mae :mfe) path)))
+    (is (= [-10 50 nil] ((juxt :mae :mfe :giveback) (seen 150 7000))))
+    (is (= [-40 0] ((juxt :mae :mfe) (seen 60 12000))))
+    (is (= [-10 0] ((juxt :mae :mfe) (seen 95 12000))))
+    (is (= [(times path) 10000] [(times (seen 150 7000)) (:as-of (seen 150 7000))]))
+    (is (= [(concat (times path) [12000]) 12000] [(times (seen 60 12000)) (:as-of (seen 60 12000))]))
+    (is (= 15000 (:as-of (history/with-last-price (assoc path :as-of 15000) t {:mark 95 :at 12000}))))))
+
+(deftest following-ignores-prices-from-before-the-latest-fill
+  (let [t {:segments [{:at 5000 :id 1 :q 1 :entry 100 :realized 0} {:at 12000 :id 2 :q 2 :entry 100 :realized 0}]
+           :opened-at 5000}
+        marks [(history/sample 10000 [10000 100]) (history/sample 15000 [15000 101])]
+        path (assoc (history/evaluate t marks {} 15000 nil) :evaluated-at 15000)
+        follow (fn [received] (history/follow path t (conj marks (history/sample 20000 [received 150])) 20000))]
+    (is (= 100 (:mfe (follow 12000))))
+    (is (= 2 (:mfe (follow 11999))))))
+
+(deftest following-measures-gaps-from-the-last-price-in-the-path
+  (let [t {:segments [{:at 0 :id 1 :q 1 :entry 100 :realized 0}] :opened-at 0}
+        path (fn [last-price] {:evaluated-at 960000 :coverage :estimated :coverage-start 0
+                               :points [{:at 0 :from 0} last-price]})
+        coverage (fn [last-price at]
+                   (:coverage (history/follow (path last-price) t [(history/sample at [at 100])] at)))
+        mark {:at 910000 :from 910000 :source :mark}
+        bar (fn [width] {:at 900000 :from (- 900000 width) :source :bar})]
+    (is (= :estimated (coverage mark 965000)))
+    (is (= :partial (coverage mark 970000)) "no price for 50 seconds before the row closed and 10 after")
+    (is (= :partial (coverage (bar 60000) 965000)))
+    (is (= :estimated (coverage (bar 900000) 965000)) "the latest long candle has not finished yet")
+    (is (= :partial (coverage (bar 900000) 1800000)))
+    (let [t2 (history/follow (path mark) t [(history/sample 965000 [965000 100])] 965000)]
+      (is (= 965000 (:through t2)))
+      (is (= t2 (history/follow t2 t [(history/sample 965000 [965000 900])] 970000)) "a price counts once")
+      (is (= :partial (:coverage (history/follow t2 t [(history/sample 970000 [970000 100])
+                                                       (history/sample 1040000 [1040000 100])] 1040000)))))))
+
+(deftest following-a-path-matches-evaluating-it-again
+  (let [prices [100 103 98 99 140 101 60 97 102 105 100 99]
+        marks (vec (map-indexed (fn [i price] (history/sample (* 5000 (inc i)) [(* 5000 (inc i)) price])) prices))
+        t {:segments [{:at 5000 :id 1 :q 2 :entry 100 :realized 3}] :opened-at 5000}
+        shown (juxt :mae :mfe :peak-notional :coverage)
+        whole #(history/evaluate t (subvec marks 0 %) {} (* 5000 %) nil)
+        followed (fn [from step]
+                   (reduce (fn [path n] (history/follow path t (subvec marks 0 n) (* 5000 n)))
+                           (assoc (whole from) :evaluated-at (* 5000 from))
+                           (concat (range (+ from step) 12 step) [12 12])))]
+    (doseq [from [2 4 5 8] step [1 3]]
+      (is (= (shown (whole 12)) (shown (followed from step))) [from step]))))
 
 (deftest custody-of-time-and-peak
   (let [t (run-trade 1 100 [(fill 1 0 0 1 100)])

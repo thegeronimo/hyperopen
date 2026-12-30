@@ -7,6 +7,11 @@
             [hyperopen.position-risk.storage :as storage]
             [hyperopen.position-risk.trade :as trades]))
 
+(def hidden-delay-ms
+  "How long a hidden tab holds a reminder it could deliver. Only one tab may show it,
+   and a tab in view comes first."
+  10000)
+
 (defn storage-error! [session]
   (swap! session assoc :storage-error? true))
 
@@ -36,6 +41,9 @@
               (storage-error! session)
               (change! session [coin key minutes]))))))))
 
+(defn- shown? [store revision]
+  (some #(= revision (:revision %)) (:risk-notices @store)))
+
 (defn- deliver! [session store coin trade value]
   (let [delivered (assoc value :delivered (:revision value))
         state @store
@@ -46,7 +54,7 @@
                (trades/native? coin)
                (some #(when (= coin (get-in % [:position :coin])) (:position %)) (:assetPositions base))
                :else (get (hip3/position-map state) coin))]
-    (when (and (:active? @session) (not (:risk-notice state))
+    (when (and (:active? @session) (not (shown? store (:revision value)))
                (= (:scope @session) (controls/scope state))
                (= :connected (get-in state [:websocket :health :transport :state]))
                (= coin (:coin live))
@@ -56,20 +64,28 @@
                (= (:szi live) (get-in @session [:target 0 coin 0]))
                (= (:entryPx live) (get-in @session [:target 0 coin 1]))
                (= (:fill-revision @session) (get-in @session [:target 1]))
+               (= (:revision @session) (:target @session))
                (= (:key trade) (get-in @session [:trades coin :key]))
                (= value (read! session coin)))
-      (swap! store assoc :risk-notice {:coin coin :label (:base trade) :key (:key trade) :revision (:revision value)})
+      (swap! store update :risk-notices (fnil conj [])
+             {:coin coin :label (:base trade) :key (:key trade) :revision (:revision value)})
       (if (get-in @session [:temporary coin])
         (swap! session assoc-in [:temporary coin] delivered)
         (try (storage/write-reminder! (:scope @session) coin delivered)
              (catch :default _ (storage-error! session)))))))
+
+(defn- ready? [session coin now deliverable?]
+  (let [since (or (get-in @session [:deliverable coin]) now)]
+    (swap! session assoc-in [:deliverable coin] (when deliverable? since))
+    (and deliverable? (or (not (platform/hidden?)) (>= (- now since) hidden-delay-ms)))))
 
 (defn check! [session store coin trade now verified?]
   (when-let [value (and trade (read! session coin))]
     (if (not= (:trade value) (pr-str (:key trade)))
       (when verified? (cancel! session coin))
       (do
-        (when (and verified? (not (:risk-notice @store)) (controls/due? trade value now)
+        (when (and (ready? session coin now
+                           (and verified? (not (shown? store (:revision value))) (controls/due? trade value now)))
                    (not (contains? (:pending @session) coin)))
           (if (get-in @session [:temporary coin])
             (deliver! session store coin trade value)

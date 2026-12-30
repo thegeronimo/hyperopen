@@ -107,6 +107,10 @@
                   :flip? (not (zero? (:start opening)))
                   :chain (vec chain) :segments segments}))))))
 
+(defn includes? [{:keys [at segments]} {:keys [tid time]}]
+  (or (and at (number? time) (< time at))
+      (boolean (some #(= tid (:id %)) segments))))
+
 (defn ledger-value [{:keys [coin opened-at q]} {:keys [from through rows]} now]
   (when (and from (<= from opened-at) through
              (= (quot through 3600000) (quot now 3600000)))

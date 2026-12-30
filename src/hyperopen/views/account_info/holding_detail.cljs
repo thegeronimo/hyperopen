@@ -28,7 +28,8 @@
 
 (defn- coverage [data]
   (cond
-    (:loading? data) "Checking purchases and transfers…"
+    (or (:loading? data) (:pricing? data)) nil
+    (:failed? data) "Your transactions couldn’t be loaded. Trying again automatically."
     (:reason data) (:reason data)
     (nil? data) "Showing the balance snapshot until a matching spot market is available."
     (not (:key data)) "A continuous transaction history is needed to verify the first purchase."
@@ -45,6 +46,7 @@
         dollar-risk (if (= quote "USDC") risk
                         (when (and risk (pos? usdc-value) (pos? (:hourly-variance data)))
                           (* usdc-value (js/Math.sqrt (:hourly-variance data)))))
+        after-prices #(if (:pricing? data) (f/placeholder "w-14") %)
         partial? (= :partial coverage)]
     [:div {:class ["min-w-0" "lg:border-l" "lg:border-base-300" "lg:pl-4"]}
      [:div {:title (f/utc opened-at)} (detail/line "Holding time" (f/duration age))]
@@ -57,15 +59,17 @@
      (detail/line "Unrealized" (if (or key unrealized) (money unrealized) (f/money pnl-value)))
      (when key
        [:div {:class ["mt-1" "pt-1" "border-t" "border-base-300"]}
-        (detail/line (if partial? "Worst observed · MAE" "MAE") (money mae))
-        (detail/line (if partial? "Best observed · MFE" "MFE") (money mfe))
-        (detail/line "Time underwater" (f/duration (when (pos? observed-ms) underwater-ms)))
+        (detail/line (if partial? "Worst observed · MAE" "MAE") (after-prices (money mae)))
+        (detail/line (if partial? "Best observed · MFE" "MFE") (after-prices (money mfe)))
+        (detail/line "Time underwater" (after-prices (f/duration (when (pos? observed-ms) underwater-ms))))
         (when partial? (detail/line "Time observed" (f/duration observed-ms)))
         (for [[token amount] (sort-by first fee-totals)]
           (detail/line "Fees / rebates included" ((f/formatter token) (- amount))))])
      (when config/MARKET_VOLATILITY
        [:div {:class ["border-t" "border-base-300" "my-1" "py-1"]}
-        (detail/line "1h Risk" (if dollar-risk (f/money dollar-risk false) (money risk false)))
+        (detail/line "1h Risk" (cond (:forecasting? data) (f/placeholder "w-14")
+                                      dollar-risk (f/money dollar-risk false)
+                                      :else (money risk false)))
         (when annual (detail/line "EWMA · annualized" (f/percent annual)))
         (when (and (not risk) forecast-reason)
           [:p {:class ["text-trading-text-secondary"]} forecast-reason])])
@@ -110,7 +114,9 @@
         (when (:stale? data)
           [:p {:class ["text-amber-300"]} "Waiting for a fresh mark."
            (when reported? " Showing the balance snapshot.")])
-        (when key (chart/chart data (:inspected-risk ui)))
+        (if (or (:loading? data) (:pricing? data))
+          (detail/loading-chart data)
+          (when key (chart/chart data (:inspected-risk ui))))
         [:p {:class ["border-t" "border-base-300" "pt-2" "num"]}
          (str (shared/format-balance-amount total-balance amount-decimals) " " selection-coin
               (when mark (str " · Mark " (f/price quote mark))))]
