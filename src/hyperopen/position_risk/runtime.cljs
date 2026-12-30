@@ -16,6 +16,11 @@
 
 (def scope controls/scope)
 
+(def overdue-ms
+  "How late a beat may be before an arriving price runs it. Browsers slow the timers
+   of hidden tabs to as little as one run a minute."
+  2000)
+
 (defn- native-positions [snapshot markets]
   (into {} (keep (fn [{:keys [position]}]
                    (let [coin (:coin position)]
@@ -74,12 +79,15 @@
    (get-in state [:active-assets :contexts coin :mark])])
 
 (defn- valuation [session store coin position forecast now connected?]
-  (let [{:keys [paths trades ledger]} @session
+  (let [{:keys [trades ledger reconciled fills-failed? focus]} @session
+        focused? (= coin focus)
+        stored (get-in @session [:paths coin])
+        ready (when (and (:settled? stored) (not (and focused? (:missed? stored)))) stored)
         q (trade/decimal (:szi position))
         entry (trade/decimal (:entryPx position))
-        current? (= (take 2 (get-in @session [:revision 0 coin])) [(:szi position) (:entryPx position)])
-        t (when current? (get trades coin))
-        partial (when current? (get-in @session [:incomplete coin]))
+        known? (= (take 2 (get reconciled coin)) [(:szi position) (:entryPx position)])
+        t (when known? (get trades coin))
+        partial (when known? (get-in @session [:incomplete coin]))
         [received price] (current-tick @store coin)
         dex (:venue position)
         snapshot-time (or (:snapshot-at position) (when (trade/native? coin)
@@ -100,21 +108,23 @@
         risk (vol/valuation forecast q mark level mode)
         checked? (and mark (or (:spot? position) (history/fresh? now snapshot-time)) (some? (:revision @session))
                       (= (:revision @session) (:target @session)))
-        priced (when (and t mark (get paths coin))
-                 (history/with-current (get paths coin) t mark now))
+        priced (when (and t mark ready)
+                 (history/with-current ready t mark now))
         previous (get-in @session [:last-priced coin])
-        path (or priced (when (and t (not mark) (= (:key t) (:key previous)))
-                          (history/without-current (:path previous)))
-                 (get paths coin))]
+        latest [(:key t) (peek (:segments t))]
+        path (or priced (when (and ready (not mark) (= latest (:trade previous)))
+                          (history/with-last-price ready t previous))
+                 ready)]
     (when priced
-      (swap! session assoc-in [:last-priced coin] {:key (:key t) :path priced}))
+      (swap! session assoc-in [:last-priced coin] {:trade latest :mark mark :at now}))
     (when (and (= coin (:focus @session)) (:crossed? risk) (> (- now (get-in @session [:refreshed dex] 0)) 30000))
       (swap! session assoc-in [:refreshed dex] now)
       (-> (api/request-clearinghouse-state! (second (:scope @session)) dex {:priority :low})
           (.then (fn [data]
                    (when (and (:active? @session) (= (:scope @session) (scope @store))
                               (> (:time data 0) (or snapshot-time 0)))
-                     (swap! session assoc-in [:refreshed-snapshot dex] data))))
+                     (swap! session assoc-in [:refreshed-snapshot dex] data)
+                     (replay/wake! session))))
           (.catch (fn [_] nil))))
     (merge {:coin coin :q q :quote (:quote position)
             :watching? (not= coin (:focus @session))
@@ -122,7 +132,11 @@
             :venue dex :annual (:annual forecast) :hourly-variance (:hourly-variance forecast) :spot? (:spot? position) :base (:base position)
             :reported-entry entry
             :unrealized (when (and mark entry) (* q (- mark entry)))
-            :loading? (and (nil? t) (boolean (:request @session))) :now now
+            :loading? (not (or known? fills-failed?))
+            :failed? (and (not known?) (boolean fills-failed?))
+            :offline? (not connected?)
+            :pricing? (and (some? t) focused? (nil? path))
+            :forecasting? (and config/MARKET_VOLATILITY focused? (nil? forecast)) :now now
             :fill-revision (:fill-revision @session)}
            risk
            (when partial (assoc partial :age (when-let [opened (:opened-at partial)] (- now opened))))
@@ -139,10 +153,10 @@
       (into {}
             (keep (fn [[coin row]]
                     (let [[size entry] (get book-signature coin)]
-                      (when (and (:key row) (= fill-revision (:fill-revision row))
+                      (when (and (:key row) (not (:pricing? row)) (= fill-revision (:fill-revision row))
                                  (= (:q row) (trade/decimal size))
                                  (= (:reported-entry row) (trade/decimal entry)))
-                        [coin (assoc row :cached? true)]))))
+                        [coin (assoc row :cached? true :forecasting? false)]))))
             (get-in ui [:analytics :rows])))))
 
 (defn- publish! [session store positions forecasts now connected?]
@@ -153,16 +167,12 @@
         expanded (:expanded-risk ui)
         open-coin (controls/expanded-coin @store)
         detail (get rows open-coin)
-        notice (:risk-notice @store)
         data {:scope (:scope @session) :storage-error? (:storage-error? @session)
               :rows (into (or (retained-rows session ui connected?) {})
                           (map (fn [[k v]] [k (dissoc v :points :fills)]) rows))
               :holding (when-let [base (controls/selected-holding @store)]
                          (some #(when (= base (:base %)) %) (vals rows)))
               :detail (when expanded detail)}]
-    (when (and notice (not (:request @session))
-               (not= (:revision notice) (get-in rows [(:coin notice) :reminder :revision])))
-      (swap! store dissoc :risk-notice))
     (when (not= data (:analytics ui))
       (swap! store update-in controls/path
              (fn [state]
@@ -180,7 +190,32 @@
   (swap! session (fn [s]
                    (reduce #(update %1 %2 dissoc coin)
                            (update s :restored disj coin)
-                           [:checkpoints :paths :marks :candles :trades :last-priced :ticks :sampled]))))
+                           [:checkpoints :paths :settled :marks :candles :trades :last-priced :ticks :sampled]))))
+
+(defn- gone? [session state coin]
+  (let [{:keys [book-signature holdings]} @session
+        venue (trade/venue coin)]
+    (and (not (contains? book-signature coin))
+         (case venue
+           :spot (and (sequential? (spot/balances state)) (not (contains? holdings coin)))
+           :base (sequential? (get-in state [:webdata2 :clearinghouseState :assetPositions]))
+           (sequential? (get-in state [:perp-dex-clearinghouse venue :assetPositions]))))))
+
+(defn- sync-notices!
+  "Removes the notices that no longer apply. While disconnected the positions can still
+   be those of the previous account, so they end no notice."
+  [session store connected?]
+  (let [ended? (fn [{:keys [coin key revision]}]
+                 (let [trade (get-in @session [:trades coin])
+                       size (trade/decimal (get-in @session [:book-signature coin 0]))]
+                   (or (and connected?
+                            (or (gone? session @store coin)
+                                (and size (not= (peek key) (if (pos? size) :long :short)))))
+                       (and trade (not= key (:key trade)))
+                       (not= revision (:revision (reminders/read! session coin))))))
+        notices (:risk-notices @store)]
+    (when (some ended? notices)
+      (swap! store assoc :risk-notices (vec (remove ended? notices))))))
 
 (defn- handle-intent! [session store [op value]]
   (swap! store update-in controls/path dissoc :risk-intent :editing-risk)
@@ -189,16 +224,21 @@
                   (swap! session dissoc :review-scan))
     :clear-history
     (when (platform/confirm! "Clear position history saved in this browser for all accounts? Reminders will be kept. Open trades will start recording again.")
-      (swap! session dissoc :marks :paths :checkpoints :saved :candles :last-window :revision :target
-             :last-priced :request :trades :restored :fills :funding-key)
+      (swap! session dissoc :marks :paths :settled :checkpoints :saved :candles :last-window :revision :target
+             :last-priced :request :trades :reconciled :restored :fills :funding-key)
       (-> (storage/clear!) (.catch #(reminders/storage-error! session))))
     nil))
 
-(defn- sync-positions! [session store snapshot positions forecasts now]
+(defn- book-revision [session state positions]
+  [(replay/signature positions (:fill-counts @session)) (:fill-revision @session)
+   (= :connected (get-in state [:websocket :health :transport :state]))])
+
+(defn- sync-positions! [session store positions rev forecasts now]
+  (when-let [intent (get-in @store (conj controls/path :risk-intent))]
+    (handle-intent! session store intent))
   (let [state @store
         coins (keys positions)
-        connected? (= :connected (get-in state [:websocket :health :transport :state]))
-        rev [(replay/signature positions) (:fill-revision @session) connected?]
+        connected? (peek rev)
         {:keys [target request attempt revision trades last-tick]} @session
         interrupted? (and last-tick (> (- now last-tick) 10000))
         changed? (or (not= target rev) interrupted?)
@@ -209,21 +249,15 @@
                         (and (> (- now (or attempt 0)) 300000) (< (count trades) (count positions)))))]
     (swap! session assoc :last-tick now)
     (contexts/sync-owner-subscriptions! :position-risk coins)
-    (when-let [intent (get-in state (conj controls/path :risk-intent))]
-      (handle-intent! session store intent))
     (when connected?
-      (doseq [coin (:restored @session)
-              :when (not (contains? (:book-signature @session) coin))
-              :let [venue (trade/venue coin)]
-              :when (case venue
-                      :spot (and (sequential? (spot/balances state))
-                                 (not (contains? (:holdings @session) coin)))
-                      :base (sequential? (:assetPositions snapshot))
-                      (sequential? (get-in state [:perp-dex-clearinghouse venue :assetPositions])))]
+      (doseq [coin (:restored @session) :when (gone? session state coin)]
         (retire! session coin)))
     (cond
-      (empty? positions) (swap! session assoc :trades {} :incomplete {} :request nil :target nil :revision nil)
-      subset? (swap! session assoc :target rev :revision rev :trades (select-keys trades coins))
+      (empty? positions) (swap! session assoc :trades {} :reconciled {} :incomplete {}
+                                :request nil :target nil :revision nil)
+      subset? (swap! session #(-> (assoc % :target rev :revision rev)
+                                  (update :trades select-keys coins)
+                                  (update :reconciled select-keys coins)))
       (and connected? (or changed? retry?))
       (replay/refresh! session positions rev now)
       (not connected?) (swap! session assoc :target nil :request nil :fills nil))
@@ -236,18 +270,29 @@
                           (last (filter #(and (first %) (<= (first %) boundary)) candidates)))))
       (when-let [focused (:focus @session)]
         (replay/schedule! session [focused] now)))
+    (doseq [coin coins]
+      (replay/follow! session coin now))
     (when (or (seq positions) (seq (get-in state (conj controls/path :analytics :rows))))
-      (publish! session store positions forecasts now connected?))))
+      (publish! session store positions forecasts now connected?))
+    (sync-notices! session store connected?)))
 
-(defn- switch! [current store scope]
-  (when-let [old @current]
-    (swap! old assoc :active? false)
-    (doseq [coin (:restored @old)] (reminders/cancel! old coin))
-    (swap! store #(cond-> (dissoc % :risk-notice)
-                    true (update-in controls/path dissoc :analytics :risk-intent :editing-risk)
-                    (not (controls/expanded-coin %)) (update-in controls/path dissoc :expanded-risk)
-                    (not (controls/selected-holding %)) (update-in controls/path dissoc :holding))))
-  (reset! current (atom {:scope scope :active? true})))
+(defn- switch!
+  "Starts over for the account `scope`. Reminders that only this tab knows and open
+   notices wait for the return to their own account."
+  [current store scope on-arrival]
+  (let [old @current
+        away (when old
+               (assoc (:away @old) (:scope @old)
+                      (assoc (select-keys @old [:temporary :storage-error?]) :notices (:risk-notices @store))))
+        {:keys [notices] :as back} (get away scope)]
+    (when old
+      (swap! old assoc :active? false)
+      (swap! store #(cond-> (assoc % :risk-notices notices)
+                      true (update-in controls/path dissoc :analytics :risk-intent :editing-risk)
+                      (not (controls/expanded-coin %)) (update-in controls/path dissoc :expanded-risk)
+                      (not (controls/selected-holding %)) (update-in controls/path dissoc :holding))))
+    (reset! current (atom (assoc (dissoc back :notices) :scope scope :active? true
+                                 :on-arrival on-arrival :away away)))))
 
 (defn- holdings! [session state]
   (let [balances (spot/balances state)
@@ -271,47 +316,90 @@
     (when (or (not= names (:names @session)) (> (- now (:review-scan @session 0)) 30000))
       (let [watching (into #{} (filter #(reminders/read! session %)) names)]
         (swap! session assoc :names names :review-scan now :watching watching)))
-    (swap! session assoc :book-signature (replay/signature all)
+    (swap! session assoc :book-signature (replay/signature all (:fill-counts @session))
            :focus (:coin focused) :inspecting? #(inspecting? @store (get all %))
            :funding-needed? (nil? (trade/decimal (get-in focused [:cumFunding :sinceOpen]))))
     [focused (select-keys all (cond-> (:watching @session)
                                 focused (conj (:coin focused))
                                 (= op :reminder) (conj (first value))))]))
 
+(defn- answered? [old models]
+  (some (fn [[k {:keys [due]}]] (and due (get-in old [k :pending]))) models))
+
+(defn- marked? [old state coin]
+  (let [[before] (current-tick old coin)
+        [received] (current-tick state coin)]
+    (and (some? received) (not (history/fresh? received before)))))
+
+(defn- filled-coins [{:keys [book-signature holdings trades]} old state]
+  (let [added (fn [k] (remove (set (get-in old [:orders k])) (get-in state [:orders k])))
+        fills (added :fills)
+        moved (into #{} (keep spot/transfer-base) (added :ledger))]
+    (filter (fn [coin]
+              (let [{:keys [pairs base] :or {pairs #{coin}}} (get holdings coin)]
+                (or (contains? moved base)
+                    (some #(and (contains? pairs (:coin %)) (not (trade/includes? (get trades coin) %))) fills))))
+            (keys book-signature))))
+
 (defn start! [store]
   (let [current (atom nil)
         models (atom {})
         last-prune (atom nil)
-        tick! (fn []
-                (let [state @store
-                      now (platform/now-ms)
-                      [network address :as key] (scope state)
-                      snapshot (get-in state [:webdata2 :clearinghouseState])
-                      _ (when (and config/POSITION_RISK (not= key (some-> @current deref :scope)))
-                          (switch! current store key))
-                      perps (when (and address config/POSITION_RISK)
-                              (merge (native-positions snapshot (get-in state [:asset-selector :market-by-key]))
-                                     (hip3/position-map state)))
-                      [focused book] (when (and address config/POSITION_RISK)
-                                       (demand! @current store perps now))
-                      forecasts (sync-forecasts! store models network focused now)]
-                  (when config/POSITION_RISK
-                    (when (and (seq book) (not= @last-prune (quot now vol/hour)))
-                      (reset! last-prune (quot now vol/hour))
-                      (-> (storage/prune! now) (.catch #(reminders/storage-error! @current))))
-                    (sync-positions! @current store snapshot book forecasts now))))]
-    (add-watch store ::risk
-               (fn [_ _ old state]
-                 (when (and @current
-                            (not (identical? (:market-observations old) (:market-observations state))))
-                   (doseq [coin (:restored @@current)
-                           :let [tick (current-tick state coin)]
-                           :when (and (first tick) (not= (first tick) (first (current-tick old coin))))]
-                     (swap! @current update-in [:ticks coin]
-                            #(conj (vec (take-last 20 %)) tick))))
-                 (when (and @current
-                            (or (not (identical? (get-in old [:orders :fills]) (get-in state [:orders :fills])))
-                                (and (some #(= :spot (trade/venue %)) (keys (first (:target @@current))))
-                                     (not (identical? (get-in old [:orders :ledger]) (get-in state [:orders :ledger]))))))
-                   (swap! @current update :fill-revision (fnil inc 0)))))
-    (platform/set-interval! #(try (tick!) (catch :default _ nil)) 1000)))
+        last-beat (atom 0)
+        queued (atom nil)]
+    (letfn [(tick! [cause]
+              (let [state @store
+                    now (platform/now-ms)
+                    [network address :as key] (scope state)
+                    switched? (and config/POSITION_RISK (not= key (some-> @current deref :scope)))]
+                (when (= :beat cause) (reset! last-beat now))
+                (when (or (= :beat cause) (nil? @current) (not switched?))
+                  (when switched?
+                    (switch! current store key #(wake! :arrival)))
+                  (when (and (= :beat cause) @current)
+                    (swap! @current dissoc :asked?))
+                  (let [snapshot (get-in state [:webdata2 :clearinghouseState])
+                        perps (when (and address config/POSITION_RISK)
+                                (merge (native-positions snapshot (get-in state [:asset-selector :market-by-key]))
+                                       (hip3/position-map state)))
+                        [focused book] (when (and address config/POSITION_RISK)
+                                         (demand! @current store perps now))
+                        rev (when config/POSITION_RISK (book-revision @current @store book))
+                        runs? (and config/POSITION_RISK (replay/runs? @@current rev cause))
+                        forecasts (sync-forecasts! store models network (when runs? focused) now)]
+                    (when runs?
+                      (when (and (seq book) (not= @last-prune (quot now vol/hour)))
+                        (reset! last-prune (quot now vol/hour))
+                        (-> (storage/prune! now) (.catch #(reminders/storage-error! @current))))
+                      (sync-positions! @current store book rev forecasts now))))))
+            (run-tick! [cause]
+              (reset! queued nil)
+              (try (tick! cause) (catch :default _ nil)))
+            (wake! [cause]
+              (let [[waiting] (swap-vals! queued #(some #{% cause} [:beat :open :arrival]))]
+                (when-not waiting
+                  (.then (platform/yield-to-main!)
+                         #(when-let [cause @queued] (run-tick! cause))))))]
+      (add-watch models ::risk
+                 (fn [_ _ old entries]
+                   (when (answered? old entries) (wake! :arrival))))
+      (add-watch store ::risk
+                 (fn [_ _ old state]
+                   (when (controls/opened? old state) (wake! :open))
+                   (when-let [session @current]
+                     (when-not (identical? (:market-observations old) (:market-observations state))
+                       (when (> (- (platform/now-ms) @last-beat) overdue-ms) (wake! :beat))
+                       (doseq [coin (:restored @session)
+                               :let [tick (current-tick state coin)]
+                               :when (and (first tick) (not= (first tick) (first (current-tick old coin))))]
+                         (swap! session update-in [:ticks coin]
+                                #(conj (vec (take-last 20 %)) tick)))
+                       (when (marked? old state (:focus @session)) (wake! :arrival)))
+                     (when (or (not= (get-in old [:orders :fills]) (get-in state [:orders :fills]))
+                               (and (some #(= :spot (trade/venue %))
+                                          (mapcat keys [(first (:target @session)) (:reconciled @session)]))
+                                    (not= (get-in old [:orders :ledger]) (get-in state [:orders :ledger]))))
+                       (let [coins (filled-coins @session old state)]
+                         (swap! session #(-> (update % :fill-revision (fnil inc 0))
+                                             (update :fill-counts (partial merge-with +) (zipmap coins (repeat 1))))))))))
+      (platform/set-interval! #(run-tick! :beat) 1000))))

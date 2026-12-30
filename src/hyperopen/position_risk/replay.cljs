@@ -1,5 +1,6 @@
 (ns hyperopen.position-risk.replay
-  (:require [hyperopen.platform :as platform]
+  (:require [goog.object :as gobj]
+            [hyperopen.platform :as platform]
             [hyperopen.position-risk.history :as history]
             [hyperopen.position-risk.reminders :as reminders]
             [hyperopen.position-risk.requests :as requests]
@@ -7,6 +8,11 @@
             [hyperopen.position-risk.storage :as storage]
             [hyperopen.position-risk.trade :as trade]
             [hyperopen.position-risk.volatility :as vol]))
+
+(defn wake! [session]
+  (let [{:keys [active? on-arrival]} @session]
+    (when (and active? on-arrival) (on-arrival))
+    nil))
 
 (defn- persist! [session task]
   (.catch task #(reminders/storage-error! session)))
@@ -36,7 +42,9 @@
                (not= key funding-key) (focused? session coin))
       (swap! session assoc :ledger-at now :funding-key key :ledger nil)
       (-> (requests/funding! (second scope) (:opened-at t) now #(focused? session coin))
-          (.then #(when (= key (:funding-key @session)) (swap! session assoc :ledger %)))
+          (.then #(when (= key (:funding-key @session))
+                    (swap! session assoc :ledger %)
+                    (wake! session)))
           (.catch (fn [_]
                     (when (and (= now (:ledger-at @session)) (not (focused? session coin)))
                       (swap! session dissoc :funding-key))))))))
@@ -55,22 +63,30 @@
                          (swap! session dissoc :fills))))
         task))))
 
-(defn signature [positions]
-  (into {} (map (fn [[coin p]] [coin [(:szi p) (:entryPx p) (:quote p) (:szDecimals p)]])) positions))
+(defn signature [positions fill-counts]
+  (into {} (map (fn [[coin p]] [coin [(:szi p) (:entryPx p) (:quote p) (:szDecimals p) (get fill-counts coin 0)]]))
+        positions))
 
-(defn refresh! [session positions revision now]
-  (let [{:keys [scope restored]} @session
+(defn runs?
+  "Whether a tick may act on `revision`. The interval always may, and other causes
+   may when no new fills are needed. Opening a row may ask for them once per interval."
+  [{:keys [target asked?]} revision cause]
+  (or (= :beat cause) (= revision target)
+      (and (= :open cause) (not asked?))))
+
+(defn refresh! [session positions [book :as revision] now]
+  (let [{:keys [scope restored reconciled]} @session
         address (second scope)
         request (random-uuid)
         coins (keys positions)
         pending (remove (or restored #{}) coins)
         spot? (some :spot? (vals positions))
-        prior (:revision @session)
-        keep-coins (when (= (rest prior) (rest revision))
-                     (filter #(= (get (first prior) %) (get (first revision) %)) coins))]
+        keep-coins (filter #(= (get reconciled %) (get book %)) coins)]
     (swap! session
            (fn [state]
-             (-> (assoc state :request request :attempt now :target revision)
+             (-> (cond-> state (not= revision (:target state)) (dissoc :fills-failed?))
+                 (assoc :request request :attempt now :target revision :revision nil :asked? true)
+                 (update :reconciled select-keys keep-coins)
                  (update :trades select-keys keep-coins)
                  (update :paths select-keys keep-coins)
                  (update :incomplete select-keys keep-coins))))
@@ -92,13 +108,32 @@
                                     positions)
                    trades (into {} (filter (comp :key val)) reconciled)
                    unchanged (filter #(= (get-in @session [:trades %]) (get trades %)) (keys trades))]
-               (swap! session assoc :trades trades :revision revision :request nil
-                      :paths (select-keys (:paths @session) unchanged)
+               (swap! session assoc :trades trades :reconciled book
+                      :revision revision :request nil :fills-failed? false
+                      :paths (into {} (filter (comp :settled? val)) (select-keys (:paths @session) unchanged))
                       :incomplete (into {} (filter (comp :reason val)) reconciled)
-                      :saved {} :last-window {} :cursor now)))))
-        (.catch (fn [_]
+                      :saved {} :last-window {} :cursor now)
+               (wake! session)))))
+        (.catch (fn [error]
                   (when (= request (:request @session))
-                    (swap! session assoc :request nil :revision nil)))))))
+                    (let [failed? (not (some-> error (gobj/get "inactiveRequest")))]
+                      (swap! session #(if failed?
+                                        (assoc % :request nil :fills-failed? true)
+                                        (dissoc % :request :target)))
+                      (when failed? (wake! session)))))))))
+
+(defn- fetching? [{:keys [cursor fetching]} coin]
+  (and (contains? fetching coin) (= cursor (get fetching coin))))
+
+(defn- settle! [session coin trade cursor]
+  (when (= cursor (get-in @session [:fetching coin]))
+    (swap! session update :fetching dissoc coin))
+  (when (and (= cursor (:cursor @session))
+             (= (:key trade) (get-in @session [:trades coin :key])))
+    (swap! session update-in [:paths coin] dissoc :bucket)
+    (if (focused? session coin)
+      (swap! session assoc-in [:settled coin] (:key trade))
+      (swap! session update :last-window dissoc coin))))
 
 (defn- request-gaps! [session coin trade marks now]
   (let [bucket (quot now history/minute)]
@@ -106,16 +141,22 @@
       (swap! session assoc-in [:last-window coin] bucket)
       (let [windows (history/windows trade marks now)
             cached (get-in @session [:candles coin])
-            wanted (keep #(history/uncached-window cached %) windows)]
-        (doseq [window (take 3 wanted)]
-          (let [cursor (:cursor @session)]
-            (-> (requests/candles! coin window #(focused? session coin))
-              (.then (fn [data]
-                       (when (and (focused? session coin) (= cursor (:cursor @session))
-                                  (= (:key trade) (get-in @session [:trades coin :key])))
-                         (swap! session #(-> % (update-in [:candles coin] merge data)
-                                             (update :paths dissoc coin))))))
-              (.catch (fn [_] nil)))))))))
+            wanted (take 3 (keep #(history/uncached-window cached %) windows))
+            cursor (:cursor @session)
+            fetch! (fn [window]
+                     (-> (requests/candles! coin window #(focused? session coin))
+                         (.then (fn [data]
+                                  (when (and (focused? session coin) (= cursor (:cursor @session))
+                                             (= (:key trade) (get-in @session [:trades coin :key])))
+                                    (swap! session update-in [:candles coin] merge data))))
+                         (.catch (fn [_] nil))))]
+        (if (seq wanted)
+          (do (swap! session assoc-in [:fetching coin] cursor)
+              (.then (js/Promise.all (into-array (map fetch! wanted)))
+                     (fn [_]
+                       (settle! session coin trade cursor)
+                       (wake! session))))
+          (settle! session coin trade cursor))))))
 
 (defn sample! [session coin boundary tick]
   (when (and (contains? (:restored @session) coin)
@@ -125,6 +166,13 @@
       (when (> boundary (:at (peek (get-in @session [:marks coin])) 0))
         (swap! session update-in [:marks coin] (fnil conj []) sample)
         (persist! session (storage/record! (:scope @session) coin sample))))))
+
+(defn follow! [session coin now]
+  (let [{:keys [trades marks paths focus]} @session
+        t (get trades coin)
+        path (get paths coin)]
+    (when (and t (:settled? path) (not= coin focus))
+      (swap! session assoc-in [:paths coin] (history/follow path t (get marks coin) now)))))
 
 (defn- checkpoint! [session coin trade path now]
   (let [cutoff (- (vol/boundary now vol/hour) (* 48 vol/hour))
@@ -143,15 +191,24 @@
   (let [{:keys [trades marks candles paths]} @session
         t (get trades coin)
         samples (get marks coin)
+        shown (get paths coin)
         bucket (quot now history/grid)]
-    (when (and t (focused? session coin) (not= bucket (get-in paths [coin :bucket])))
+    (when (and t (focused? session coin) (not= bucket (:bucket shown)))
       (ledger! session coin t now)
       (request-gaps! session coin t samples now)
-      (let [path (history/evaluate t samples (get candles coin) now nil)]
-        (when (> (- now (get-in @session [:saved coin] 0)) history/minute)
-          (checkpoint! session coin t path now))
-        (swap! session assoc-in [:paths coin]
-               (assoc path :bucket bucket :points (history/plot-points (:points path))))))))
+      (if (and (:settled? shown) (fetching? @session coin))
+        (when-not (or (:missed? shown) (< (- now (:evaluated-at shown)) (* 2 history/minute)))
+          (swap! session assoc-in [:paths coin :missed?] true)
+          (wake! session))
+        (let [path (history/evaluate t samples (get candles coin) now nil)
+              settled? (and (= (:key t) (get-in @session [:settled coin]))
+                            (not (fetching? @session coin)))]
+          (when (> (- now (get-in @session [:saved coin] 0)) history/minute)
+            (checkpoint! session coin t path now))
+          (swap! session assoc-in [:paths coin]
+                 (assoc path :bucket bucket :evaluated-at now :settled? settled?
+                        :points (history/plot-points (:points path))))
+          (when (or settled? (:settled? shown)) (wake! session)))))))
 
 (defn schedule! [session coins now]
   (when-not (:preparing? @session)

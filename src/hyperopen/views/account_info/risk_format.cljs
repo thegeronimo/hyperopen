@@ -49,14 +49,20 @@
         (and value (neg? value)) "text-error"
         :else "text-trading-text"))
 
-(defn quality [{:keys [unsupported? coverage stale? loading? steps key idle? cached? now watching? observed observed-ms]}]
+(defn placeholder [width]
+  [:span {:class ["ui-loading-shimmer" "relative" "inline-block" "h-[0.75em]" "rounded" width]}
+   [:span {:class ["sr-only"]} "Loading"]])
+
+(defn quality [{:keys [unsupported? coverage stale? loading? failed? pricing? offline? steps key idle? cached? now watching? observed observed-ms]}]
   (cond unsupported? "History unavailable"
         idle? "Expand for risk details"
         cached? (str (when observed "Partial · ") "As of " (clock now))
+        (and offline? (or loading? pricing?)) "Waiting for connection…"
         loading? "Checking fills…"
+        failed? "Couldn’t load fills"
         (not key) "Position history incomplete"
-        stale? "Mark unavailable"
-        watching? "Reminder active"
+        stale? (str (when observed "Partial · ") "Mark unavailable")
+        watching? (str (when observed "Partial · ") "Reminder active")
         observed (str "Partial · " (duration observed-ms) " observed")
         (= :partial coverage) "Partial history"
         (= :estimated coverage) (str "Approx. · " (str/join "/" (map name steps)) " candles")

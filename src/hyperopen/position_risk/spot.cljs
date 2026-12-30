@@ -76,10 +76,13 @@
 
 (def unpriced-transfer "A transfer changed the holding without a verified purchase price.")
 
+(defn transfer-base [row]
+  (some-> (get-in row [:delta :token]) (str/split #":" 2) first))
+
 (defn- events [{:keys [base pairs] :as holding} address fills ledger]
   (let [trades (distinct (filter #(pairs (:coin %)) fills))
         ids (frequencies (map :tid trades))
-        transfers (filter #(= base (some-> (get-in % [:delta :token]) (str/split #":" 2) first)) ledger)]
+        transfers (filter #(= base (transfer-base %)) ledger)]
     (->> (concat (map #(assoc % :fill? true) trades) transfers)
          distinct
          (sort-by (juxt :time #(or (:tid %) 0)))

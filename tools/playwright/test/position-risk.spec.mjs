@@ -151,14 +151,51 @@ async function startPosition(page, position, named = null) {
       state = c.assoc_in(state,path("account-info","error"),null);
       const atCoin = (...args) => c.conj(path(...args), "BTC");
       state = c.assoc_in(state,atCoin("active-assets","contexts"),
-        c.js__GT_clj({coin:"BTC",mark:100000,oracle:99999,volume24h:4200000000,change24h:1300,
+        c.js__GT_clj({coin:"BTC",mark:window.markPrice || 100000,oracle:99999,volume24h:4200000000,change24h:1300,
           change24hPct:1.32,openInterest:18000,fundingRate:0.01},opts));
-      state = c.assoc_in(state,atCoin("market-observations","active-asset-ctx"),now);
+      if (!window.pricesHeld) state = c.assoc_in(state,atCoin("market-observations","active-asset-ctx"),now);
       c.reset_BANG_(store,state);
     };
     pulse();
     window.setInterval(pulse, 500);
   }, [position, named]);
+}
+
+async function controlTimer(page) {
+  await page.addInitScript(()=>{
+    const start=window.setInterval.bind(window), timers=[];
+    let held=false;
+    window.setInterval=(run,ms,...args)=>{
+      if (ms!==1000) return start(run,ms,...args);
+      timers.push(run);
+      return start(()=>{ if (!held) run(); },ms);
+    };
+    window.beat=()=>{ held=window.pricesHeld=true; timers.forEach(run=>run()); };
+  });
+  return async ()=>{
+    await expect(role(page,"market-volatility-trigger")).toContainText("%",{timeout:15000});
+    await page.evaluate(()=>window.beat());
+  };
+}
+
+async function startHolding(page) {
+  await dispatch(page, [":actions/select-account-info-tab", ":balances"]);
+  await page.evaluate(() => {
+    const c = globalThis.cljs.core, store = globalThis.hyperopen.system.store;
+    const path = (...args) => c.PersistentVector.fromArray(args.map(v => c.keyword(v)), true);
+    const opts = c.PersistentArrayMap.fromArray([c.keyword("keywordize-keys"), true], true);
+    const pulse = () => {
+      let state = c.deref(store);
+      const account = {balances:[{coin:"HYPE",token:2,total:"1",hold:"0",entryNtl:"95045"},
+        {coin:"USDC",token:0,total:"424",hold:"0"}]};
+      state = c.assoc_in(state,path("spot","clearinghouse-state"),c.js__GT_clj(account,opts));
+      state = c.assoc_in(state,c.conj(path("active-assets","contexts"),"@1"),c.js__GT_clj({mark:100000},opts));
+      if (!window.pricesHeld) state = c.assoc_in(state,c.conj(path("market-observations","active-asset-ctx"),"@1"),Date.now());
+      c.reset_BANG_(store,state);
+    };
+    pulse();
+    window.setInterval(pulse,500);
+  });
 }
 
 for (const width of [1440, 390]) {
@@ -301,6 +338,82 @@ test("reminder recovery waits for fresh data and only alerts in one tab", async 
   for (const tab of tabs) await expect(role(tab,"risk-reminder")).toHaveText("Set reminder");
   await second.close();
 });
+
+test("a reminder outlives a switch to another account and back", async ({page, context}) => {
+  test.setTimeout(120000);
+  const opened = Math.floor(Date.now() / 60000) * 60000 - 222 * 60000;
+  const second = await context.newPage();
+  const tabs = [page, second];
+  const minute = async at => {
+    for (const tab of tabs) await tab.clock.setFixedTime(new Date(opened + at * 60000));
+  };
+  const reminder = role(page, "risk-reminder"), expand = page.getByRole("button", {name:"BTC position details"});
+  await minute(222);
+  for (const tab of tabs) {
+    const {position} = await fixtures(tab, opened);
+    await startPosition(tab, position);
+    await showDetails(tab);
+  }
+  await reminder.click();
+  await role(page, "position-risk-detail").getByRole("button", {name:"4h", exact:true}).click();
+  for (const tab of tabs) await expect(role(tab, "position-risk-detail")).toContainText("Review in 18m");
+
+  await dispatch(page, [":actions/start-spectate-mode", "0x4444444444444444444444444444444444444444"]);
+  await expect(role(page, "position-risk-detail")).toHaveCount(0);
+  await expand.click();
+  await expect(reminder).toHaveText("Set reminder");
+  await expect(role(second, "risk-reminder")).toHaveText("Edit reminder");
+  await minute(252);
+  await expect(second.getByText(/Review BTC/)).toBeVisible();
+  await expect(page.getByText(/Review BTC/)).toHaveCount(0);
+
+  await dispatch(page, [":actions/start-spectate-mode", owner]);
+  await expect(role(page, "position-risk-detail")).toHaveCount(0);
+  await expand.click();
+  await expect(role(page, "position-risk-detail")).toContainText("Overdue by 12m");
+  await expect(reminder).toHaveText("Edit reminder");
+  await expect(page.getByText(/Review BTC/)).toHaveCount(0);
+  await second.close();
+});
+
+for (const width of [1440, 390]) {
+  test("a due reminder shows on every page at " + width, async ({page}, info) => {
+    test.setTimeout(120000);
+    await page.setViewportSize({width,height:width === 390 ? 844 : 960});
+    const opened = Math.floor(Date.now() / 60000) * 60000 - 222 * 60000;
+    await page.clock.setFixedTime(new Date(opened + 222 * 60000));
+    const {position} = await fixtures(page, opened);
+    await startPosition(page, position);
+    const detail = await showDetails(page);
+    await role(page, "risk-reminder").click();
+    await detail.getByRole("button", {name:"4h", exact:true}).click();
+    await expect(detail).toContainText("Review in 18m");
+
+    const notice = page.getByRole("alert").filter({hasText:"Review BTC"});
+    const visit = async path => {
+      await dispatch(page, [":actions/navigate", path]);
+      await expect(page).toHaveURL(url => url.pathname === path);
+      await expect(page.locator('[data-parity-id="app-route-module-shell"]')).toHaveCount(0, {timeout:15000});
+    };
+    await visit("/portfolio");
+    await expect(page.locator('[data-parity-id="trade-root"]')).toHaveCount(0);
+    await expect(notice).toHaveCount(0);
+    await page.clock.setFixedTime(new Date(opened + 252 * 60000));
+    await expect(notice).toBeVisible();
+    for (const path of ["/portfolio", "/leaderboard", "/vaults", "/staking", "/trade/BTC"]) {
+      await visit(path);
+      await expect(notice).toHaveCount(1);
+      await expect(notice).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath(path.split("/")[1] + ".png")});
+    }
+    await visit("/leaderboard");
+    await page.getByRole("button", {name:"Dismiss BTC"}).click();
+    await expect(notice).toHaveCount(0);
+    await visit("/trade/BTC");
+    await expect(role(page, "risk-reminder").or(role(page, "position-risk-row")).first()).toBeVisible();
+    await expect(notice).toHaveCount(0);
+  });
+}
 
 test("storage failures keep positions usable and require consent for a tab-only reminder", async ({page}) => {
   await page.addInitScript(() => {
@@ -452,23 +565,7 @@ for (const transfer of [false, true]) {
       return route.fallback();
     });
     await startPosition(page, null);
-    await dispatch(page, [":actions/select-account-info-tab", ":balances"]);
-    await page.evaluate(() => {
-      const c = globalThis.cljs.core, store = globalThis.hyperopen.system.store;
-      const path = (...args) => c.PersistentVector.fromArray(args.map(v => c.keyword(v)), true);
-      const opts = c.PersistentArrayMap.fromArray([c.keyword("keywordize-keys"), true], true);
-      const pulse = () => {
-        let state = c.deref(store);
-        const account = {balances:[{coin:"HYPE",token:2,total:"1",hold:"0",entryNtl:"95045"},
-          {coin:"USDC",token:0,total:"424",hold:"0"}]};
-        state = c.assoc_in(state,path("spot","clearinghouse-state"),c.js__GT_clj(account,opts));
-        state = c.assoc_in(state,c.conj(path("active-assets","contexts"),"@1"),c.js__GT_clj({mark:100000},opts));
-        state = c.assoc_in(state,c.conj(path("market-observations","active-asset-ctx"),"@1"),Date.now());
-        c.reset_BANG_(store,state);
-      };
-      pulse();
-      window.setInterval(pulse,500);
-    });
+    await startHolding(page);
     const trigger = page.getByRole("button",{name:"HYPE holding analytics"});
     await expect(trigger).toBeVisible();
     await expect(page.getByRole("button",{name:"USDC holding analytics"})).toHaveCount(0);
@@ -611,6 +708,286 @@ test("retry restores a failed trading chart without changing timeframe", async (
     return c.name(c.get(c.get(state,k("chart-options")),k("selected-timeframe")));
   })).toBe("1d");
 });
+
+for (const width of [1440, 1024]) {
+  test("risk columns explain themselves on hover and keyboard focus at " + width, async ({page}) => {
+    await page.setViewportSize({width,height:768});
+    const {position} = await fixtures(page);
+    await startPosition(page,position);
+    await role(page,"positions-risk").click();
+    const column = name=>page.getByRole("button",{name:"Sort by "+name});
+    for (const [name,text] of [["Trade P&L","partial closes"],["MAE","Maximum adverse excursion"],
+      ["MFE","Maximum favorable excursion"],["Giveback","best point"],["1h Risk","standard deviation"]]) {
+      await column(name).hover();
+      const tip = column(name).getByRole("tooltip");
+      await expect(tip).toContainText(text);
+      await expect(tip).toHaveCSS("opacity","1");
+      expect(await tip.evaluate(node=>{
+        const r=node.getBoundingClientRect();
+        node.style.pointerEvents="auto";
+        const covered=[];
+        for (let x=r.left+8; x<r.right-8; x+=8) for (let y=r.top+8; y<r.bottom-8; y+=2) {
+          const top=document.elementFromPoint(x,y);
+          if (!node.contains(top)) covered.push([x,y,top?.className]);
+        }
+        node.style.pointerEvents="";
+        return covered;
+      })).toEqual([]);
+    }
+    await page.mouse.move(5,5);
+    await expect(role(page,"position-risk-book").getByRole("tooltip").filter({visible:true})).toHaveCount(0);
+    await column("MAE").focus();
+    await page.keyboard.press("Tab");
+    await expect(column("MFE").getByRole("tooltip")).toBeVisible();
+    await page.mouse.move(5,5);
+    await page.getByRole("button",{name:"BTC position details"}).click();
+    await expect(role(page,"position-risk-row")).toContainText("7,000",{timeout:16000});
+    const headers=await role(page,"position-risk-row").evaluate(row=>{
+      const cells=[...row.children].flatMap(node=>node.matches(".contents") ? [...node.children] : [node]);
+      return [...document.querySelectorAll('[aria-label^="Sort by"]')].map((node,i)=>{
+        const header=node.getBoundingClientRect(), cell=cells[i].getBoundingClientRect();
+        return {name:node.ariaLabel,height:header.height,drift:Math.abs(header.right-cell.right)};
+      });
+    });
+    expect(headers).toHaveLength(7);
+    for (const {name,height,drift} of headers) {
+      expect(height,name).toBeGreaterThanOrEqual(24);
+      expect(drift,name).toBeLessThan(0.5);
+    }
+  });
+}
+
+for (const width of [1440, 390]) {
+  test("loading details name each step without shifting or guessing at " + width, async ({page}) => {
+    await page.setViewportSize({width,height:width === 390 ? 844 : 960});
+    const {position} = await fixtures(page);
+    const gate = ()=>{ let open; const wait=new Promise(r=>{open=r;}); return {open,wait}; };
+    const fills=gate(), candles=gate();
+    await page.route("https://api.hyperliquid.xyz/info", async route=>{
+      const body=route.request().postDataJSON();
+      if (body.type==="userFillsByTime" && body.aggregateByTime===false) await fills.wait;
+      if (body.type==="candleSnapshot" && body.req.interval==="1m") await candles.wait;
+      await route.fallback();
+    });
+    await startPosition(page,position);
+    await role(page,"positions-risk").click();
+    await page.getByRole("button",{name:"BTC position details"}).click();
+    const panel=role(page,"position-risk-detail"), row=role(page,"position-risk-row");
+    const loading=role(page,"risk-chart-loading"), figures=role(page,"risk-excursions");
+    const height=()=>panel.evaluate(node=>Math.round(node.getBoundingClientRect().height));
+    try {
+      await expect(loading.getByRole("status")).toContainText("Finding your opening trade…");
+      await expect(panel).not.toContainText("—");
+      await expect(panel).toContainText("EWMA · annualized");
+      const first=await height();
+      fills.open();
+      await expect(loading.getByRole("status")).toContainText("Loading price history…",{timeout:10000});
+      await expect(panel).toContainText("4,937",{timeout:10000});
+      await expect.poll(()=>page.evaluate(()=>{
+        const c=globalThis.cljs.core, k=c.keyword, state=c.deref(globalThis.hyperopen.system.store);
+        const path=["account-info","positions","analytics","detail","now"].map(v=>k(v));
+        return c.get_in(state,c.PersistentVector.fromArray(path,true));
+      }),{timeout:10000}).toBeGreaterThan(Date.now()+1500);
+      await expect(loading).toBeVisible();
+      await expect(role(page,"risk-chart")).toHaveCount(0);
+      await expect(figures).not.toContainText("$");
+      await expect(row).not.toContainText("Partial");
+      expect(Math.abs(await height()-first)).toBeLessThanOrEqual(2);
+      candles.open();
+      await expect(role(page,"risk-chart")).toBeVisible({timeout:10000});
+      await expect(loading).toHaveCount(0);
+      await expect(figures).toContainText("7,000");
+      expect(Math.abs(await height()-first)).toBeLessThanOrEqual(2);
+    } finally {
+      fills.open();
+      candles.open();
+    }
+  });
+}
+
+for (const [market,label] of [["BTC","BTC position details"],["xyz:GOLD","GOLD position details"],["@1","HYPE holding analytics"]]) {
+  test("details fill in as data arrives without waiting for the timer for " + market, async ({page}) => {
+    const beat=await controlTimer(page);
+    const spot=market==="@1", named=market==="xyz:GOLD";
+    const {position,queries} = await fixtures(page,undefined,spot || named,spot ? ["@1"] : null);
+    await startPosition(page,spot || named ? null : position,named ? {...position,coin:market} : null);
+    await (spot ? startHolding(page) : role(page,"positions-risk").click());
+    const expand=page.getByRole("button",{name:label});
+    await expect(expand).toBeVisible();
+    await beat();
+    const panel=role(page,spot ? "spot-analytics" : "position-risk-detail");
+    const loaded=async()=>{
+      await expect(panel).toContainText("7,000",{timeout:5000});
+      await expect(role(page,"risk-chart")).toBeVisible();
+      await expect(panel).toContainText("EWMA · annualized");
+      await expect(panel.getByText("Loading")).toHaveCount(0);
+    };
+    await expand.click();
+    await loaded();
+    await (spot ? panel.getByRole("button",{name:"Back to balances"}) : expand).click();
+    await expect(panel).toHaveCount(0);
+    await expand.click();
+    await loaded();
+    expect(queries.filter(r=>r.type==="userFillsByTime")).toHaveLength(1);
+  });
+}
+
+test("prices keep the figures current while the timer is held back", async ({page}) => {
+  const beat=await controlTimer(page);
+  const {position,queries} = await fixtures(page);
+  await startPosition(page,position);
+  await role(page,"positions-risk").click();
+  await beat();
+  const row=role(page,"position-risk-row");
+  await page.getByRole("button",{name:"BTC position details"}).click();
+  await expect(role(page,"risk-excursions")).toContainText("7,000");
+  for (const [price,gain] of [[104000,"9,000"],[106000,"11,000"],[103000,"8,000"]]) {
+    await page.evaluate(mark=>{ window.markPrice=mark; window.pricesHeld=false; },price);
+    await expect(row).toContainText(gain);
+  }
+  expect(queries.filter(r=>r.type==="userFillsByTime")).toHaveLength(1);
+});
+
+test("rapid fills are requested once per timer beat", async ({page}) => {
+  const beat=await controlTimer(page);
+  const {position,queries} = await fixtures(page);
+  await startPosition(page,position);
+  await role(page,"positions-risk").click();
+  await beat();
+  await page.getByRole("button",{name:"BTC position details"}).click();
+  await expect(role(page,"risk-excursions")).toContainText("7,000");
+  const requests=()=>queries.filter(r=>r.type==="userFillsByTime").length;
+  const stream=()=>page.evaluate(async ()=>{
+    const c=globalThis.cljs.core, store=globalThis.hyperopen.system.store, k=c.keyword;
+    const path=c.PersistentVector.fromArray([k("orders"),k("fills")],true);
+    for (let i=0; i<60; i++) {
+      window.fillId=(window.fillId || 0)+1;
+      c.reset_BANG_(store,c.assoc_in(c.deref(store),path,c.vector(c.hash_map(k("tid"),window.fillId))));
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+    }
+  });
+  expect(requests()).toBe(1);
+  for (const expected of [2,3]) {
+    await stream();
+    expect(requests()).toBe(expected-1);
+    await beat();
+    await expect.poll(requests).toBe(expected);
+  }
+  await stream();
+  expect(requests()).toBe(3);
+  await expect(role(page,"risk-excursions")).toContainText("7,000");
+});
+
+for (const [failing,message] of [["fills","Trying again automatically"],["candles",/Partial (history|·)/]]) {
+  test("failed " + failing + " end the loading state with a reason", async ({page}) => {
+    const {position} = await fixtures(page);
+    let fail;
+    const seen=new Promise(resolve=>{ fail=resolve; });
+    await page.route("https://api.hyperliquid.xyz/info", async route=>{
+      const body=route.request().postDataJSON();
+      const fails=failing==="fills" ? body.type==="userFillsByTime" && body.aggregateByTime===false :
+        body.type==="candleSnapshot" && body.req.interval==="1m";
+      if (fails) await seen;
+      await (fails ? route.fulfill({status:400,json:{error:"unavailable"}}) : route.fallback());
+    });
+    await startPosition(page,position);
+    await role(page,"positions-risk").click();
+    await page.getByRole("button",{name:"BTC position details"}).click();
+    await expect(role(page,"risk-chart-loading")).toBeVisible();
+    fail();
+    await expect(role(page,"position-risk-detail")).toContainText(message,{timeout:2000});
+    await expect(role(page,"risk-chart-loading")).toHaveCount(0);
+  });
+}
+
+test("a closed row with a reminder keeps the best and worst prices", async ({page}) => {
+  const opened = Math.floor(Date.now() / 60000) * 60000 - 222 * 60000;
+  let now = opened + 222 * 60000;
+  await page.clock.setFixedTime(new Date(now));
+  const {position} = await fixtures(page,opened);
+  await startPosition(page,position);
+  await role(page,"positions-risk").click();
+  const expand=page.getByRole("button",{name:"BTC position details"});
+  const row=role(page,"position-risk-row"), detail=role(page,"position-risk-detail");
+  const candles=[];
+  page.on("request",r=>{
+    if (!r.url().endsWith("/info") || r.method()!=="POST") return;
+    const body=r.postDataJSON();
+    if (body.type==="candleSnapshot" && body.req.interval==="1m") candles.push(body.req);
+  });
+  const updated=()=>page.evaluate(()=>{
+    const c=globalThis.cljs.core, path=["account-info","positions","analytics","rows"].map(v=>c.keyword(v));
+    return c.get_in(c.deref(globalThis.hyperopen.system.store),c.PersistentVector.fromArray([...path,"BTC",c.keyword("now")],true));
+  });
+  const price=async value=>{
+    await page.evaluate(v=>{ window.markPrice=v; },value);
+    now+=5000;
+    await page.clock.setFixedTime(new Date(now));
+    await expect.poll(updated).toBe(now);
+  };
+  await expand.click();
+  await expect(row).toContainText("$7,000.00");
+  await role(page,"risk-reminder").click();
+  await detail.getByRole("button",{name:"1d",exact:true}).click();
+  await expect(role(page,"risk-reminder")).toHaveText("Edit reminder");
+  await expand.click();
+  await expect(detail).toHaveCount(0);
+  await expect(row).toContainText("Reminder active");
+  candles.length=0;
+  for (const value of [112000,112000,88000,88000,100000,100000]) await price(value);
+  for (const text of ["+$5,000.00","−$7,000.00","+$17,000.00","$12,000.00"]) await expect(row).toContainText(text);
+  expect(candles).toEqual([]);
+  await expand.click();
+  await expect(role(page,"risk-chart")).toBeVisible();
+  for (const text of ["−$7,000.00","+$17,000.00","$12,000.00"]) {
+    await expect(row).toContainText(text);
+    await expect(role(page,"risk-excursions")).toContainText(text);
+  }
+});
+
+for (const [coin,outcome] of [["ETH","keeps"],["BTC","reloads"]]) {
+  test("a new " + coin + " fill " + outcome + " the open BTC figures", async ({page}) => {
+    const {position} = await fixtures(page);
+    let release, held=0, holding=false;
+    const hold=new Promise(resolve=>{ release=resolve; });
+    await page.route("https://api.hyperliquid.xyz/info", async route=>{
+      const body=route.request().postDataJSON();
+      if (holding && body.type==="userFillsByTime" && body.aggregateByTime===false) {
+        held++;
+        await hold;
+      }
+      await route.fallback();
+    });
+    await startPosition(page,position);
+    await role(page,"positions-risk").click();
+    await page.getByRole("button",{name:"BTC position details"}).click();
+    const figures=role(page,"risk-excursions"), loading=role(page,"risk-chart-loading");
+    await expect(figures).toContainText("7,000");
+    await page.evaluate(()=>{
+      window.loadings=0;
+      new MutationObserver(()=>{
+        if (document.querySelector('[data-role="risk-chart-loading"]')) window.loadings++;
+      }).observe(document.body,{childList:true,subtree:true});
+    });
+    holding=true;
+    try {
+      await page.evaluate(coin=>{
+        const c=globalThis.cljs.core, store=globalThis.hyperopen.system.store, k=c.keyword;
+        const path=c.PersistentVector.fromArray([k("orders"),k("fills")],true);
+        const fill=c.hash_map(k("coin"),coin,k("tid"),900,k("time"),Date.now());
+        c.reset_BANG_(store,c.assoc_in(c.deref(store),path,c.vector(fill)));
+      },coin);
+      await expect.poll(()=>held).toBeGreaterThan(0);
+      if (coin==="ETH") await expect(figures).toContainText("7,000");
+      else await expect(loading.getByRole("status")).toContainText("Finding your opening trade…");
+    } finally {
+      release();
+    }
+    await expect(role(page,"risk-chart")).toBeVisible();
+    await expect(figures).toContainText("7,000");
+    expect(await page.evaluate(()=>window.loadings>0)).toBe(coin==="BTC");
+  });
+}
 
 test("closing a position while fills are pending prevents late price history", async ({page}) => {
   await page.clock.install();

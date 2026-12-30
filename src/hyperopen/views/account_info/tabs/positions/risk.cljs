@@ -8,7 +8,8 @@
             [hyperopen.views.account-info.shared :as shared]
             [hyperopen.views.account-info.tabs.positions.desktop :as desktop]
             [hyperopen.views.account-info.tabs.positions.layout :as layout]
-            [hyperopen.views.account-info.tabs.positions.mobile :as mobile]))
+            [hyperopen.views.account-info.tabs.positions.mobile :as mobile]
+            [hyperopen.views.ui.hint-tooltip :as hint]))
 
 (defn join-row [ui {:keys [position dex-label row-key size-num] :as row}]
   (let [coin (:coin position)
@@ -25,16 +26,34 @@
         key (or (:key verified)
                 (when (and (vector? expanded) (= id (get expanded 3))) expanded)
                 id)
-        opening? (= expanded key)]
-    (assoc row :analytics (or (when (and verified (not (and opening? (:cached? verified)))) verified)
-                              {:unsupported? (not (or native? named))
+        opening? (= expanded key)
+        supported? (boolean (or native? named))
+        loading? (and opening? supported?)]
+    (assoc row :analytics (or (when (and verified (not (and opening? (:cached? verified))))
+                                (cond-> verified
+                                  (and opening? (:watching? verified))
+                                  (assoc :pricing? true :forecasting? (nil? (:annual verified)))))
+                              {:unsupported? (not supported?)
                                :quote (when named (or (:quote position) "quote units"))
-                               :idle? (not opening?) :loading? opening?})
+                               :idle? (not opening?) :loading? loading? :forecasting? loading?})
            :analytics-key key)))
 
 (defn- columns []
   (cond-> [[:coin "Coin"] [:age "Age"] [:gross "Trade P&L"] [:mae "MAE"] [:mfe "MFE"] [:giveback "Giveback"]]
     config/MARKET_VOLATILITY (conj [:risk "1h Risk"])))
+
+(def ^:private hints
+  {:gross ["Trade P&L" "Profit or loss since the position opened, including any partial closes. Fees and funding are not included."]
+   :mae ["Maximum adverse excursion" "The worst Trade P&L in the price history available. $0.00 means it never went below breakeven in that time."]
+   :mfe ["Maximum favorable excursion" "The best Trade P&L in the price history available. $0.00 means it never reached a profit in that time."]
+   :giveback ["Giveback" "How far Trade P&L has dropped from its best point. The percentage is the share of that peak given back, so above 100% means a profit has turned into a loss."]
+   :risk ["1-hour risk" "How much this position could typically gain or lose in an hour at its current size. It is one standard deviation, based on recent hourly prices, so larger moves do happen."]})
+
+(defn- column-hint [id [title body]]
+  [:span {:class ["absolute" "right-0" "top-0"]}
+   [:span {:id id :class ["fixed" "hidden" "lg:group-hover/hint:block" "lg:group-focus-visible/hint:block"]}
+    (update-in (hint/hint-span [:span [:span {:class ["block" "font-semibold"]} title] body] :top-end)
+               [1 :class] conj "group-focus-visible/hint:opacity-100")]])
 
 (def grid
   (if config/MARKET_VOLATILITY
@@ -42,18 +61,23 @@
     "lg:grid-cols-[minmax(190px,1.6fr)_0.8fr_1fr_1fr_1fr_1.5fr]"))
 
 (defn- header [sort-state]
-  [:div {:class ["flex" "lg:grid" grid "gap-3" "px-3" "py-2" "text-xs" "text-trading-text-secondary"
-                 "lg:min-w-[910px]" "sticky" "top-0" "bg-base-200" "z-10" "overflow-x-auto" "scrollbar-hide"]}
-   [:span {:class ["lg:hidden" "font-semibold" "text-trading-text"]} "Sort"]
+  [:div {:class ["flex" "lg:grid" grid "gap-3" "px-3" "lg:pl-1.5" "py-0.5" "text-xs" "text-trading-text-secondary"
+                 "lg:min-w-[910px]" "sticky" "top-0" "bg-base-200" "z-10" "lg:hover:z-[70]" "lg:focus-within:z-[70]"
+                 "max-lg:overflow-x-auto" "scrollbar-hide"]}
+   [:span {:class ["lg:hidden" "py-1.5" "font-semibold" "text-trading-text"]} "Sort"]
    (for [[k label] (columns)]
-     (let [active? (= k (:column sort-state :giveback))]
-       [:button {:type "button"
-                 :class [(if (= k :coin) "text-left" "text-right") "whitespace-nowrap"
+     (let [active? (= k (:column sort-state :giveback))
+           hint-id (when (hints k) (str "risk-column-" (name k)))]
+       [:button {:type "button" :aria-describedby hint-id
+                 :class [(if (= k :coin) "text-left" "text-right") "whitespace-nowrap" "group/hint" "relative"
+                         "min-w-6" "py-1.5" (when (= k :coin) "lg:pl-1.5")
                          (when (#{:coin :mae :mfe} k) "max-lg:hidden")
                          "hover:text-ho-accent" (when active? "text-trading-text")]
                  :aria-label (str "Sort by " label)
                  :on {:click [[:actions/position-risk :sort k]]}}
-        label (when active? (if (= :asc (:direction sort-state)) " ↑" " ↓"))]))])
+        [:span {:class [(when hint-id "lg:border-b") "border-dashed" "border-gray-600"]} label]
+        (when active? (if (= :asc (:direction sort-state)) " ↑" " ↓"))
+        (when hint-id (column-hint hint-id (hints k)))]))])
 
 (defn- identity-cell [{:keys [position coin-label dex-label side analytics size-display]} expanded? toggle ui]
   [:div {:class ["flex" "items-center" "gap-1" "min-w-0"]}
@@ -91,8 +115,10 @@
       label])])
 
 (defn- book-row [{:keys [analytics analytics-key] :as row} ui]
-  (let [{:keys [age opened-at gross risk origin observed]} analytics
+  (let [{:keys [age opened-at gross risk origin observed loading? pricing? forecasting?]} analytics
         {:keys [mae mfe giveback giveback-pct]} (or observed analytics)
+        prices? (or loading? pricing?)
+        excursion #(if prices? (f/placeholder "w-16") %)
         money (f/formatter (:quote analytics))
         expanded? (= analytics-key (:expanded-risk ui))
         toggle [[:actions/position-risk :expand analytics-key]]]
@@ -104,7 +130,7 @@
      (if (:idle? analytics)
        [:span]
        [:button {:type "button" :on {:click toggle} :class ["text-right" "num" "text-xs" "whitespace-nowrap"]
-                 :title (f/utc opened-at)} (f/duration age)])
+                 :title (f/utc opened-at)} (if loading? (f/placeholder "w-12") (f/duration age))])
      [:button {:type "button" :on {:click toggle} :class ["text-right"]}
       (if (:idle? analytics)
         [:span {:class ["inline-flex" "flex-col" "items-end"]}
@@ -112,7 +138,7 @@
          (amount money (:pnl-num row))]
         [:span
          [:span {:class ["block" "lg:hidden" "text-xs" "text-trading-text-secondary"]} "Trade P&L"]
-         (amount money gross)])]
+         (if loading? (f/placeholder "w-16") (amount money gross))])]
      (if (:idle? analytics)
        [:button {:type "button" :on {:click toggle}
                  :class ["hidden" "lg:block" "col-start-4" "col-end-[-1]" "text-right" "text-xs"
@@ -121,17 +147,18 @@
         "View risk"]
        [:div {:class ["contents"]
               :title (when observed (str "Observed since " (f/utc (:coverage-start analytics)) " · excludes missing prices"))}
-        [:div {:class ["hidden" "lg:block" "text-right"]} (amount money mae)]
-        [:div {:class ["hidden" "lg:block" "text-right"]} (amount money mfe)]
+        [:div {:class ["hidden" "lg:block" "text-right"]} (excursion (amount money mae))]
+        [:div {:class ["hidden" "lg:block" "text-right"]} (excursion (amount money mfe))]
         [:div {:class ["hidden" "lg:block" "text-right" "num" "whitespace-nowrap"]}
-         (money giveback false)
+         (excursion (money giveback false))
          (when giveback
            [:span {:class ["text-trading-text-secondary" "ml-1.5" "text-xs"]
                    :title "Percentage requires a peak above 0.05% of exposure at that peak."}
             (f/percent giveback-pct)])]
         (when config/MARKET_VOLATILITY
           [:div {:class ["hidden" "lg:block" "text-right" "num"]
-                 :title (when origin (str "EWMA from " (f/clock origin)))} (money risk false)])])]))
+                 :title (when origin (str "EWMA from " (f/clock origin)))}
+           (if forecasting? (f/placeholder "w-14") (money risk false))])])]))
 
 (defn book [rows ui tpsl reduce-popover margin visible-keys]
   (let [selected (some #(when (= (:analytics-key %) (:expanded-risk ui)) %) rows)
