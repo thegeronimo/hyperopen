@@ -3,9 +3,6 @@ import http from "node:http";
 import test from "node:test";
 
 import {
-  RELEASE_ROUTE_METADATA_SCRIPT_PATH,
-} from "./site_metadata.mjs";
-import {
   CONTROL_CACHE_CONTROL,
   IMMUTABLE_CACHE_CONTROL,
   expectedDocumentHeaders,
@@ -13,8 +10,10 @@ import {
 import { verifyDeploymentHeaders } from "./verify_deployment_headers.mjs";
 import { buildMainScriptBootTag } from "./main_script_boot_loader.mjs";
 
+const RELEASE_METADATA_SCRIPT_HREF = "/js/release-route-metadata.METAHASH.js";
+
 const RELEASE_TRADE_SCRIPTS = [
-  `<script defer src="/${RELEASE_ROUTE_METADATA_SCRIPT_PATH}"></script>`,
+  `<script defer src="${RELEASE_METADATA_SCRIPT_HREF}"></script>`,
   buildMainScriptBootTag({
     bootLoaderHref: "/js/boot.BOOTHASH.js",
     mainScriptHref: "/js/main.HASH.js",
@@ -63,7 +62,8 @@ function createServer(headersByPath = {}, { tradeScripts = RELEASE_TRADE_SCRIPTS
     if (
       request.url === "/js/main.HASH.js" ||
       request.url === "/js/boot_lib.LIBHASH.js" ||
-      request.url === "/js/boot.BOOTHASH.js"
+      request.url === "/js/boot.BOOTHASH.js" ||
+      request.url === RELEASE_METADATA_SCRIPT_HREF
     ) {
       response.writeHead(200, {
         "content-type": "text/javascript; charset=utf-8",
@@ -75,7 +75,6 @@ function createServer(headersByPath = {}, { tradeScripts = RELEASE_TRADE_SCRIPTS
     }
 
     if (
-      request.url === `/${RELEASE_ROUTE_METADATA_SCRIPT_PATH}` ||
       request.url === "/site-metadata.json" ||
       request.url === "/sw.js"
     ) {
@@ -108,7 +107,7 @@ test("verifyDeploymentHeaders succeeds when document and asset headers match the
       "/css/main.ABC123.css",
       "/js/main.HASH.js",
       "/js/boot.BOOTHASH.js",
-      `/${RELEASE_ROUTE_METADATA_SCRIPT_PATH}`,
+      RELEASE_METADATA_SCRIPT_HREF,
       "/site-metadata.json",
       "/sw.js",
     ]);
@@ -148,7 +147,7 @@ async function withServer(server, run) {
 test("verifyDeploymentHeaders fails closed when main.js is a parser-inserted script instead of boot-loaded", async () => {
   const server = createServer({}, {
     tradeScripts: [
-      `<script defer src="/${RELEASE_ROUTE_METADATA_SCRIPT_PATH}"></script>`,
+      `<script defer src="${RELEASE_METADATA_SCRIPT_HREF}"></script>`,
       `<script defer src="/js/main.HASH.js"></script>`,
     ].join("\n"),
   });
@@ -174,9 +173,31 @@ test("verifyDeploymentHeaders fails closed when the boot loader is not immutable
   });
 });
 
+test("verifyDeploymentHeaders fails closed when the release metadata script can go stale", async () => {
+  await withServer(
+    createServer({
+      [RELEASE_METADATA_SCRIPT_HREF]: { "cache-control": "public, max-age=14400, must-revalidate" },
+    }),
+    async (origin) => {
+      await assert.rejects(
+        verifyDeploymentHeaders({ origin }),
+        /release-route-metadata\.METAHASH\.js expected cache-control/
+      );
+    }
+  );
+
+  const unfingerprinted = RELEASE_TRADE_SCRIPTS.replace(
+    RELEASE_METADATA_SCRIPT_HREF,
+    "/js/release-route-metadata.js"
+  );
+  await withServer(createServer({}, { tradeScripts: unfingerprinted }), async (origin) => {
+    await assert.rejects(verifyDeploymentHeaders({ origin }), /release metadata script/i);
+  });
+});
+
 test("verifyDeploymentHeaders checks every module of the boot chain", async () => {
   const chainScripts = [
-    `<script defer src="/${RELEASE_ROUTE_METADATA_SCRIPT_PATH}"></script>`,
+    `<script defer src="${RELEASE_METADATA_SCRIPT_HREF}"></script>`,
     buildMainScriptBootTag({
       bootLoaderHref: "/js/boot.BOOTHASH.js",
       mainScriptHref: "/js/main.HASH.js",

@@ -9,6 +9,7 @@
             [hyperopen.schema.runtime-registration.pnl-share :as pnl-share]
             [hyperopen.schema.runtime-registration.portfolio :as portfolio]
             [hyperopen.schema.runtime-registration.referrals :as referrals]
+            [hyperopen.schema.runtime-registration.release :as release]
             [hyperopen.schema.runtime-registration.spectate-mode :as spectate-mode]
             [hyperopen.schema.runtime-registration.staking :as staking]
             [hyperopen.schema.runtime-registration.strategies :as strategies]
@@ -41,6 +42,7 @@
    funding/effect-binding-rows
    margin-rec/effect-binding-rows
    pnl-share/effect-binding-rows
+   release/effect-binding-rows
    hyperevm/effect-binding-rows
    vol-range-report/effect-binding-rows
    strategies/effect-binding-rows))
@@ -63,6 +65,7 @@
    vaults/action-binding-rows
    margin-rec/action-binding-rows
    pnl-share/action-binding-rows
+   release/action-binding-rows
    hyperevm/action-binding-rows
    vol-range-report/action-binding-rows
    strategies/action-binding-rows))

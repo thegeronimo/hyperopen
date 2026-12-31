@@ -374,6 +374,9 @@
    :effects/export-pnl-share-card-png ::export-pnl-share-card-png-args
    :effects/copy-pnl-share-link ::copy-pnl-share-link-args
    :effects/resolve-pnl-share-icon ::resolve-pnl-share-icon-args
+   :effects/check-release ::common/no-args
+   :effects/copy-build-info (s/tuple ::common/non-empty-string)
+   :effects/reload-page ::common/no-args
    :effects/clear-disconnected-account-lifecycle ::common/address-args
    :effects/download-spectate-watchlist-file ::download-spectate-watchlist-file-args
    :effects/pick-spectate-watchlist-file ::common/no-args

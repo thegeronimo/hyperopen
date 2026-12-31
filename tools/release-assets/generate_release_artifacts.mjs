@@ -502,8 +502,15 @@ export async function generateReleaseArtifacts({
     buildInfo: resolveReleaseBuildInfo(),
   });
   const releaseMetadataScriptSource = buildReleaseMetadataSyncScript(siteMetadata);
-  const releaseMetadataScriptOutputPath = path.join(outputRoot, RELEASE_ROUTE_METADATA_SCRIPT_PATH);
-  const releaseMetadataScriptHref = `/${RELEASE_ROUTE_METADATA_SCRIPT_PATH}`;
+  const releaseMetadataScriptPath = path.posix.join(
+    path.posix.dirname(RELEASE_ROUTE_METADATA_SCRIPT_PATH),
+    fingerprintFileName(
+      path.posix.basename(RELEASE_ROUTE_METADATA_SCRIPT_PATH),
+      hashContent(releaseMetadataScriptSource)
+    )
+  );
+  const releaseMetadataScriptOutputPath = path.join(outputRoot, releaseMetadataScriptPath);
+  const releaseMetadataScriptHref = `/${releaseMetadataScriptPath}`;
 
   await fs.mkdir(path.dirname(releaseMetadataScriptOutputPath), { recursive: true });
   await fs.writeFile(releaseMetadataScriptOutputPath, releaseMetadataScriptSource);
@@ -601,6 +608,7 @@ export async function generateReleaseArtifacts({
   const immutableAssetPaths = [
     `/css/${cssFileName}`,
     bootLoaderScriptHref,
+    releaseMetadataScriptHref,
     ...releaseJavaScriptFiles
       .filter((fileName) => isFingerprintedReleaseJavaScriptFile(fileName))
       .map((fileName) => `/${path.posix.join(JS_DIR, fileName)}`),
