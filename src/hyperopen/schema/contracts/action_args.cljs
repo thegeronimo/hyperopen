@@ -669,6 +669,11 @@
    :actions/copy-pnl-share-link ::common/no-args
    :actions/handle-pnl-share-card-keydown ::pnl-share-keydown-args
    :actions/set-pnl-share-icon ::pnl-share-icon-args
+   :actions/toggle-release-popover ::common/no-args
+   :actions/close-release-popover ::common/no-args
+   :actions/handle-release-popover-keydown ::common/key-args
+   :actions/copy-build-info (s/tuple ::common/non-empty-string)
+   :actions/refresh-to-latest-release ::common/no-args
    :actions/load-funding-comparison-route ::common/path-args
    :actions/load-funding-comparison ::common/no-args
    :actions/set-funding-comparison-query ::common/single-input-args

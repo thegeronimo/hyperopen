@@ -7,10 +7,11 @@ import test from "node:test";
 import {
   DEFAULT_CANONICAL_ORIGIN,
   RELEASE_APP_SHELL_PLACEHOLDER,
-  RELEASE_ROUTE_METADATA_SCRIPT_PATH,
   RELEASE_SEO_PLACEHOLDER,
+  buildReleaseMetadataSyncScript,
   buildSiteMetadata,
   extractHeadRootAssetPublicPaths,
+  extractReleaseMetadataScriptHref,
   normalizeCanonicalOrigin,
 } from "./site_metadata.mjs";
 import {
@@ -69,7 +70,7 @@ const SAMPLE_RELEASE_APP_SHELL_MARKUP = [
   "  <p>Loading the open-source trading workspace.</p>",
   "</div>",
 ].join("\n");
-const SAMPLE_RELEASE_METADATA_SCRIPT_HREF = "/js/release-route-metadata.js";
+const SAMPLE_RELEASE_METADATA_SCRIPT_HREF = "/js/release-route-metadata.METAHASH.js";
 const SAMPLE_BOOT_LOADER_SCRIPT_HREF = "/js/boot.BOOTHASH.js";
 
 function extractExternalScriptTags(documentHtml) {
@@ -78,9 +79,12 @@ function extractExternalScriptTags(documentHtml) {
     .filter((tag) => /\bsrc=/.test(tag));
 }
 
-function assertBootsMainAfterRouteMetadata(documentHtml, { bootLoaderHref, mainScriptHref }) {
+function assertBootsMainAfterRouteMetadata(
+  documentHtml,
+  { bootLoaderHref, mainScriptHref, metadataHref = SAMPLE_RELEASE_METADATA_SCRIPT_HREF }
+) {
   assert.deepEqual(extractExternalScriptTags(documentHtml), [
-    `<script defer src="${SAMPLE_RELEASE_METADATA_SCRIPT_HREF}">`,
+    `<script defer src="${metadataHref}">`,
     `<script defer src="${bootLoaderHref}" ${MAIN_SCRIPT_SRC_ATTRIBUTE}="${mainScriptHref}">`,
   ]);
 }
@@ -702,7 +706,7 @@ test("generateReleaseArtifacts assembles deterministic route-specific release pa
     "utf8"
   );
   const routeMetadataScript = await fs.readFile(
-    path.join(outputRoot, RELEASE_ROUTE_METADATA_SCRIPT_PATH),
+    path.join(outputRoot, result.releaseMetadataScriptHref),
     "utf8"
   );
   const copiedFont = await fs.readFile(
@@ -724,7 +728,11 @@ test("generateReleaseArtifacts assembles deterministic route-specific release pa
   assert.ok(!result.generatedRouteHtmlFiles.includes(path.join("portfolio", "index.html")));
 
   assert.match(generatedTrade, new RegExp(`href="${result.cssHref.replace(".", "\\.")}"`));
-  assert.equal(result.releaseMetadataScriptHref, SAMPLE_RELEASE_METADATA_SCRIPT_HREF);
+  assert.equal(
+    result.releaseMetadataScriptHref,
+    `/js/${fingerprintFileName("release-route-metadata.js", hashContent(routeMetadataScript))}`
+  );
+  assert.equal(extractReleaseMetadataScriptHref(generatedTrade), result.releaseMetadataScriptHref);
   assert.equal(
     result.bootLoaderScriptHref,
     `/js/${fingerprintFileName("boot.js", hashContent(MAIN_SCRIPT_BOOT_LOADER_SOURCE))}`
@@ -737,6 +745,7 @@ test("generateReleaseArtifacts assembles deterministic route-specific release pa
     assertBootsMainAfterRouteMetadata(generatedHtml, {
       bootLoaderHref: result.bootLoaderScriptHref,
       mainScriptHref: "/js/main.HASH.js",
+      metadataHref: result.releaseMetadataScriptHref,
     });
     assert.match(
       generatedHtml,
@@ -925,6 +934,7 @@ test("generateReleaseArtifacts assembles deterministic route-specific release pa
     "/js/leaderboard_route.CHUNK.js",
     "/js/main.HASH.js",
     "/js/portfolio_route.CHUNK.js",
+    result.releaseMetadataScriptHref,
     "/js/staking_route.CHUNK.js",
     "/js/trade_chart.CHUNK.js",
     "/js/vaults_route.CHUNK.js",
@@ -950,7 +960,7 @@ test("generateReleaseArtifacts assembles deterministic route-specific release pa
     "vaults_route.CHUNK.js",
     "vol_range.CHUNK.js",
   ]);
-  assert.equal(result.releaseMetadataScriptHref, `/${RELEASE_ROUTE_METADATA_SCRIPT_PATH}`);
+  await assert.rejects(fs.access(path.join(outputRoot, "js", "release-route-metadata.js")));
   assert.equal(result.securityHeadersPath, path.join(outputRoot, "_headers"));
   assert.deepEqual(result.copiedRootAssetPaths, [
     "apple-touch-icon.png",
@@ -1010,7 +1020,13 @@ test("generateReleaseArtifacts assembles deterministic route-specific release pa
     )
   );
   assert.doesNotMatch(generatedHeaders, /\/js\/module-loader\.json\n  ! Cache-Control/);
-  assert.doesNotMatch(generatedHeaders, /\/js\/release-route-metadata\.js\n  ! Cache-Control/);
+  assert.match(
+    generatedHeaders,
+    new RegExp(
+      `^${escapeRegex(result.releaseMetadataScriptHref)}\\n  ! Cache-Control\\n  Cache-Control: ${escapeRegex(IMMUTABLE_CACHE_CONTROL)}`,
+      "m"
+    )
+  );
   assert.match(
     generatedHeaders,
     new RegExp(
@@ -1114,6 +1130,37 @@ test("generateReleaseArtifacts fails closed when a declared root SEO asset is mi
   await assert.rejects(
     generateReleaseArtifacts({ sourceRoot, outputRoot }),
     /Expected release root asset to exist: favicon\.svg/
+  );
+});
+
+test("two releases never share a release metadata script name", () => {
+  const nameFor = (sha) =>
+    fingerprintFileName(
+      "release-route-metadata.js",
+      hashContent(
+        buildReleaseMetadataSyncScript({
+          origin: SAMPLE_CANONICAL_ORIGIN,
+          routes: [],
+          buildId: sha,
+          build: { sha, deployedAt: "2026-12-31T15:11:55.431Z" },
+        })
+      )
+    );
+
+  assert.notEqual(nameFor("a".repeat(40)), nameFor("b".repeat(40)));
+  assert.equal(nameFor("a".repeat(40)), nameFor("a".repeat(40)));
+});
+
+test("extractReleaseMetadataScriptHref only accepts the fingerprinted script", () => {
+  assert.equal(
+    extractReleaseMetadataScriptHref(
+      `<script defer src="${SAMPLE_RELEASE_METADATA_SCRIPT_HREF}"></script>`
+    ),
+    SAMPLE_RELEASE_METADATA_SCRIPT_HREF
+  );
+  assert.equal(
+    extractReleaseMetadataScriptHref('<script defer src="/js/release-route-metadata.js"></script>'),
+    null
   );
 });
 

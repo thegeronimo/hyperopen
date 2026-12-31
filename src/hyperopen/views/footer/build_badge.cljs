@@ -1,264 +1,176 @@
 (ns hyperopen.views.footer.build-badge
-  (:require [clojure.string :as str]))
+  "The footer's release badge: how old this release is, whether a newer one is
+  out and, in its popover, what changed."
+  (:require [hyperopen.release.build :as build]
+            [hyperopen.release.check :as check]
+            [hyperopen.views.ui.dialog-focus :as dialog-focus]))
 
-(defn- non-blank
-  [value]
-  (let [text (some-> value str str/trim)]
-    (when (seq text)
-      text)))
+(def ^:private popover-id "footer-build-popover")
+(def ^:private title-id "footer-build-popover-title")
 
-(defn- js-field
-  [obj field]
-  (when obj
-    (aget obj field)))
+(def ^:private focus-on-render
+  (dialog-focus/dialog-focus-on-render
+   {:restore-selector "[data-role='footer-build-id']"}))
 
-(defn- raw-field
-  [raw field]
-  (if (map? raw)
-    (get raw field)
-    (js-field raw (name field))))
+(def ^:private titles
+  {:latest "You're on the latest release"
+   :newer "A newer release is out"
+   :checking "Checking for a newer release…"
+   :failed "Couldn't check for a newer release"
+   :development "Development build"})
 
-(defn- short-sha
-  [sha]
-  (when-let [text (non-blank sha)]
-    (subs text 0 (min 7 (count text)))))
-
-(defn- safe-build-token
-  [value]
-  (when-let [text (non-blank value)]
-    (when (and (not (str/starts-with? text "<"))
-               (not (re-find #"\s" text)))
-      text)))
-
-(defn- normalize-env
-  [env]
-  (let [env* (some-> env non-blank str/lower-case)]
-    (if (#{"prod" "staging" "dev"} env*)
-      env*
-      "dev")))
-
-(defn- date-ms
-  [value]
-  (when-let [text (non-blank value)]
-    (let [date (js/Date. text)
-          ms (.getTime date)]
-      (when (js/Number.isFinite ms)
-        ms))))
-
-(defn- iso-now
+(defn- icon-refresh
   []
-  (.toISOString (js/Date.)))
-
-(defn normalize-build
-  [raw fallback-build-id]
-  (let [sha (or (safe-build-token (raw-field raw :sha))
-                (safe-build-token fallback-build-id))]
-    (when sha
-      (let [deployed-at (or (non-blank (raw-field raw :deployedAt))
-                            (non-blank (raw-field raw :deployed-at))
-                            (iso-now))]
-        {:sha sha
-         :short (or (short-sha (raw-field raw :short))
-                    (short-sha sha))
-         :branch (or (non-blank (raw-field raw :branch)) "unknown")
-         :message (or (non-blank (raw-field raw :message)) "Build metadata unavailable")
-         :deployed-at deployed-at
-         :env (normalize-env (raw-field raw :env))
-         :region (or (non-blank (raw-field raw :region)) "global")}))))
-
-(defn relative-time
-  [now-ms deployed-at]
-  (if-let [deployed-ms (date-ms deployed-at)]
-    (let [elapsed-s (max 0 (js/Math.floor (/ (- now-ms deployed-ms) 1000)))]
-      (cond
-        (< elapsed-s 60)
-        (str elapsed-s "s ago")
-
-        (< elapsed-s 3600)
-        (str (js/Math.floor (/ elapsed-s 60)) "m ago")
-
-        (< elapsed-s 86400)
-        (let [hours (js/Math.floor (/ elapsed-s 3600))
-              minutes (js/Math.floor (/ (mod elapsed-s 3600) 60))]
-          (if (pos? minutes)
-            (str hours "h " minutes "m ago")
-            (str hours "h ago")))
-
-        :else
-        (str (js/Math.floor (/ elapsed-s 86400)) "d ago")))
-    "unknown"))
-
-(defn- build-copy-payload
-  [{:keys [sha env region deployed-at branch message]}]
-  (str "Build: " sha "\n"
-       "Env: " env " (" region ")\n"
-       "Deployed: " deployed-at "\n"
-       "Branch: " branch "\n"
-       "Message: " message))
-
-(defn- shell-for-event
-  [event]
-  (some-> event .-currentTarget (.closest "[data-role='footer-build-id-shell']")))
-
-(defn- clear-hide-timer!
-  [shell]
-  (when-let [timer-id (some-> shell (aget "__hyperopenBuildHideTimer"))]
-    (js/clearTimeout timer-id)
-    (aset shell "__hyperopenBuildHideTimer" nil)))
-
-(defn- set-open!
-  [shell open?]
-  (when shell
-    (clear-hide-timer! shell)
-    (.setAttribute shell "data-open" (if open? "true" "false"))))
-
-(defn- open-from-event!
-  [event]
-  (set-open! (shell-for-event event) true))
-
-(defn- close-from-event!
-  [event]
-  (when-let [shell (shell-for-event event)]
-    (clear-hide-timer! shell)
-    (let [timer-id (js/setTimeout
-                    (fn []
-                      (.setAttribute shell "data-open" "false")
-                      (aset shell "__hyperopenBuildHideTimer" nil))
-                    120)]
-      (aset shell "__hyperopenBuildHideTimer" timer-id))))
-
-(defn- focus-left-shell?
-  [event shell]
-  (let [next-target (.-relatedTarget event)]
-    (not (and shell next-target (.contains shell next-target)))))
-
-(defn- focusout-from-event!
-  [event]
-  (let [shell (shell-for-event event)]
-    (when (focus-left-shell? event shell)
-      (close-from-event! event))))
-
-(defn- keydown-from-event!
-  [event]
-  (when (= "Escape" (.-key event))
-    (.preventDefault event)
-    (.stopPropagation event)
-    (when-let [shell (shell-for-event event)]
-      (set-open! shell false))))
-
-(defn- copy-from-event!
-  [payload]
-  (fn [event]
-    (.preventDefault event)
-    (.stopPropagation event)
-    (let [button (.-currentTarget event)
-          clipboard (some-> js/globalThis .-navigator .-clipboard)
-          write-text (some-> clipboard .-writeText)]
-      (when (and clipboard write-text)
-        (.writeText clipboard payload))
-      (when-let [timer-id (aget button "__hyperopenBuildCopyTimer")]
-        (js/clearTimeout timer-id))
-      (.setAttribute button "data-copied" "true")
-      (aset button "__hyperopenBuildCopyTimer"
-            (js/setTimeout
-             (fn []
-               (.setAttribute button "data-copied" "false")
-               (aset button "__hyperopenBuildCopyTimer" nil))
-             1400)))))
-
-(defn- icon-code
-  []
-  [:svg {:width 11
-         :height 11
-         :viewBox "0 0 12 12"
-         :fill "none"
-         :aria-hidden true}
-   [:path {:d "M4 3 L1.5 6 L4 9 M8 3 L10.5 6 L8 9"
+  [:svg {:width "12" :height "12" :viewBox "0 0 12 12" :fill "none" :aria-hidden "true"}
+   [:path {:d "M10 4 A4 4 0 1 0 10.5 7.5"
            :stroke "currentColor"
-           :stroke-width "1.2"
+           :stroke-width "1.3"
+           :stroke-linecap "round"}]
+   [:path {:d "M7 3.5 L10 4 L10 1"
+           :stroke "currentColor"
+           :stroke-width "1.3"
            :stroke-linecap "round"
            :stroke-linejoin "round"}]])
 
-(defn- icon-copy
+(defn- icon-close
   []
-  [:svg {:width 11
-         :height 11
-         :viewBox "0 0 12 12"
-         :fill "none"
-         :aria-hidden true}
-   [:rect {:x "3.5"
-           :y "3.5"
-           :width "6"
-           :height "6.5"
-           :rx "1"
+  [:svg {:width "12" :height "12" :viewBox "0 0 12 12" :fill "none" :aria-hidden "true"}
+   [:path {:d "M2.5 2.5 L9.5 9.5 M9.5 2.5 L2.5 9.5"
            :stroke "currentColor"
-           :stroke-width "1.1"}]
-   [:path {:d "M2 7.5 V2.5 A1 1 0 0 1 3 1.5 H7.5"
-           :stroke "currentColor"
-           :stroke-width "1.1"}]])
+           :stroke-width "1.4"
+           :stroke-linecap "round"}]])
 
-(defn- icon-check
-  []
-  [:svg {:width 11
-         :height 11
-         :viewBox "0 0 12 12"
-         :fill "none"
-         :aria-hidden true}
-   [:path {:d "M2.5 6.5 L5 9 L9.5 3.5"
-           :stroke "currentColor"
-           :stroke-width "1.6"
-           :stroke-linecap "round"
-           :stroke-linejoin "round"}]])
+(defn- badge-text
+  [verdict {:keys [short deployed-at]} now-ms]
+  (let [age (build/relative-time now-ms deployed-at)]
+    (cond
+      (= :newer verdict) "New release"
+      (= :development verdict) "Development build"
+      age (str "Released " age)
+      :else (str "Build " short))))
+
+(defn- age-text
+  [verdict {:keys [deployed-at]} now-ms]
+  (when-let [age (build/relative-time now-ms deployed-at)]
+    (case verdict
+      :newer (str "Yours was released " age)
+      :development (str "Built " age)
+      (str "Released " age ", " (build/release-date-text deployed-at)))))
+
+(defn- staging-label
+  [{:keys [env]}]
+  (when (= "staging" env)
+    [:span {:class ["release-env"]
+            :data-role "footer-build-env"}
+     "Staging"]))
+
+(defn- message
+  [verdict build* sending?]
+  (cond
+    (not= :newer verdict)
+    (some->> (build/what-changed build*) (str "What changed: "))
+
+    sending?
+    "Something is still being sent. Refreshing now could cut it off."
+
+    :else
+    "Refresh when you're ready. An order you're still filling in will be cleared."))
+
+(defn- refresh-row
+  [sending?]
+  [:div {:class ["hx-actions"]}
+   [:button {:type "button"
+             :class ["hx-btn" (if sending? "ghost" "primary")]
+             :data-role "footer-build-refresh"
+             :on {:click [[:actions/refresh-to-latest-release]]}}
+    (icon-refresh)
+    [:span (if sending? "Refresh anyway" "Refresh")]]])
+
+(defn- copy-button
+  [build* copy-status]
+  [:button {:type "button"
+            :class ["release-copy"]
+            :data-role "footer-build-copy"
+            :on {:click [[:actions/copy-build-info (build/copy-text build*)]]}}
+   [:span {:aria-live "polite"}
+    (case (:kind copy-status)
+      :copied "Copied"
+      :failed "Couldn't copy"
+      "Copy build info")]])
+
+(defn- popover
+  [verdict {:keys [short sha] :as build*} {:keys [now-ms copy-status sending?]}]
+  (let [age (age-text verdict build* now-ms)
+        message* (message verdict build* sending?)]
+    [:div {:class ["hx-pop-layer" "release-pop-layer"]
+           :data-role "footer-build-layer"}
+     [:button {:type "button"
+               :class ["hx-pop-backdrop"]
+               :tabindex "-1"
+               :aria-label "Close release details"
+               :data-role "footer-build-backdrop"
+               :on {:click [[:actions/close-release-popover]]}}]
+     [:div {:class ["hx-pop" "release-pop"]
+            :id popover-id
+            :role "dialog"
+            :aria-labelledby title-id
+            :tabindex "-1"
+            :data-role "footer-build-popover"
+            :data-verdict (name verdict)
+            :replicant/on-render focus-on-render
+            :on {:keydown [[:actions/handle-release-popover-keydown [:event/key]]]}}
+      [:div {:class ["hx-pop-head"]}
+       [:div {:class ["hx-head-text"]}
+        [:div {:class ["hx-head-title"]
+               :id title-id
+               :role "status"
+               :data-role "footer-build-title"}
+         (titles verdict)]
+        [:div {:class ["release-meta"]
+               :data-role "footer-build-age"}
+         age]]
+       [:button {:type "button"
+                 :class ["hx-close"]
+                 :aria-label "Close"
+                 :data-role "footer-build-close"
+                 :on {:click [[:actions/close-release-popover]]}}
+        (icon-close)]]
+      (when message*
+        [:div {:class ["hx-reason"]
+               :data-role "footer-build-message"}
+         message*])
+      (when (= :newer verdict)
+        (refresh-row sending?))
+      [:div {:class ["release-foot"]}
+       [:span {:title sha
+               :data-role "footer-build-sha"}
+        "Build "
+        [:span {:class ["o-mono"]} short]]
+       (copy-button build* copy-status)]]]))
 
 (defn render
-  [{:keys [build now-ms]}]
-  (when-let [{:keys [sha short env deployed-at] :as build*} build]
-    (let [popover-id (str "footer-build-popover-" short)
-          copy-payload (build-copy-payload build*)]
-      [:span {:class ["o-build-shell"]
-              :data-role "footer-build-id-shell"
-              :data-open "false"
-              :on {:mouseenter open-from-event!
-                   :mouseleave close-from-event!
-                   :focusin open-from-event!
-                   :focusout focusout-from-event!
-                   :keydown keydown-from-event!}}
-       [:button {:class ["o-build"]
-                 :type "button"
+  "`release` is the `:release` slice of the app state. `sending?` is whether
+  something is on its way that a refresh could cut off."
+  [{:keys [build now-ms release sending?]}]
+  (when build
+    (let [verdict (check/verdict build (:check release))
+          open? (true? (:popover-open? release))]
+      [:span {:class ["release-badge"]
+              :data-role "footer-build-id-shell"}
+       [:button {:type "button"
+                 :class (cond-> ["hx-trigger" "release-trigger"]
+                          (= :newer verdict) (conj "is-newer"))
+                 :aria-haspopup "dialog"
+                 :aria-expanded (if open? "true" "false")
                  :data-role "footer-build-id"
-                 :aria-describedby popover-id
-                 :aria-label (str "Build " short)}
-        [:span {:class ["o-build-glyph"]} (icon-code)]
-        [:span {:class ["o-build-short" "o-mono"]} short]]
-       [:div {:class ["o-build-pop" "condensed"]
-              :id popover-id
-              :role "tooltip"
-              :data-role "footer-build-id-tooltip"}
-        [:div {:class ["c-head"]}
-         [:span {:class ["o-bp-env" "o-mono" (str "env-" env)]
-                 :data-role "footer-build-env"}
-          [:span {:class ["dot"]}]
-          env]]
-        [:div {:class ["c-sha" "o-mono"]
-               :title sha
-               :data-role "footer-build-sha"}
-         sha]
-        [:div {:class ["c-times"]
-               :data-role "footer-build-deployed"}
-         [:div {:class ["c-time-row"]}
-          [:span {:class ["c-time-label" "o-mono"]} "DEPLOYED"]
-          [:span {:class ["c-time-val" "o-mono"]} (relative-time now-ms deployed-at)]]]
-        [:div {:class ["c-actions"]}
-         [:button {:class ["c-action"]
-                   :type "button"
-                   :aria-label "Copy build info"
-                   :data-role "footer-build-copy"
-                   :data-copied "false"
-                   :data-copy-payload copy-payload
-                   :on {:click (copy-from-event! copy-payload)}}
-         [:span {:class ["copy-default"]}
-          (icon-copy)
-          "copy build info"]
-         [:span {:class ["copy-done"]}
-          (icon-check)
-           "copied"]]]]])))
+                 :data-verdict (name verdict)
+                 :on {:click [[:actions/toggle-release-popover]]}}
+        (staging-label build)
+        (when (= :newer verdict)
+          (icon-refresh))
+        [:span {:data-role "footer-build-label"}
+         (badge-text verdict build now-ms)]]
+       (when open?
+         (popover verdict build {:now-ms now-ms
+                                 :copy-status (:copy-status release)
+                                 :sending? sending?}))])))

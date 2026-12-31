@@ -9,6 +9,9 @@
 (defn confirm! [message]
   (js/confirm message))
 
+(defn reload-page! []
+  (.reload (.-location js/globalThis)))
+
 (defn set-timeout! [f ms]
   (js/setTimeout f ms))
 

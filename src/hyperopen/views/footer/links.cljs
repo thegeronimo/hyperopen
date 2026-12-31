@@ -71,7 +71,7 @@
     (social-icon "footer-social-github" "GitHub" github-icon)]])
 
 (defn render
-  [{:keys [links build now-ms]}]
+  [{:keys [links] :as footer}]
   (into [:div {:class footer-utility-link-classes
                :data-role "footer-utility-links"}]
         (concat
@@ -86,6 +86,5 @@
             [:span {:class ["h-3" "w-px" "bg-base-content/15"]
                     :data-role "footer-links-divider"
                     :aria-hidden true}]])
-         [(build-badge/render {:build build
-                               :now-ms now-ms})
+         [(build-badge/render (select-keys footer [:build :now-ms :release :sending?]))
           (render-social-icons)])))

@@ -1,7 +1,5 @@
 import { expect, test } from "../support/guarded_test.mjs";
-import {
-  RELEASE_ROUTE_METADATA_SCRIPT_PATH,
-} from "../../release-assets/site_metadata.mjs";
+import { extractReleaseMetadataScriptHref } from "../../release-assets/site_metadata.mjs";
 import {
   CONTROL_CACHE_CONTROL,
   IMMUTABLE_CACHE_CONTROL,
@@ -98,17 +96,20 @@ test("release assets expose immutable and control cache rules @smoke", async ({ 
   expect(mainScriptHref).toBeTruthy();
   expect(bootLoaderHref).toBeTruthy();
 
+  const metadataScriptHref = extractReleaseMetadataScriptHref(tradeBody);
+  expect(metadataScriptHref).toBeTruthy();
+
   const cssResponse = await request.get(cssHref);
   const mainScriptResponse = await request.get(mainScriptHref);
   const bootLoaderResponse = await request.get(bootLoaderHref);
-  const metadataScriptResponse = await request.get(`/${RELEASE_ROUTE_METADATA_SCRIPT_PATH}`);
+  const metadataScriptResponse = await request.get(metadataScriptHref);
   const siteMetadataResponse = await request.get("/site-metadata.json");
   const serviceWorkerResponse = await request.get("/sw.js");
 
   expect(cssResponse.headers()["cache-control"]).toBe(IMMUTABLE_CACHE_CONTROL);
   expect(mainScriptResponse.headers()["cache-control"]).toBe(IMMUTABLE_CACHE_CONTROL);
   expect(bootLoaderResponse.headers()["cache-control"]).toBe(IMMUTABLE_CACHE_CONTROL);
-  expect(metadataScriptResponse.headers()["cache-control"]).toBe(CONTROL_CACHE_CONTROL);
+  expect(metadataScriptResponse.headers()["cache-control"]).toBe(IMMUTABLE_CACHE_CONTROL);
   expect(siteMetadataResponse.headers()["cache-control"]).toBe(CONTROL_CACHE_CONTROL);
   expect(serviceWorkerResponse.headers()["cache-control"]).toBe(CONTROL_CACHE_CONTROL);
 });

@@ -8,6 +8,7 @@
             [hyperopen.runtime.effect-adapters.margin-rec :as margin-rec-effects]
             [hyperopen.runtime.effect-adapters.pnl-share :as pnl-share-effects]
             [hyperopen.runtime.effect-adapters.portfolio-vault-attribution :as portfolio-vault-attribution-effects]
+            [hyperopen.runtime.effect-adapters.release :as release-effects]
             [hyperopen.runtime.effect-adapters.spectate-mode :as spectate-mode-effects]
             [hyperopen.runtime.state :as runtime-state]
             [hyperopen.schema.runtime-registration.portfolio :as portfolio-registration]
@@ -83,6 +84,9 @@
      :pnl-share {:export-pnl-share-card-png pnl-share-effects/export-pnl-share-card-png
                  :copy-pnl-share-link pnl-share-effects/copy-pnl-share-link
                  :resolve-pnl-share-icon pnl-share-effects/resolve-pnl-share-icon}
+     :release {:check-release release-effects/check-release
+               :copy-build-info release-effects/copy-build-info
+               :reload-page release-effects/reload-page}
      :spectate-mode {:clear-disconnected-account-lifecycle effect-adapters/clear-disconnected-account-lifecycle
                      :download-spectate-watchlist-file spectate-mode-effects/download-spectate-watchlist-file
                      :pick-spectate-watchlist-file spectate-mode-effects/pick-spectate-watchlist-file

@@ -1,6 +1,4 @@
-import {
-  RELEASE_ROUTE_METADATA_SCRIPT_PATH,
-} from "./site_metadata.mjs";
+import { extractReleaseMetadataScriptHref } from "./site_metadata.mjs";
 import {
   CONTROL_CACHE_CONTROL,
   IMMUTABLE_CACHE_CONTROL,
@@ -83,9 +81,15 @@ async function verifyDocument(fetchFn, origin, pathName) {
     throw new Error("Could not find the main script boot loader tag in deployment HTML.");
   }
 
+  const releaseMetadataScriptHref = extractReleaseMetadataScriptHref(html);
+  if (!releaseMetadataScriptHref) {
+    throw new Error("Could not find the fingerprinted release metadata script in deployment HTML.");
+  }
+
   return {
     cssHref,
     html,
+    releaseMetadataScriptHref,
     bootLoaderHref: bootHrefs.bootLoaderHref,
     mainScriptHref: bootHrefs.mainScriptHref,
     bootScriptHrefs: bootHrefs.scriptHrefs,
@@ -124,8 +128,8 @@ export async function verifyDeploymentHeaders({
     await verifyAssetCache(
       fetchFn,
       normalizedOrigin,
-      `/${RELEASE_ROUTE_METADATA_SCRIPT_PATH}`,
-      CONTROL_CACHE_CONTROL
+      documentResult.releaseMetadataScriptHref,
+      IMMUTABLE_CACHE_CONTROL
     )
   );
   verifiedPaths.push(

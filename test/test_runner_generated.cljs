@@ -767,6 +767,11 @@
             [hyperopen.referrals.submit-once-test]
             [hyperopen.referrals.vm-regression-properties-test]
             [hyperopen.registry.runtime-test]
+            [hyperopen.release.actions-test]
+            [hyperopen.release.build-test]
+            [hyperopen.release.check-test]
+            [hyperopen.release.in-flight-test]
+            [hyperopen.release.infrastructure.checker-test]
             [hyperopen.route-modules-test]
             [hyperopen.route-query-state-test]
             [hyperopen.router-regression-properties-test]
@@ -813,6 +818,7 @@
             [hyperopen.runtime.effect-adapters.portfolio-optimizer-vault-funding-test]
             [hyperopen.runtime.effect-adapters.portfolio-optimizer-view-library-test]
             [hyperopen.runtime.effect-adapters.referrals-test]
+            [hyperopen.runtime.effect-adapters.release-test]
             [hyperopen.runtime.effect-adapters.staking-test]
             [hyperopen.runtime.effect-adapters.strategies-asleep-test]
             [hyperopen.runtime.effect-adapters.strategies-exit-test]
@@ -2465,6 +2471,11 @@
              'hyperopen.referrals.submit-once-test
              'hyperopen.referrals.vm-regression-properties-test
              'hyperopen.registry.runtime-test
+             'hyperopen.release.actions-test
+             'hyperopen.release.build-test
+             'hyperopen.release.check-test
+             'hyperopen.release.in-flight-test
+             'hyperopen.release.infrastructure.checker-test
              'hyperopen.route-modules-test
              'hyperopen.route-query-state-test
              'hyperopen.router-regression-properties-test
@@ -2511,6 +2522,7 @@
              'hyperopen.runtime.effect-adapters.portfolio-optimizer-vault-funding-test
              'hyperopen.runtime.effect-adapters.portfolio-optimizer-view-library-test
              'hyperopen.runtime.effect-adapters.referrals-test
+             'hyperopen.runtime.effect-adapters.release-test
              'hyperopen.runtime.effect-adapters.staking-test
              'hyperopen.runtime.effect-adapters.strategies-asleep-test
              'hyperopen.runtime.effect-adapters.strategies-exit-test

@@ -1,6 +1,8 @@
 (ns hyperopen.views.footer-build-id-test
   (:require [clojure.string :as str]
-            [cljs.test :refer-macros [deftest is]]
+            [cljs.test :refer-macros [deftest is testing]]
+            [hyperopen.release.check :as check]
+            [hyperopen.views.footer.build-badge :as build-badge]
             [hyperopen.views.footer-view :as footer-view]))
 
 (defn- find-node [pred node]
@@ -66,72 +68,121 @@
   [build f]
   (with-global-property "HYPEROPEN_BUILD" build f))
 
-(deftest footer-renders-short-build-id-when-global-build-id-is-present-test
-  (with-global-build-id
-    "999fe1a1234567890"
-    (fn []
-      (let [view (footer-view/footer-view (base-state))
-            utility-links (find-node-by-data-role view "footer-utility-links")
-            build-id-node (find-node-by-data-role utility-links "footer-build-id")
-            tooltip-node (find-node-by-data-role utility-links "footer-build-id-tooltip")
-            sha-node (find-node-by-data-role tooltip-node "footer-build-sha")
-            freshness-node (find-node-by-data-role tooltip-node "footer-build-freshness")
-            copy-node (find-node-by-data-role tooltip-node "footer-build-copy")
-            commit-link-node (find-node-by-data-role tooltip-node "footer-build-commit-link")]
-        (is (some? utility-links))
-        (is (some? build-id-node))
-        (is (some? tooltip-node))
-        (is (= "999fe1a" (node-text build-id-node)))
-        (is (nil? (get-in build-id-node [1 :title])))
-        (is (= "tooltip" (get-in tooltip-node [1 :role])))
-        (is (= "999fe1a1234567890" (get-in sha-node [1 :title])))
-        (is (nil? freshness-node))
-        (is (= "Copy build info" (get-in copy-node [1 :aria-label])))
-        (is (nil? commit-link-node))
-        (is (str/includes? (node-text tooltip-node) "dev"))
-        (is (str/includes? (node-text tooltip-node) "DEPLOYED"))))))
+(def ^:private now-ms (.getTime (js/Date. "2026-12-31T12:00:00Z")))
 
-(deftest footer-ignores-html-fallback-build-id-test
+(def ^:private build
+  {:sha "f18fbc2a3b00e4e324b39796ffdc1a9cd9cff7e6"
+   :short "f18fbc2"
+   :branch "main"
+   :message "perf(portfolio): memoize returns chart series"
+   :deployed-at "2026-12-31T11:53:00Z"
+   :env "prod"
+   :region "global"})
+
+(def ^:private newer
+  {:sha "0a1b2c3d" :deployed-at "2026-12-31T11:59:00Z" :env "prod"})
+
+(defn- badge
+  ([build* check*] (badge build* check* {}))
+  ([build* check* {:keys [open? copy-status sending?] :or {open? true}}]
+   (build-badge/render {:build build*
+                        :now-ms now-ms
+                        :sending? sending?
+                        :release {:popover-open? open?
+                                  :copy-status copy-status
+                                  :check (merge check/default-check check*)}})))
+
+(def ^:private checked {:checked-at-ms now-ms :latest build})
+(def ^:private newer-out {:checked-at-ms now-ms :latest newer})
+
+(defn- text-of [view data-role]
+  (some-> (find-node-by-data-role view data-role) node-text))
+
+(defn- click-of [view data-role]
+  (get-in (find-node-by-data-role view data-role) [1 :on :click]))
+
+(deftest badge-at-rest-says-how-old-the-release-is-test
+  (let [view (badge build checked {:open? false})
+        trigger (find-node-by-data-role view "footer-build-id")]
+    (is (= "Released 7m ago" (node-text trigger)))
+    (is (= "false" (get-in trigger [1 :aria-expanded])))
+    (is (= "dialog" (get-in trigger [1 :aria-haspopup])))
+    (is (= [[:actions/toggle-release-popover]] (click-of view "footer-build-id")))
+    (is (nil? (find-node-by-data-role view "footer-build-popover")))
+    (is (nil? (find-node-by-data-role view "footer-build-env")) "production is not labelled")))
+
+(deftest badge-names-what-users-need-to-tell-apart-test
+  (is (= "New release" (text-of (badge build newer-out) "footer-build-id")))
+  (is (= "Staging Released 7m ago" (text-of (badge (assoc build :env "staging") checked)
+                                            "footer-build-id")))
+  (is (= "Development build" (text-of (badge (assoc build :env "dev") {}) "footer-build-id")))
+  (is (= "Build f18fbc2" (text-of (badge (assoc build :deployed-at nil) checked) "footer-build-id"))
+      "an unknown release time is not made up"))
+
+(deftest popover-shows-the-latest-release-test
+  (let [view (badge build checked)
+        dialog (find-node-by-data-role view "footer-build-popover")
+        title (find-node-by-data-role view "footer-build-title")]
+    (is (= "true" (get-in (find-node-by-data-role view "footer-build-id") [1 :aria-expanded])))
+    (is (= "dialog" (get-in dialog [1 :role])))
+    (is (= (get-in title [1 :id]) (get-in dialog [1 :aria-labelledby])))
+    (is (= "You're on the latest release" (node-text title)))
+    (is (re-matches #"Released 7m ago, \S+ \S+ at .+" (text-of view "footer-build-age")))
+    (is (= "What changed: Memoize returns chart series" (text-of view "footer-build-message")))
+    (is (= "Build  f18fbc2" (text-of view "footer-build-sha")))
+    (is (nil? (find-node-by-data-role view "footer-build-refresh")))
+    (is (= [[:actions/close-release-popover]]
+           (click-of view "footer-build-close")
+           (click-of view "footer-build-backdrop")))))
+
+(deftest popover-offers-a-refresh-when-a-newer-release-is-out-test
+  (let [view (badge build newer-out)]
+    (is (= "A newer release is out" (text-of view "footer-build-title")))
+    (is (= "Yours was released 7m ago" (text-of view "footer-build-age")))
+    (is (str/includes? (text-of view "footer-build-message") "will be cleared"))
+    (is (= [[:actions/refresh-to-latest-release]] (click-of view "footer-build-refresh")))
+    (is (= "Refresh" (text-of view "footer-build-refresh"))))
+  (testing "with a warning while something is being sent"
+    (let [view (badge build newer-out {:open? true :sending? true})]
+      (is (= "Refresh anyway" (text-of view "footer-build-refresh")))
+      (is (= [[:actions/refresh-to-latest-release]] (click-of view "footer-build-refresh")))
+      (is (str/includes? (text-of view "footer-build-message") "still being sent")))))
+
+(deftest popover-only-claims-what-was-checked-test
+  (is (= "Checking for a newer release…" (text-of (badge build {}) "footer-build-title")))
+  (is (= "Couldn't check for a newer release"
+         (text-of (badge build {:failed? true}) "footer-build-title")))
+  (let [view (badge (assoc build :env "dev") {})]
+    (is (= "Development build" (text-of view "footer-build-title")))
+    (is (= "Built 7m ago" (text-of view "footer-build-age")))))
+
+(deftest copy-button-says-what-happened-test
+  (let [view (badge build checked)
+        [[action payload]] (click-of view "footer-build-copy")]
+    (is (= :actions/copy-build-info action))
+    (is (str/includes? payload "Build: f18fbc2a3b00e4e324b39796ffdc1a9cd9cff7e6"))
+    (is (= "Copy build info" (text-of view "footer-build-copy"))))
+  (is (= "Copied" (text-of (badge build checked {:open? true :copy-status {:kind :copied}}) "footer-build-copy")))
+  (is (= "Couldn't copy"
+         (text-of (badge build checked {:open? true :copy-status {:kind :failed}}) "footer-build-copy"))))
+
+(deftest footer-reads-the-page-build-and-rises-above-the-page-when-open-test
+  (with-global-build
+    #js {:sha "f18fbc2a3b00e4e324b39796ffdc1a9cd9cff7e6" :deployedAt "2026-04-17T14:28:00.000Z" :env "prod"}
+    (fn []
+      (let [closed (footer-view/footer-view (base-state))
+            open (footer-view/footer-view (assoc-in (base-state) [:release :popover-open?] true))
+            classes #(set (get-in % [1 :class]))]
+        (is (str/starts-with? (text-of closed "footer-build-id") "Released "))
+        (is (contains? (classes closed) "z-[170]"))
+        (is (some? (find-node-by-data-role open "footer-build-popover")))
+        (is (contains? (classes open) "z-[260]"))))))
+
+(deftest footer-without-a-usable-build-shows-no-badge-test
   (with-global-build-id
     "<!DOCTYPE html>"
     (fn []
-      (let [view (footer-view/footer-view (base-state))
-            utility-links (find-node-by-data-role view "footer-utility-links")]
+      (let [utility-links (find-node-by-data-role (footer-view/footer-view (base-state))
+                                                  "footer-utility-links")]
         (is (some? utility-links))
         (is (nil? (find-node-by-data-role utility-links "footer-build-id")))))))
-
-(deftest footer-renders-condensed-build-popover-from-build-metadata-test
-  (with-global-build
-    #js {:sha "f18fbc2a3b00e4e324b39796ffdc1a9cd9cff7e619c"
-         :short "f18fbc2"
-         :branch "main"
-         :message "perf(portfolio): memoize returns chart series"
-         :deployedAt "2026-04-17T14:28:00.000Z"
-         :env "prod"
-         :region "global"}
-    (fn []
-      (let [view (footer-view/footer-view (base-state))
-            utility-links (find-node-by-data-role view "footer-utility-links")
-            build-id-node (find-node-by-data-role utility-links "footer-build-id")
-            tooltip-node (find-node-by-data-role utility-links "footer-build-id-tooltip")
-            env-node (find-node-by-data-role tooltip-node "footer-build-env")
-            sha-node (find-node-by-data-role tooltip-node "footer-build-sha")
-            deployed-node (find-node-by-data-role tooltip-node "footer-build-deployed")
-            freshness-node (find-node-by-data-role tooltip-node "footer-build-freshness")
-            copy-node (find-node-by-data-role tooltip-node "footer-build-copy")
-            commit-link-node (find-node-by-data-role tooltip-node "footer-build-commit-link")]
-        (is (= "f18fbc2" (node-text build-id-node)))
-        (is (= "footer-build-popover-f18fbc2" (get-in tooltip-node [1 :id])))
-        (is (= "footer-build-popover-f18fbc2" (get-in build-id-node [1 :aria-describedby])))
-        (is (= "prod" (str/lower-case (node-text env-node))))
-        (is (= "f18fbc2a3b00e4e324b39796ffdc1a9cd9cff7e619c" (get-in sha-node [1 :title])))
-        (is (str/includes? (node-text deployed-node) "DEPLOYED"))
-        (is (nil? freshness-node))
-        (is (= "Copy build info" (get-in copy-node [1 :aria-label])))
-        (is (str/includes? (get-in copy-node [1 :data-copy-payload])
-                           "Build: f18fbc2a3b00e4e324b39796ffdc1a9cd9cff7e619c"))
-        (is (str/includes? (get-in copy-node [1 :data-copy-payload])
-                           "Env: prod (global)"))
-        (is (str/includes? (get-in copy-node [1 :data-copy-payload])
-                           "Message: perf(portfolio): memoize returns chart series"))
-        (is (nil? commit-link-node))))))

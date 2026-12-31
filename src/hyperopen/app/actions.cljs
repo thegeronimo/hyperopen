@@ -6,6 +6,7 @@
             [hyperopen.portfolio.vault-attribution-actions :as vault-attribution-actions]
             [hyperopen.pnl-share.actions :as pnl-share-actions]
             [hyperopen.referrals.actions :as referrals-actions]
+            [hyperopen.release.actions :as release-actions]
             [hyperopen.route-modules :as route-modules]
             [hyperopen.runtime.action-adapters :as action-adapters]
             [hyperopen.runtime.collaborators :as runtime-collaborators]
@@ -92,6 +93,11 @@
                  :copy-pnl-share-link pnl-share-actions/copy-pnl-share-link
                  :handle-pnl-share-card-keydown pnl-share-actions/handle-pnl-share-card-keydown
                  :set-pnl-share-icon pnl-share-actions/set-pnl-share-icon}
+     :release {:toggle-release-popover release-actions/toggle-release-popover
+               :close-release-popover release-actions/close-release-popover
+               :handle-release-popover-keydown release-actions/handle-release-popover-keydown
+               :copy-build-info release-actions/copy-build-info
+               :refresh-to-latest-release release-actions/refresh-to-latest-release}
      :referrals {:load-referrals-route action-adapters/load-referrals-route-action
                  :set-referrals-active-tab referrals-actions/set-active-tab
                  :set-referrals-form-field referrals-actions/set-form-field
