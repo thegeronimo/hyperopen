@@ -1,5 +1,5 @@
 (ns hyperopen.portfolio.optimizer.domain.exposure-policy-regression-properties-test
-  (:require [cljs.test :refer-macros [deftest is]]
+  (:require [cljs.test :refer-macros [deftest is testing]]
             [clojure.test.check :as tc]
             [clojure.test.check.generators :as gen]
             [clojure.test.check.properties :as prop :include-macros true]
@@ -125,6 +125,24 @@
       (= axis axis')
       (and (<= (:gross-max axis') (:gross-max axis))
            (<= (:net-extent axis') (:net-extent axis))))))
+
+(deftest repeated-drag-on-the-overflow-scale-holds-the-axis-and-the-target-test
+  (let [bounds {:left 0 :top 0 :width 20 :height 20}
+        pointer {:client-x 0 :client-y 0}]
+    (doseq [[label constraints]
+            [["short bias" {:gross-max 11.25 :net-min -9.675 :net-max -9.675
+                            :max-asset-weight 0.5 :net-band-pct 0.92}]
+             ["long bias" {:gross-max 11.9 :net-min 9.163 :net-max 9.163
+                           :max-asset-weight 0.5 :net-band-pct 0.92}]]]
+      (testing label
+        (let [state (assoc-in {} constraints-path constraints)
+              states (take 4 (iterate #(drag % (pad-model % nil) bounds pointer) state))
+              models (map #(pad-model % nil) states)]
+          (is (nil? (get-in (first models) [:zoom :level])) "starts on the overflow scale")
+          (is (every? #(= {:gross-max 40 :net-extent 40} (:axis %)) models))
+          (is (every? #(= [40 -3.2] ((juxt :gross-target :net-target) (:policy %)))
+                      (rest models))
+              "a pointer held still keeps the same target"))))))
 
 (deftest dragging-under-any-net-band-never-rescales-the-pad-property-test
   (let [result (tc/quick-check
