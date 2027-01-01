@@ -14,6 +14,7 @@
       (is (= [[:effects/save-many [[[:websocket-ui :diagnostics-open?] false]
                                    [[:websocket-ui :reveal-sensitive?] false]
                                    [[:websocket-ui :copy-status] nil]]]
+              [:effects/restore-dialog-focus]
               [:effects/save [:websocket-ui :reconnect-cooldown-until-ms]
                (+ 5010 runtime-state/reconnect-cooldown-ms)]
               [:effects/reconnect-websocket]]

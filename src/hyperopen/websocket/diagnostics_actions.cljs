@@ -4,20 +4,23 @@
 (def freshness-labels-storage-key
   "hyperopen:show-freshness-labels:v1")
 
-(defn toggle-ws-diagnostics
-  [state]
-  (let [open? (not (boolean (get-in state [:websocket-ui :diagnostics-open?])))]
-    (cond-> [[:effects/save-many [[[:websocket-ui :diagnostics-open?] open?]
-                                  [[:websocket-ui :reveal-sensitive?] false]
-                                  [[:websocket-ui :copy-status] nil]]]]
-      open?
-      (conj [:effects/refresh-websocket-health]))))
+(defn- diagnostics-panel
+  [open?]
+  [:effects/save-many [[[:websocket-ui :diagnostics-open?] open?]
+                       [[:websocket-ui :reveal-sensitive?] false]
+                       [[:websocket-ui :copy-status] nil]]])
 
 (defn close-ws-diagnostics
   [_]
-  [[:effects/save-many [[[:websocket-ui :diagnostics-open?] false]
-                        [[:websocket-ui :reveal-sensitive?] false]
-                        [[:websocket-ui :copy-status] nil]]]])
+  [(diagnostics-panel false)
+   [:effects/restore-dialog-focus]])
+
+(defn toggle-ws-diagnostics
+  [state]
+  (if (true? (get-in state [:websocket-ui :diagnostics-open?]))
+    (close-ws-diagnostics state)
+    [(diagnostics-panel true)
+     [:effects/refresh-websocket-health]]))
 
 (defn handle-ws-diagnostics-keydown
   [state key]
@@ -48,12 +51,10 @@
     []
     (let [generated-at-ms (or (get-in state [:websocket :health :generated-at-ms]) 0)
           now-ms (effective-now-ms generated-at-ms)]
-      [[:effects/save-many [[[:websocket-ui :diagnostics-open?] false]
-                            [[:websocket-ui :reveal-sensitive?] false]
-                            [[:websocket-ui :copy-status] nil]]]
-       [:effects/save [:websocket-ui :reconnect-cooldown-until-ms]
-        (+ now-ms reconnect-cooldown-ms)]
-       [:effects/reconnect-websocket]])))
+      (conj (close-ws-diagnostics state)
+            [:effects/save [:websocket-ui :reconnect-cooldown-until-ms]
+             (+ now-ms reconnect-cooldown-ms)]
+            [:effects/reconnect-websocket]))))
 
 (defn ws-diagnostics-copy
   [_]
