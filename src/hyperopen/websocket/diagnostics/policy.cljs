@@ -13,6 +13,7 @@
    :event-driven 0
    :live 0
    :delayed 14
+   :rejected 14
    :reconnecting 24
    :offline 36
    :unknown 20})
@@ -36,6 +37,21 @@
 
 (def ^:private transport-live-threshold-ms
   10000)
+
+(def ^:private recently-received-ms
+  5000)
+
+(def ^:private unchanged-book-limit-ms
+  30000)
+
+(def ^:private trade-after-book-tolerance-ms
+  5000)
+
+(def ^:private book-follows-trade-limit-ms
+  2000)
+
+(def ^:private book-start-limit-ms
+  5000)
 
 (defn display-now-ms
   [generated-at-ms wall-now-ms]
@@ -74,22 +90,136 @@
   [value]
   (int (js/Math.round value)))
 
-(defn- dominant-status-from-groups
+(defn- market-stream
+  [health topic coin]
+  (when-not (str/blank? coin)
+    (some (fn [stream]
+            (when (and (= topic (:topic stream))
+                       (:subscribed? stream)
+                       (= coin (get-in stream [:descriptor :coin])))
+              stream))
+          (vals (:streams health)))))
+
+(defn received-recently?
+  [silence-ms]
+  (and (number? silence-ms)
+       (< silence-ms recently-received-ms)))
+
+(defn- connection-active?
   [health]
+  (and (= :connected (get-in health [:transport :state]))
+       (received-recently? (transport-last-recv-age-ms (:generated-at-ms health) health))))
+
+(defn- first-trade-after-pause?
+  "A late feed keeps its status for one more check after data returns, so a
+  recent trade on a late feed ends a pause. Its book update may still be on its
+  way."
+  [now-ms trades]
+  (let [age-ms (stream-age-ms now-ms trades)]
+    (and (= :delayed (:status trades))
+         (number? age-ms)
+         (< age-ms book-follows-trade-limit-ms))))
+
+(defn- unchanged-book?
+  "Hyperliquid only sends the book when it changes, apart from a full copy about
+  every 18 seconds, and a trade changes it. So a book that is clearly older than
+  its market's last trade is late. Otherwise there was nothing new to send. The
+  tolerance also covers computer clocks that run a few seconds fast, because a
+  book can carry the exchange's time and a trade carries the computer's."
+  [health {book-at-ms :last-payload-at-ms :keys [descriptor] :as book}]
+  (let [now-ms (:generated-at-ms health)
+        book-age-ms (stream-age-ms now-ms book)
+        trades (market-stream health "trades" (:coin descriptor))
+        trades-at-ms (:last-payload-at-ms trades)]
+    (and (number? book-age-ms)
+         (<= book-age-ms unchanged-book-limit-ms)
+         (number? trades-at-ms)
+         (or (<= trades-at-ms (+ book-at-ms trade-after-book-tolerance-ms))
+             (first-trade-after-pause? now-ms trades))
+         (connection-active? health))))
+
+(defn- starting-book?
+  "Changing the price grouping subscribes to the book again."
+  [health {:keys [status subscribed-at-ms]}]
+  (let [now-ms (:generated-at-ms health)]
+    (and (= :idle status)
+         (number? now-ms)
+         (number? subscribed-at-ms)
+         (< (- now-ms subscribed-at-ms) book-start-limit-ms))))
+
+(defn- explained-by-quiet-market?
+  [health {:keys [descriptor topic] :as stream}]
+  (case topic
+    "l2Book" (unchanged-book? health stream)
+    "trades" (let [book (market-stream health "l2Book" (:coin descriptor))]
+               (or (= :live (:status book))
+                   (starting-book? health book)
+                   (unchanged-book? health book)))
+    false))
+
+(defn quiet-feed?
+  "Whether a feed is late only because nothing is happening in its market."
+  [health stream]
+  (and (= :delayed (catalog/normalize-status (:status stream)))
+       (explained-by-quiet-market? health stream)))
+
+(defn- group-status
+  [health group]
+  (let [status (get-in health [:groups group :worst-status])
+        late-streams (when (= :delayed status)
+                       (filter #(and (= group (:group %))
+                                     (= :delayed (:status %)))
+                               (vals (:streams health))))]
+    (if (and (seq late-streams)
+             (every? (partial quiet-feed? health) late-streams))
+      :live
+      status)))
+
+(defn- group-status-matching
+  [health pred]
   (some (fn [group]
           (let [status (catalog/normalize-status
-                        (get-in health [:groups group :worst-status]))]
-            (when (catalog/non-neutral-status? status)
+                        (or (group-status health group) :idle))]
+            (when (pred status)
               {:source group
                :status status})))
         catalog/group-order))
 
+(defn- connection-loss-status
+  "A lost connection stops every feed at once, but the feeds only find out when
+  their own data grows old, so the transport has to be asked first."
+  [health]
+  (let [transport-state (get-in health [:transport :state])
+        freshness (catalog/normalize-status
+                   (get-in health [:transport :freshness]))]
+    (cond
+      (or (contains? #{:connecting :reconnecting} transport-state)
+          (= :reconnecting freshness))
+      :reconnecting
+
+      (or (= :disconnected transport-state)
+          (= :offline freshness))
+      :offline)))
+
 (defn dominant-status
   [health]
-  (or (dominant-status-from-groups health)
-      {:source :transport
-       :status (catalog/normalize-status
-                (get-in health [:transport :freshness]))}))
+  (if-let [status (connection-loss-status health)]
+    {:source :transport
+     :status status}
+    (or (group-status-matching health catalog/problem-status?)
+        (group-status-matching health catalog/non-neutral-status?)
+        {:source :transport
+         :status (catalog/normalize-status
+                  (get-in health [:transport :freshness]))})))
+
+(defn connection-state
+  "The one answer to \"is my data good?\", shared by the footer and the panel."
+  [status]
+  (case (catalog/normalize-status status)
+    :reconnecting :reconnecting
+    (:offline :unknown) :offline
+    (:delayed :rejected) :delayed
+    :online))
 
 (defn- weighted-status-penalty
   [group status]
@@ -126,6 +256,7 @@
 (defn- stream-headroom-component
   [health now-ms]
   (let [penalties (->> (vals (or (:streams health) {}))
+                       (remove (partial explained-by-quiet-market? health))
                        (map #(live-stream-headroom-penalty now-ms %))
                        (filter pos?)
                        (sort >)
@@ -187,6 +318,7 @@
 (defn- delayed-stream-component
   [health now-ms]
   (let [penalties (->> (vals (or (:streams health) {}))
+                       (remove (partial quiet-feed? health))
                        (map #(delayed-stream-severity-penalty now-ms %))
                        (filter pos?)
                        (sort >)
@@ -281,7 +413,7 @@
          group-components
          (mapv (fn [group]
                  (let [status (catalog/normalize-status
-                               (get-in health [:groups group :worst-status]))]
+                               (group-status health group))]
                    {:id (keyword (str "group-" (name group)))
                     :label (catalog/group-title group)
                     :penalty (weighted-status-penalty group status)
@@ -307,21 +439,11 @@
       :else 0)))
 
 (defn connection-meter-tone
-  [status active-bars]
-  (let [status* (catalog/normalize-status status)]
-    (cond
-      (or (= status* :offline) (zero? active-bars) (= status* :unknown))
-      :error
-
-      (= status* :reconnecting)
-      :warning
-
-      (or (= status* :delayed)
-          (<= active-bars 2))
-      :warning
-
-      :else
-      :success)))
+  [status]
+  (case (connection-state status)
+    :offline :error
+    (:delayed :reconnecting) :warning
+    :success))
 
 (defn connection-meter-model
   ([health] (connection-meter-model health {}))
@@ -348,7 +470,7 @@
                        (str (round-int latency-ms) "ms"))
       :penalty penalty
       :score score
-      :tone (connection-meter-tone status active-bars)
+      :tone (connection-meter-tone status)
       :breakdown breakdown
       :tooltip (str label
                     " ("

@@ -73,7 +73,7 @@
         chart-trades-row (row-by-id sections :display :chart-trades)]
     (is (= [:session :open-orders :confirmations :alerts :display :appearance]
            (mapv :id sections)))
-    (is (= [:animate-orderbook :pane-sizes :chart-trades]
+    (is (= [:animate-orderbook :pane-sizes :chart-trades :freshness-labels]
            (mapv :id (:rows (some #(when (= :display (:id %)) %) sections)))))
     (is (= "trading-settings-storage-mode-row" (:data-role session-row)))
     (is (= "Open order safety" (:title safety-row)))
@@ -239,3 +239,13 @@
            (:action portfolio-item)))
     (is (= [[:actions/navigate "/api"]]
            (:action more-api-item)))))
+
+(deftest header-vm-offers-the-freshness-label-setting-test
+  (doseq [[stored shown?] [[nil false] [false false] [true true]]]
+    (let [row (-> (vm/header-vm {:websocket-ui {:show-surface-freshness-cues? stored}})
+                  (get-in [:settings :sections])
+                  (row-by-id :display :freshness-labels))]
+      (is (= "Show freshness labels" (:title row)))
+      (is (= shown? (:checked? row)))
+      (is (= [[:actions/set-show-surface-freshness-cues (not shown?)]]
+             (:on-change row))))))

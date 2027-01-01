@@ -300,6 +300,16 @@
    :button-label "Reset"
    :action [[:actions/reset-trade-panes]]})
 
+(defn- freshness-labels-row
+  [state]
+  (let [shown? (boolean (get-in state [:websocket-ui :show-surface-freshness-cues?]))]
+    (settings-row :freshness-labels
+                  "Show freshness labels"
+                  "Show how old prices and positions are."
+                  shown?
+                  :session
+                  [[:actions/set-show-surface-freshness-cues (not shown?)]])))
+
 (defn- settings-vm
   [state]
   (let [confirmation (settings-confirmation-copy
@@ -426,7 +436,8 @@
                                 :marker
                                 [[:actions/set-chart-trades-enabled
                                   (not (trading-settings/show-chart-trades? state))]]
-                                :tooltip "Markers at your fill prices, a details card on hover, and a long/short ribbon.")])
+                                :tooltip "Markers at your fill prices, a details card on hover, and a long/short ribbon.")
+                  (freshness-labels-row state)])
                 (settings-section
                  :appearance
                  "Appearance"

@@ -8,9 +8,6 @@
             [hyperopen.views.footer.mobile-nav :as mobile-nav]
             [hyperopen.websocket.diagnostics.view-model :as diagnostics-vm]))
 
-(def ^:private default-app-version
-  (:app-version app-config/config))
-
 (def ^:private diagnostics-timeline-limit
   (get-in app-config/config [:diagnostics :timeline-limit]))
 
@@ -47,9 +44,7 @@
   (let [now-ms (platform/now-ms)
         vm (diagnostics-vm/footer-view-model
             state
-            {:app-version default-app-version
-             :build-id (app-build-id)
-             :wall-now-ms now-ms
+            {:wall-now-ms now-ms
              :diagnostics-timeline-limit diagnostics-timeline-limit
              :network-hint (browser-network-hint)})
         diagnostics-open? (:diagnostics-open? vm)

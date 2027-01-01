@@ -194,6 +194,15 @@
         (restore-fn store)
         (is (= false (get-in @store [:trading-settings :fill-alerts-enabled?])))))))
 
+(deftest restore-trading-settings-restores-the-freshness-label-choice-test
+  (doseq [[stored expected] [["true" true] ["false" false] [nil false]]]
+    (let [store (atom {:websocket-ui {:show-surface-freshness-cues? false}})]
+      (with-redefs [platform/local-storage-get
+                    #(when (= "hyperopen:show-freshness-labels:v1" %) stored)]
+        ((restore-trading-settings-fn) store)
+        (is (= expected
+               (get-in @store [:websocket-ui :show-surface-freshness-cues?])))))))
+
 (deftest restore-trading-settings-missing-storage-defaults-fill-alerts-enabled-to-true-test
   (let [store (atom {})
         restore-fn (restore-trading-settings-fn)]

@@ -52,6 +52,11 @@
              :meter-label "Delayed"
              :tone :warning
              :neutral? false}
+   :rejected {:id :rejected
+              :label "REJECTED"
+              :meter-label "Delayed"
+              :tone :warning
+              :neutral? false}
    :reconnecting {:id :reconnecting
                   :label "RECONNECTING"
                   :meter-label "Reconnecting"
@@ -130,6 +135,11 @@
 (defn non-neutral-status?
   [status]
   (not (neutral-status? status)))
+
+(defn problem-status?
+  [status]
+  (and (non-neutral-status? status)
+       (not= :live (normalize-status status))))
 
 (defn group-rank
   [group]

@@ -13,7 +13,8 @@
             [hyperopen.views.trade-view.layout-state :as layout-state]
             [hyperopen.views.trade-view.shell :as trade-shell]
             [hyperopen.views.trade.test-support :as trade-support]
-            [hyperopen.websocket.diagnostics.view-model :as diagnostics-vm]))
+            [hyperopen.websocket.diagnostics.view-model :as diagnostics-vm]
+            [hyperopen.websocket.health :as health]))
 
 (def ^:private canonical-surfaces
   [:chart :orderbook :trades :ticket :account])
@@ -237,45 +238,122 @@
                             (open-diagnostics-state timeline {} ::absent)
                             {:wall-now-ms 1700000000000
                              :diagnostics-timeline-limit timeline-limit})
-                        rows (get-in vm [:diagnostics :timeline])
+                        rows (get-in vm [:diagnostics :support :events])
                         expected (take-last (min 3 timeline-limit) timeline)]
                     (= (mapv (fn [{:keys [event at-ms]}] (str event "|" at-ms)) expected)
                        (mapv :key rows)))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (defn- stream-entries
-  [n]
-  (into {}
-        (map (fn [idx]
-               (let [topic (nth ["l2Book" "trades" "openOrders" "userFills" "clearinghouseState"] (mod idx 5))
-                     group (case topic
-                             ("l2Book" "trades") :market_data
-                             ("openOrders" "userFills") :orders_oms
-                             :account)
-                     sub-key [topic (str "C" idx) nil nil nil]]
-                 [sub-key {:group group
-                           :topic topic
-                           :subscribed? true
-                           :status :live
-                           :last-payload-at-ms 1699999999000}])))
-        (range n)))
+  ([n] (stream-entries n (constantly :live)))
+  ([n status-fn]
+   (into {}
+         (map (fn [idx]
+                (let [topic (nth ["l2Book" "trades" "openOrders" "userFills" "clearinghouseState"] (mod idx 5))
+                      group (case topic
+                              ("l2Book" "trades") :market_data
+                              ("openOrders" "userFills") :orders_oms
+                              :account)
+                      sub-key [topic (str "C" idx) nil nil nil]]
+                  [sub-key {:group group
+                            :topic topic
+                            :subscribed? true
+                            :status (status-fn idx)
+                            :last-payload-at-ms 1699999999000}])))
+         (range n))))
 
-(deftest diagnostics-stream-preview-caps-rows-but-reports-full-count-property-test
+(deftest diagnostics-lists-every-problem-feed-up-to-the-cap-and-counts-the-rest-property-test
   (let [result (tc/quick-check
                 150
-                (prop/for-all [stream-count (gen/choose 0 30)]
-                  (let [streams (stream-entries stream-count)
-                        vm (diagnostics-vm/footer-view-model
-                            (open-diagnostics-state [] streams ::absent)
-                            {:wall-now-ms 1700000000000})
-                        groups (get-in vm [:diagnostics :stream-groups])
-                        listed (mapcat :streams groups)
-                        input-keys (set (map (fn [[sub-key {:keys [topic]}]] (str topic "|" (pr-str sub-key)))
-                                             streams))]
-                    (and (<= (count groups) 1)
-                         (= (min 5 stream-count) (count listed))
-                         (= (if (zero? stream-count) [] [stream-count]) (mapv :count groups))
-                         (every? #(contains? input-keys (:key %)) listed)))))]
+                (prop/for-all [delayed-flags (gen/vector gen/boolean 0 30)]
+                  (let [total (count delayed-flags)
+                        delayed-count (count (filter true? delayed-flags))
+                        streams (stream-entries total #(if (nth delayed-flags %) :delayed :live))
+                        state (assoc-in (open-diagnostics-state [] streams ::absent)
+                                        [:websocket :health :groups :market_data :worst-status]
+                                        (if (pos? delayed-count) :delayed :live))
+                        vm (diagnostics-vm/footer-view-model state {:wall-now-ms 1700000000000})
+                        {:keys [more problems summary]} (get-in vm [:diagnostics :support :feeds])
+                        leading-number #(js/parseInt % 10)]
+                    (and (= (min 5 delayed-count) (count problems))
+                         (= (max 0 (- delayed-count 5)) (if more (leading-number more) 0))
+                         (cond
+                           (zero? total) (= "No feeds in use" (:label summary))
+                           (= total delayed-count) (nil? summary)
+                           :else (= (- total delayed-count)
+                                    (leading-number (:label summary))))))))]
+    (is (true? (:pass? result)) (pr-str (:shrunk result)))))
+
+(defn- feeds-with-statuses
+  [now-ms statuses]
+  (into {}
+        (map (fn [[group topic status]]
+               [[topic "BTC" nil nil nil]
+                {:group group
+                 :topic topic
+                 :subscribed? (not= :rejected status)
+                 :status status
+                 :last-payload-at-ms (- now-ms 12000)
+                 :stale-threshold-ms (get {"l2Book" 5000 "trades" 10000} topic)
+                 :descriptor {:type topic :coin "BTC"}}]))
+        statuses))
+
+(deftest footer-and-panel-never-disagree-about-the-connection-property-test
+  (let [now-ms 1700000000000
+        result (tc/quick-check
+                400
+                (prop/for-all [transport-state (gen/elements [:connected :connecting :reconnecting :disconnected])
+                               freshness (gen/elements [:live :delayed :reconnecting :offline])
+                               silence-ms (gen/elements [nil 200 7000 30000])
+                               orders (gen/elements [:idle :n-a :rejected])
+                               market (gen/elements [:idle :n-a :live :delayed :rejected])
+                               trades (gen/elements [:idle :live :delayed :rejected])
+                               trade-after-book? gen/boolean
+                               account (gen/elements [:idle :n-a :rejected])]
+                  (let [state (update-in (open-diagnostics-state [] {} ::absent)
+                                         [:websocket :health]
+                                         merge
+                                         {:transport {:state transport-state
+                                                      :freshness freshness
+                                                      :last-recv-at-ms (when silence-ms (- now-ms silence-ms))}
+                                          :streams (cond-> (feeds-with-statuses now-ms
+                                                                                [[:orders_oms "openOrders" orders]
+                                                                                 [:market_data "l2Book" market]
+                                                                                 [:market_data "trades" trades]
+                                                                                 [:account "clearinghouseState" account]])
+                                                     trade-after-book?
+                                                     (assoc-in [["trades" "BTC" nil nil nil] :last-payload-at-ms]
+                                                               (- now-ms 300)))
+                                          :groups {:orders_oms {:worst-status orders}
+                                                   :market_data {:worst-status (health/worst-status market trades)}
+                                                   :account {:worst-status account}}})
+                        {:keys [connection-meter diagnostics]} (diagnostics-vm/footer-view-model state {:wall-now-ms now-ms})
+                        {:keys [reason support title]} diagnostics
+                        online? (= :online (:state diagnostics))
+                        receiving? (and (= :connected transport-state)
+                                        (= 200 silence-ms))
+                        healthy-otherwise? (and receiving?
+                                                (= :live freshness)
+                                                (not-any? #{:rejected} [orders account]))
+                        expected-online? (when healthy-otherwise?
+                                           (case [market trades]
+                                             ([:live :live] [:live :delayed] [:delayed :delayed]) true
+                                             [:delayed :live] (not trade-after-book?)
+                                             nil))]
+                    (and (or (nil? expected-online?)
+                             (= expected-online? online?))
+                         (= ((juxt :label :tone) connection-meter)
+                            (get {:online ["Online" :success]
+                                  :delayed ["Delayed" :warning]
+                                  :reconnecting ["Reconnecting" :warning]
+                                  :offline ["Offline" :error]}
+                                 (:state diagnostics)))
+                         (= online? (= "Connected" title))
+                         (= online? (nil? reason))
+                         (or online?
+                             receiving?
+                             (and (not (str/includes? reason "still connected"))
+                                  (not= "No problems" (get-in support [:feeds :summary :value]))))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (def ^:private flag-gen

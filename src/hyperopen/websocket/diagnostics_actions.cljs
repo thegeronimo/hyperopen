@@ -1,6 +1,9 @@
 (ns hyperopen.websocket.diagnostics-actions
   (:require [hyperopen.websocket.diagnostics.policy :as diagnostics-policy]))
 
+(def freshness-labels-storage-key
+  "hyperopen:show-freshness-labels:v1")
+
 (defn toggle-ws-diagnostics
   [state]
   (let [open? (not (boolean (get-in state [:websocket-ui :diagnostics-open?])))]
@@ -58,12 +61,15 @@
 
 (defn set-show-surface-freshness-cues
   [_ checked]
-  [[:effects/save [:websocket-ui :show-surface-freshness-cues?] (boolean checked)]])
+  (let [show? (boolean checked)]
+    [[:effects/save [:websocket-ui :show-surface-freshness-cues?] show?]
+     [:effects/local-storage-set freshness-labels-storage-key (str show?)]]))
 
 (defn toggle-show-surface-freshness-cues
   [state]
-  [[:effects/save [:websocket-ui :show-surface-freshness-cues?]
-    (not (boolean (get-in state [:websocket-ui :show-surface-freshness-cues?] false)))]])
+  (set-show-surface-freshness-cues
+   state
+   (not (get-in state [:websocket-ui :show-surface-freshness-cues?]))))
 
 (defn- reset-blocked?
   [state effective-now-ms]

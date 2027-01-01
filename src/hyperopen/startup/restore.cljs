@@ -12,7 +12,8 @@
             [hyperopen.portfolio.optimizer.pane-layout :as optimizer-pane-layout]
             [hyperopen.trade.pane-layout :as pane-layout]
             [hyperopen.trading-settings :as trading-settings]
-            [hyperopen.wallet.agent-session :as agent-session]))
+            [hyperopen.wallet.agent-session :as agent-session]
+            [hyperopen.websocket.diagnostics-actions :as diagnostics-actions]))
 
 (def ^:private default-active-asset
   "BTC")
@@ -39,9 +40,16 @@
          [:ui :locale]
          (i18n-locale/resolve-preferred-locale)))
 
+(defn- restore-freshness-labels!
+  [store]
+  (when (= "true" (platform/local-storage-get
+                   diagnostics-actions/freshness-labels-storage-key))
+    (swap! store assoc-in [:websocket-ui :show-surface-freshness-cues?] true)))
+
 (defn restore-trading-settings!
   [store]
-  (swap! store assoc :trading-settings (trading-settings/restore-state)))
+  (swap! store assoc :trading-settings (trading-settings/restore-state))
+  (restore-freshness-labels! store))
 
 (defn- restore-panes!
   [store path panes]

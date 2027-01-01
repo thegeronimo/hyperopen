@@ -69,7 +69,7 @@
       "[data-role='chart-freshness-cue']",
       "[data-role='orderbook-freshness-cue']",
       "[data-role='account-tab-freshness-cue']",
-      "[data-role='surface-freshness-toggle']",
+      "[data-role='trading-settings-freshness-labels-row-toggle']",
       "[role='status']",
       ".toast",
       ".Toastify"
