@@ -3,9 +3,9 @@
             [clojure.test.check :as tc]
             [clojure.test.check.generators :as gen]
             [clojure.test.check.properties :as prop :include-macros true]
+            [hyperopen.release.build :as release-build]
             [hyperopen.test-support.hiccup :as hiccup]
             [hyperopen.views.chart.d3.hover-state :as chart-hover-state]
-            [hyperopen.views.footer.build-badge :as build-badge]
             [hyperopen.views.footer.links :as footer-links]
             [hyperopen.views.portfolio.test-support :as portfolio-support]
             [hyperopen.views.portfolio-view :as portfolio-view]
@@ -79,7 +79,7 @@
 (def ^:private footer-build-gen
   (gen/one-of [(gen/return nil)
                (gen/fmap (fn [sha]
-                           (build-badge/normalize-build {:sha sha
+                           (release-build/normalize-build {:sha sha
                                                          :env "production"
                                                          :deployedAt "2026-01-01T00:00:00Z"}
                                                         nil))

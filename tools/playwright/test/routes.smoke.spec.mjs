@@ -147,7 +147,33 @@ test("trade cold startup does not render the static boot loading shell @smoke", 
   );
 });
 
-test("trade footer shows the condensed build badge when the dev build asset is present @smoke", async ({ page }) => {
+const RUNNING_RELEASE = {
+  sha: "a".repeat(40),
+  branch: "main",
+  message: "fix(footer): show how old the release is",
+  env: "prod",
+  region: "global",
+};
+const HOUR_MS = 60 * 60 * 1000;
+
+async function serveReleases(page, { live }) {
+  const running = {
+    ...RUNNING_RELEASE,
+    deployedAt: new Date(Date.now() - 50 * HOUR_MS).toISOString(),
+  };
+  await page.route("**/build-info.json", (route) => route.fulfill({ json: running }));
+  await page.route("**/js/release-route-metadata.*.js", (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `globalThis.HYPEROPEN_BUILD = ${JSON.stringify(running)};`,
+    })
+  );
+  await page.route("**/site-metadata.json", (route) =>
+    route.fulfill({ json: { build: { ...running, ...live } } })
+  );
+}
+
+test("trade footer tells how old the release is and copies its build info @smoke", async ({ page }) => {
   await page.addInitScript(() => {
     globalThis.__copiedBuildInfo = [];
     Object.defineProperty(navigator, "clipboard", {
@@ -160,46 +186,62 @@ test("trade footer shows the condensed build badge when the dev build asset is p
       },
     });
   });
+  await serveReleases(page, { live: {} });
   await visitRoute(page, "/trade");
 
-  const buildId = page.locator("[data-role='footer-build-id']");
-  const tooltip = page.locator("[data-role='footer-build-id-tooltip']");
-  const envPill = page.locator("[data-role='footer-build-env']");
-  const freshness = page.locator("[data-role='footer-build-freshness']");
-  const sha = page.locator("[data-role='footer-build-sha']");
-  const deployed = page.locator("[data-role='footer-build-deployed']");
+  const badge = page.locator("[data-role='footer-build-id']");
+  const popover = page.locator("[data-role='footer-build-popover']");
   const copy = page.locator("[data-role='footer-build-copy']");
-  const commitLink = page.locator("[data-role='footer-build-commit-link']");
 
-  await expect(buildId).toBeVisible();
-  await expect(buildId).toHaveText(/^[0-9a-f]{7}$/);
-  await expect(buildId).not.toHaveAttribute("title", /.+/);
-  await buildId.hover();
-  await expect(tooltip).toBeVisible();
-  await expect(tooltip).toHaveCSS("width", "280px");
-  await expect(envPill).toHaveText(/^(prod|staging|dev)$/);
-  await expect(freshness).toHaveCount(0);
-  await expect(sha).toHaveAttribute("title", /^[0-9a-f]{40}$/);
-  await expect(sha).toHaveCSS("white-space", "nowrap");
-  await expect(deployed).toContainText("DEPLOYED");
-  await expect(deployed).toContainText(/ago|unknown/);
-  await expect(copy).toHaveAttribute("aria-label", "Copy build info");
-  await expect(commitLink).toHaveCount(0);
+  await expect(badge).toHaveText("Released 2d ago");
+  await badge.hover();
+  await expect(popover).toHaveCount(0);
+  await badge.click();
+  await expect(popover).toBeVisible();
+  await expect(page.locator("[data-role='footer-build-title']")).toHaveText(
+    "You're on the latest release"
+  );
+  await expect(page.locator("[data-role='footer-build-message']")).toHaveText(
+    "What changed: Show how old the release is"
+  );
+  await expect(page.locator("[data-role='footer-build-sha']")).toHaveText("Build aaaaaaa");
+  await expect(page.locator("[data-role='footer-build-env']")).toHaveCount(0);
+  await expect(page.locator("[data-role='footer-build-refresh']")).toHaveCount(0);
 
-  const tooltipBox = await tooltip.boundingBox();
+  const popoverBox = await popover.boundingBox();
   const viewport = page.viewportSize();
-  expect(tooltipBox).not.toBeNull();
-  expect(viewport).not.toBeNull();
-  expect(tooltipBox.x).toBeGreaterThanOrEqual(0);
-  expect(tooltipBox.x + tooltipBox.width).toBeLessThanOrEqual(viewport.width);
+  expect(popoverBox.x).toBeGreaterThanOrEqual(0);
+  expect(popoverBox.y).toBeGreaterThanOrEqual(0);
+  expect(popoverBox.x + popoverBox.width).toBeLessThanOrEqual(viewport.width);
 
   await copy.click();
-  await expect(copy).toHaveAttribute("data-copied", "true");
-  await expect
-    .poll(() => page.evaluate(() => globalThis.__copiedBuildInfo?.[0] || ""))
-    .toContain("Build:");
+  await expect(copy).toHaveText("Copied");
+  expect(await page.evaluate(() => globalThis.__copiedBuildInfo[0])).toContain(
+    `Build: ${RUNNING_RELEASE.sha}`
+  );
   await page.keyboard.press("Escape");
-  await expect(tooltip).not.toBeVisible();
+  await expect(popover).toHaveCount(0);
+  await expect(badge).toBeFocused();
+});
+
+test("trade footer offers a refresh when a newer release is out @smoke", async ({ page }) => {
+  await serveReleases(page, {
+    live: { sha: "b".repeat(40), deployedAt: new Date(Date.now() - HOUR_MS).toISOString() },
+  });
+  await visitRoute(page, "/trade");
+
+  const badge = page.locator("[data-role='footer-build-id']");
+  await badge.click();
+  await expect(page.locator("[data-role='footer-build-title']")).toHaveText("A newer release is out");
+  await expect(badge).toHaveText("New release");
+
+  await page.evaluate(() => {
+    globalThis.__beforeRefresh = true;
+  });
+  const reloaded = page.waitForEvent("load");
+  await page.locator("[data-role='footer-build-refresh']").click();
+  await reloaded;
+  expect(await page.evaluate(() => globalThis.__beforeRefresh)).toBeUndefined();
 });
 
 test("trade route exposes score-bearing accessibility hooks @smoke", async ({ page }) => {

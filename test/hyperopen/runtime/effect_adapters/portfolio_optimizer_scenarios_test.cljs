@@ -281,7 +281,10 @@
                     portfolio-optimizer-adapters/*save-scenario-index!*
                     (fn [addr index]
                       (swap! calls conj [:save-index addr index])
-                      (js/Promise.resolve true))]
+                      (js/Promise.resolve true))
+                    portfolio-optimizer-adapters/*dispatch!*
+                    (fn [_store ctx effects]
+                      (swap! calls conj [:dispatch ctx effects]))]
         (-> (portfolio-optimizer-adapters/save-portfolio-optimizer-scenario-effect nil store)
             (.then (fn [record]
                      (is (= "scn_3700" (:id record)))
@@ -298,6 +301,8 @@
                      (is (nil?
                           (get-in @store
                                   [:portfolio :optimizer :scenario-index :by-id "draft-current"])))
+                     (is (= [[:dispatch nil [[:actions/navigate "/portfolio/optimize/scn_3700" {:replace? true}]]]]
+                            (filterv #(= :dispatch (first %)) @calls)))
                      (done)))
             (.catch (async-support/unexpected-error done)))))))
 

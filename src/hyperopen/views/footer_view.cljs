@@ -1,7 +1,8 @@
 (ns hyperopen.views.footer-view
   (:require [hyperopen.config :as app-config]
             [hyperopen.platform :as platform]
-            [hyperopen.views.footer.build-badge :as build-badge]
+            [hyperopen.release.in-flight :as in-flight]
+            [hyperopen.release.page-build :as page-build]
             [hyperopen.views.footer.connection-meter :as connection-meter]
             [hyperopen.views.footer.diagnostics-drawer :as diagnostics-drawer]
             [hyperopen.views.footer.links :as footer-links]
@@ -10,18 +11,6 @@
 
 (def ^:private diagnostics-timeline-limit
   (get-in app-config/config [:diagnostics :timeline-limit]))
-
-(defn- app-build-id
-  []
-  (some-> js/globalThis
-          (aget "HYPEROPEN_BUILD_ID")
-          str))
-
-(defn- app-build
-  [now-ms]
-  (build-badge/normalize-build
-   (some-> js/globalThis (aget "HYPEROPEN_BUILD"))
-   (app-build-id)))
 
 (defn- browser-network-connection
   []
@@ -47,8 +36,9 @@
             {:wall-now-ms now-ms
              :diagnostics-timeline-limit diagnostics-timeline-limit
              :network-hint (browser-network-hint)})
-        diagnostics-open? (:diagnostics-open? vm)
-        footer-z-class (if diagnostics-open? "z-[260]" "z-[170]")]
+        popover-open? (or (:diagnostics-open? vm)
+                          (get-in state [:release :popover-open?]))
+        footer-z-class (if popover-open? "z-[260]" "z-[170]")]
     [:footer {:class ["fixed"
                       "inset-x-0"
                       "bottom-0"
@@ -80,5 +70,7 @@
         (when-let [diagnostics (:diagnostics vm)]
           (diagnostics-drawer/render diagnostics))]
        (footer-links/render {:links (:footer-links vm)
-                             :build (app-build now-ms)
-                             :now-ms now-ms})]]]))
+                             :build (page-build/current)
+                             :now-ms now-ms
+                             :release (:release state)
+                             :sending? (in-flight/sending? state)})]]]))

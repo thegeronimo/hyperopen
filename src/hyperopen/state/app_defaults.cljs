@@ -20,6 +20,7 @@
             [hyperopen.portfolio.actions :as portfolio-actions]
             [hyperopen.portfolio.optimizer.defaults :as portfolio-optimizer-defaults]
             [hyperopen.portfolio.vault-attribution-state :as vault-attribution-state]
+            [hyperopen.release.check :as release-check]
             [hyperopen.surface-modules :as surface-modules]
             [hyperopen.trade-modules :as trade-modules]
             [hyperopen.trading-settings :as trading-settings]
@@ -494,6 +495,7 @@
                   :margin-modal (position-margin/default-modal-state)}
    :margin-rec (margin-rec-state/default-state)
    :pnl-share (pnl-share-actions/default-pnl-share-state)
+   :release release-check/default-release-state
    :hyperevm (hyperevm-balances/default-state)
    :funding-ui {:modal (funding-modal-defaults/default-funding-modal-state)
                 :tooltip {:visible-id nil

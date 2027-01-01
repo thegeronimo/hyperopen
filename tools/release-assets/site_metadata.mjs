@@ -379,6 +379,13 @@ export function buildRouteLoadingShellMarkup(routeMetadata) {
   ].join("\n");
 }
 
+const RELEASE_METADATA_SCRIPT_SRC_PATTERN =
+  /<script\b[^>]*\bsrc=["'](\/js\/release-route-metadata\.[0-9A-Za-z]+\.js)["'][^>]*>/i;
+
+export function extractReleaseMetadataScriptHref(html) {
+  return String(html).match(RELEASE_METADATA_SCRIPT_SRC_PATTERN)?.[1] ?? null;
+}
+
 export function buildReleaseMetadataSyncScript(siteMetadata) {
   const metadataJson = JSON.stringify(siteMetadata, null, 2);
 
