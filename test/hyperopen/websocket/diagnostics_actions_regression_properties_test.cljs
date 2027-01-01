@@ -4,7 +4,7 @@
             [clojure.test.check.generators :as gen]
             [clojure.test.check.properties :as prop :include-macros true]
             [hyperopen.test-support.hiccup :as hiccup]
-            [hyperopen.views.footer.diagnostics-drawer :as diagnostics-drawer]
+            [hyperopen.views.header-view :as header-view]
             [hyperopen.views.l2-orderbook-view :as l2-orderbook-view]
             [hyperopen.views.l2-orderbook.panel :as panel]
             [hyperopen.views.trade-view :as trade-view]
@@ -27,10 +27,12 @@
 
 (defn- saved-flag
   [effects]
-  (when (and (= 1 (count effects))
-             (= :effects/save (ffirst effects))
-             (= flag-path (second (first effects))))
-    (nth (first effects) 2)))
+  (let [[[save-id path value] stored & more] effects]
+    (when (and (= :effects/save save-id)
+               (= flag-path path)
+               (= [:effects/local-storage-set "hyperopen:show-freshness-labels:v1" (str value)] stored)
+               (nil? more))
+      value)))
 
 (deftest toggle-freshness-cues-saves-the-boolean-negation-of-the-stored-flag-property-test
   (let [result (tc/quick-check
@@ -56,24 +58,19 @@
                                            checked)))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
-(deftest diagnostics-freshness-switch-reflects-preference-and-dispatches-toggle-property-test
+(deftest settings-freshness-switch-reflects-preference-and-dispatches-its-negation-property-test
   (let [result (tc/quick-check
                 100
                 (prop/for-all [flag stored-flag-gen]
                   (let [enabled? (and (not= ::absent flag) (boolean flag))
-                        state (-> (state-with-flag flag)
-                                  (assoc-in [:websocket-ui :diagnostics-open?] true)
-                                  (assoc :websocket {:health {:generated-at-ms 1000
-                                                              :transport {:state :connected
-                                                                          :freshness :live}}}))
-                        vm (diagnostics-vm/footer-view-model state {:wall-now-ms 1000})
-                        switch (hiccup/find-first-node (diagnostics-drawer/render (:diagnostics vm))
-                                                       #(= "surface-freshness-toggle"
+                        state (assoc-in (state-with-flag flag) [:header-ui :settings-open?] true)
+                        switch (hiccup/find-first-node (header-view/header-view state)
+                                                       #(= "trading-settings-freshness-labels-row-toggle"
                                                            (:data-role (hiccup/node-attrs %))))
                         attrs (hiccup/node-attrs switch)]
-                    (and (identical? enabled? (get-in vm [:diagnostics :show-surface-freshness-cues?]))
-                         (= (if enabled? "true" "false") (:aria-checked attrs))
-                         (= [[:actions/toggle-show-surface-freshness-cues]] (get-in attrs [:on :click]))))))]
+                    (and (= (if enabled? "true" "false") (:aria-checked attrs))
+                         (= [[:actions/set-show-surface-freshness-cues (not enabled?)]]
+                            (get-in attrs [:on :click]))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (def ^:private coin-gen

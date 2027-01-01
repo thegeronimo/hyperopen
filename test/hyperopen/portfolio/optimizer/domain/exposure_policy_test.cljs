@@ -142,7 +142,17 @@
       (is (= 60.0 (:gross-max axis)))
       (is (nil? level))
       (is (nil? zoom-in-level))
-      (is (nil? zoom-out-level)))))
+      (is (nil? zoom-out-level))))
+  (testing "a policy sitting on the overflow edge keeps that scale despite float noise"
+    (is (< 40 (+ 3.2 (* 0.92 40))) "target + band lands one float step above 40")
+    (is (= {:gross-max 40 :net-extent 40}
+           (:axis (policy/render-axis {:gross-target 40 :net-target -3.2 :net-band-pct 0.92}
+                                      nil)))))
+  (testing "the stored four-decimal rounding also fits the overflow edge, a real excess does not"
+    (is (= 60 (:gross-max (:axis (policy/render-axis {:gross-target 60.0001} nil)))))
+    (is (= 80 (:gross-max (:axis (policy/render-axis {:gross-target 60.001} nil)))))
+    (is (= 40 (:net-extent (:axis (policy/render-axis {:net-target 40.0001} nil)))))
+    (is (= 60 (:net-extent (:axis (policy/render-axis {:net-target 40.001} nil)))))))
 
 (deftest point->targets-honors-the-baked-scale-test
   (let [bounds {:left 0.0 :top 0.0 :width 100.0 :height 100.0}]

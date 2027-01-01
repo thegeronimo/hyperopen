@@ -77,11 +77,16 @@
                (js/Math.abs (or current-net 0.0)))}))
 
 (defn- overflow-axis
-  "Scale for values beyond the largest zoom level (only reachable through the advanced raw
-  fields): round each axis up to the next multiple of 20, and disable zooming."
+  "Scale for values beyond the largest zoom level (advanced raw fields, a wide net or
+  gross band, or a very large current exposure): round each axis up to the next multiple of 20,
+  and disable zooming. A need within `fit-eps` of a multiple still fits it, the same tolerance
+  `fit-level` uses: a drag to the edge puts target + band exactly on the axis, and float noise
+  there must not add another 20."
   [{:keys [gross net]}]
-  {:gross-max (max (:gross-max (peek axis-levels)) (* 20.0 (js/Math.ceil (/ gross 20.0))))
-   :net-extent (max (:net-extent (peek axis-levels)) (* 20.0 (js/Math.ceil (/ net 20.0))))})
+  (let [extent (fn [need largest]
+                 (max largest (* 20.0 (js/Math.ceil (/ (- need fit-eps) 20.0)))))]
+    {:gross-max (extent gross (:gross-max (peek axis-levels)))
+     :net-extent (extent net (:net-extent (peek axis-levels)))}))
 
 (defn fit-level
   "Index of the smallest zoom level whose paired axes contain the policy band and the current

@@ -1,5 +1,6 @@
 import { expect, test } from "../support/guarded_test.mjs";
 import { visitRoute, waitForIdle } from "../support/hyperopen.mjs";
+import { installWsSimulator } from "../support/ws_simulator.mjs";
 
 const SUPPORT_ADDRESS = "0x1111111111111111111111111111111111111111";
 
@@ -146,18 +147,16 @@ test("footer connection diagnostics opens as trader-first popover @smoke", async
       return Math.round(Math.abs((popoverBox?.x || 0) - (triggerBox?.x || 0)));
     })
     .toBeLessThanOrEqual(12);
-  await expect(popover.getByText("Everything is live", { exact: true })).toBeVisible();
-  await expect(popover.getByText("All data is streaming normally.", { exact: true })).toBeVisible();
-  await expect(popover.getByText("Orders", { exact: true })).toBeVisible();
-  await expect(popover.getByText("Market data", { exact: true })).toBeVisible();
-  await expect(popover.getByText("Account", { exact: true })).toBeVisible();
-  await expect(popover.getByRole("switch", { name: "Show freshness labels" })).toBeVisible();
-  await expect(page.locator("[data-role='connection-diagnostics-dev-toggle']")).toHaveAttribute(
-    "aria-expanded",
-    "false"
-  );
-  await expect(popover.getByText(/Score|Penalty|Bars|Build ID|Reveal sensitive|Market projection|Recent flushes|Transport|stream descriptors|raw connection/i)).toHaveCount(0);
+  await expect(popover.getByRole("heading", { name: "Connected", exact: true })).toBeVisible();
+  await expect(popover.getByText("Prices and order book", { exact: true })).toBeVisible();
+  await expect(popover.getByText("Orders and fills", { exact: true })).toBeVisible();
+  await expect(popover.getByText("Balances and positions", { exact: true })).toBeVisible();
+  await expect(popover.getByRole("switch")).toHaveCount(0);
+  await expect(popover.locator("[data-role='connection-diagnostics-reconnect']")).toHaveCount(0);
+  await expect(popover.getByText(/Score|Penalty|Bars|Build ID|Reveal sensitive|Market projection|Recent flushes|Transport|stream descriptors|raw connection|event-driven|auto-recover/i)).toHaveCount(0);
 
+  await expect(popover.getByRole("button", { name: "Copy diagnostics" })).toBeHidden();
+  await popover.getByText("Support details", { exact: true }).click();
   const copyButton = popover.getByRole("button", { name: "Copy diagnostics" });
   await copyButton.click();
   await expect(popover.getByRole("button", { name: /Copied/ })).toBeVisible();
@@ -176,4 +175,133 @@ test("footer connection diagnostics opens as trader-first popover @smoke", async
   await page.locator("[data-role='connection-diagnostics-backdrop']").click({ position: { x: 1, y: 1 } });
   await waitForIdle(page, { quietMs: 150, timeoutMs: 4_000, pollMs: 50 });
   await expect(popover).toHaveCount(0);
+});
+
+function orderBookFrame() {
+  return {
+    channel: "l2Book",
+    data: {
+      coin: "BTC",
+      time: Date.now(),
+      levels: [
+        [{ px: "50000", sz: "1", n: 1 }],
+        [{ px: "50001", sz: "1", n: 1 }]
+      ]
+    }
+  };
+}
+
+test("the footer and panel follow a stale order book and a lost connection @smoke", async ({ page, context }) => {
+  await page.setViewportSize({ width: 1440, height: 560 });
+  const socket = await installWsSimulator(page);
+  await visitRoute(page, "/trade");
+  await expect.poll(() => socket.subscriptions("l2Book").length, { timeout: 20_000 }).toBeGreaterThan(0);
+  socket.push(orderBookFrame());
+
+  const trigger = page.locator("[data-role='footer-connection-meter-button']");
+  const popover = page.locator("[data-role='connection-diagnostics-popover']");
+  const title = popover.locator("[data-role='connection-diagnostics-title']");
+  await expect(trigger).toContainText("Online");
+  await trigger.click();
+  await expect(title).toHaveText("Connected");
+  await popover.getByText("Support details", { exact: true }).click();
+
+  await expect(title).toHaveText(/^Order book is \d+s behind$/, { timeout: 15_000 });
+  await expect(trigger).toContainText("Delayed");
+  await expect(popover.locator("[data-role='connection-diagnostics-problem-feed']")).toContainText("Order book, BTC");
+
+  expect((await popover.boundingBox()).y).toBeGreaterThanOrEqual(0);
+  await popover.locator("[data-role='connection-diagnostics-body']").evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+  });
+  await expect(popover.locator("[data-role='connection-diagnostics-event']").last()).toBeInViewport({ ratio: 1 });
+  await expect(popover.locator("[data-role='connection-diagnostics-reconnect']")).toBeInViewport({ ratio: 1 });
+  await expect(popover.locator("[data-role='connection-diagnostics-close']")).toBeInViewport({ ratio: 1 });
+
+  socket.push(orderBookFrame());
+  await expect(title).toHaveText("Connected");
+  await expect(trigger).toContainText("Online");
+  await expect(popover.getByRole("button", { name: "Copy diagnostics" })).toBeVisible();
+
+  await context.setOffline(true);
+  await expect(title).toHaveText(/^Disconnected/);
+  await expect(trigger).toContainText("Offline");
+  await context.setOffline(false);
+});
+
+function tradeFrame(tid) {
+  return {
+    channel: "trades",
+    data: [{ coin: "BTC", side: "B", px: "50000", sz: "1", time: Date.now(), hash: "0x1", tid }]
+  };
+}
+
+test("a quiet market stays online until a trade shows the order book is late @smoke", async ({ page }) => {
+  const socket = await installWsSimulator(page, { keepaliveMs: 1_000 });
+  await visitRoute(page, "/trade");
+  await expect.poll(() => socket.subscriptions("l2Book").length, { timeout: 20_000 }).toBeGreaterThan(0);
+  await expect.poll(() => socket.subscriptions("trades").length, { timeout: 20_000 }).toBeGreaterThan(0);
+  socket.push(tradeFrame(1));
+  socket.push(orderBookFrame());
+
+  const trigger = page.locator("[data-role='footer-connection-meter-button']");
+  const popover = page.locator("[data-role='connection-diagnostics-popover']");
+  const title = popover.locator("[data-role='connection-diagnostics-title']");
+  const pricesRow = popover.locator("[data-role='connection-diagnostics-row-market_data']");
+  await trigger.click();
+  await expect(title).toHaveText("Connected");
+  const seen = await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const labels = new Set();
+        const read = () => {
+          labels.add(document.querySelector("[data-role='connection-diagnostics-title']")?.textContent);
+          labels.add(document.querySelector("[data-role='footer-connection-meter-button']")?.textContent.trim());
+        };
+        const timer = setInterval(read, 100);
+        setTimeout(() => {
+          clearInterval(timer);
+          resolve([...labels].sort());
+        }, 13_000);
+      })
+  );
+  expect(seen).toEqual(["Connected", "Online"]);
+  await expect(pricesRow).toContainText(/No trades for \d+s/);
+  await expect(popover.locator("[data-role='connection-diagnostics-reconnect']")).toHaveCount(0);
+
+  socket.push(tradeFrame(2));
+  await expect(title).toHaveText(/^Order book is \d+s behind$/, { timeout: 10_000 });
+  await expect(trigger).toContainText("Delayed");
+  socket.push(orderBookFrame());
+  await expect(title).toHaveText("Connected");
+  await expect(trigger).toContainText("Online");
+});
+
+test("a connection that goes silent is reported as a whole @smoke", async ({ page }) => {
+  const socket = await installWsSimulator(page, { keepaliveMs: 600_000 });
+  await visitRoute(page, "/trade");
+  await expect.poll(() => socket.subscriptions("l2Book").length, { timeout: 20_000 }).toBeGreaterThan(0);
+  socket.push(orderBookFrame());
+
+  const popover = page.locator("[data-role='connection-diagnostics-popover']");
+  await page.locator("[data-role='footer-connection-meter-button']").click();
+  await expect(popover.locator("[data-role='connection-diagnostics-title']")).toHaveText(/^No data for \d+s$/, {
+    timeout: 25_000
+  });
+  await expect(page.locator("[data-role='footer-connection-meter-button']")).toContainText("Delayed");
+  await expect(popover.locator("[data-role='connection-diagnostics-row-market_data']")).toContainText("Stopped");
+  await expect(popover.getByText(/still connected|No problems/)).toHaveCount(0);
+});
+
+test("freshness labels are a saved setting in the settings menu @smoke", async ({ page }) => {
+  await visitRoute(page, "/trade");
+  const toggle = page.locator("[data-role='trading-settings-freshness-labels-row-toggle']");
+  await page.locator("[data-role='header-settings-button']").click();
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+
+  await visitRoute(page, "/trade");
+  await page.locator("[data-role='header-settings-button']").click();
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
 });

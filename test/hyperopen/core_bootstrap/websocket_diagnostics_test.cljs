@@ -34,14 +34,18 @@
                                                                   :transport {:state :connected}}}})))
   (is (= [[:effects/copy-websocket-diagnostics]]
          (core/ws-diagnostics-copy {})))
-  (is (= [[:effects/save [:websocket-ui :show-surface-freshness-cues?] true]]
+  (is (= [[:effects/save [:websocket-ui :show-surface-freshness-cues?] true]
+          [:effects/local-storage-set "hyperopen:show-freshness-labels:v1" "true"]]
          (core/set-show-surface-freshness-cues {} true)))
-  (is (= [[:effects/save [:websocket-ui :show-surface-freshness-cues?] false]]
+  (is (= [[:effects/save [:websocket-ui :show-surface-freshness-cues?] false]
+          [:effects/local-storage-set "hyperopen:show-freshness-labels:v1" "false"]]
          (core/set-show-surface-freshness-cues {} nil)))
-  (is (= [[:effects/save [:websocket-ui :show-surface-freshness-cues?] true]]
+  (is (= [[:effects/save [:websocket-ui :show-surface-freshness-cues?] true]
+          [:effects/local-storage-set "hyperopen:show-freshness-labels:v1" "true"]]
          (core/toggle-show-surface-freshness-cues
            {:websocket-ui {:show-surface-freshness-cues? false}})))
-  (is (= [[:effects/save [:websocket-ui :show-surface-freshness-cues?] false]]
+  (is (= [[:effects/save [:websocket-ui :show-surface-freshness-cues?] false]
+          [:effects/local-storage-set "hyperopen:show-freshness-labels:v1" "false"]]
          (core/toggle-show-surface-freshness-cues
            {:websocket-ui {:show-surface-freshness-cues? true}})))
   (is (= [[:effects/ws-reset-subscriptions {:group :market_data :source :manual}]]

@@ -104,12 +104,6 @@
                      (= "true" (get-in % [1 :data-active])))
                view))
 
-(defn- find-surface-freshness-toggle [view]
-  (find-node #(and (vector? %)
-                   (= "surface-freshness-toggle"
-                      (get-in % [1 :data-role])))
-             view))
-
 (defn- find-node-by-data-role
   [node data-role]
   (find-node #(and (vector? %)
@@ -326,19 +320,10 @@
     (is (> (meter-active-bar-count slight-view)
            (meter-active-bar-count severe-view)))))
 
-(deftest diagnostics-popover-renders-surface-freshness-toggle-test
-  (let [off-view (footer-view/footer-view (base-state))
-        off-toggle (find-surface-freshness-toggle off-view)
-        on-view (footer-view/footer-view (-> (base-state)
-                                             (assoc-in [:websocket-ui :diagnostics-open?] true)
-                                             (assoc-in [:websocket-ui :show-surface-freshness-cues?] true)))
-        on-toggle (find-surface-freshness-toggle on-view)]
-    (is (nil? off-toggle))
-    (is (some? on-toggle))
-    (is (= "switch" (get-in on-toggle [1 :role])))
-    (is (= "true" (get-in on-toggle [1 :aria-checked])))
-    (is (= [[:actions/toggle-show-surface-freshness-cues]]
-           (get-in on-toggle [1 :on :click])))))
+(deftest diagnostics-popover-leaves-display-settings-to-the-settings-menu-test
+  (let [view (footer-view/footer-view (assoc-in (base-state) [:websocket-ui :diagnostics-open?] true))]
+    (is (nil? (find-node #(and (vector? %) (= "switch" (get-in % [1 :role]))) view)))
+    (is (not (str/includes? (node-text view) "Show freshness labels")))))
 
 (deftest footer-renders-mobile-bottom-nav-actions-test
   (let [view (footer-view/footer-view (assoc (base-state)
@@ -410,67 +395,82 @@
     (is (= [[:actions/close-ws-diagnostics]]
            (get-in backdrop [1 :on :click])))))
 
-(deftest diagnostics-popover-prioritizes-trader-comprehension-test
-  (let [view (footer-view/footer-view (assoc-in (base-state) [:websocket-ui :diagnostics-open?] true))
-        text (node-text view)]
-    (is (str/includes? text "Everything is live"))
-    (is (str/includes? text "All data is streaming normally."))
-    (is (str/includes? text "Orders"))
-    (is (str/includes? text "Market data"))
-    (is (str/includes? text "Account"))
-    (is (str/includes? text "Show freshness labels"))
-    (is (str/includes? text "Developer details"))
-    (is (not (str/includes? text "Build id")))
-    (is (not (str/includes? text "Reveal sensitive")))
-    (is (not (str/includes? text "Market projection")))
-    (is (not (str/includes? text "Recent flushes")))
-    (is (not (str/includes? text "Transport")))))
+(defn- open-panel
+  [state]
+  (find-node-by-data-role (footer-view/footer-view
+                           (assoc-in state [:websocket-ui :diagnostics-open?] true))
+                          "connection-diagnostics-popover"))
 
-(deftest diagnostics-popover-stream-ages-update-from-snapshot-test
-  (let [view-a (footer-view/footer-view (-> (base-state)
-                                            (assoc-in [:websocket-ui :diagnostics-open?] true)
-                                            (assoc-in [:websocket :health :streams ["trades" "BTC" nil nil nil] :last-payload-at-ms] 5000)))
-        view-b (footer-view/footer-view (-> (base-state)
-                                            (assoc-in [:websocket-ui :diagnostics-open?] true)
-                                            (assoc-in [:websocket :health :generated-at-ms] 11000)
-                                            (assoc-in [:websocket :health :streams ["trades" "BTC" nil nil nil] :last-payload-at-ms] 5000)))
-        text-a (node-text view-a)
-        text-b (node-text view-b)]
-    (is (str/includes? text-a "5s"))
-    (is (str/includes? text-b "6s"))
-    (is (not (str/includes? text-a "Threshold")))))
+(defn- before-support-details
+  [panel]
+  (str/join " " (take-while #(not= "Support details" %) (collect-strings panel))))
 
-(deftest diagnostics-developer-details-remains-compact-preview-test
-  (let [many-events (mapv (fn [idx]
-                            {:event (if (even? idx) :connected :gap-detected)
-                             :at-ms (* 100 idx)
-                             :details {:idx idx}})
-                          (range 10))
-        many-streams (into {}
-                           (map (fn [idx]
-                                  [["trades" (str "COIN" idx) nil nil nil]
-                                   {:group :market_data
-                                    :topic "trades"
-                                    :subscribed? true
-                                    :status :live
-                                    :last-payload-at-ms idx
-                                    :stale-threshold-ms 10000
-                                    :descriptor {:type "trades"
-                                                 :coin (str "COIN" idx)}
-                                    :message-count idx}]))
-                           (range 12))
-        view (footer-view/footer-view
-              (-> (base-state)
-                  (assoc-in [:websocket-ui :diagnostics-open?] true)
-                  (assoc-in [:websocket :health :groups :market_data :worst-status] :delayed)
-                  (assoc-in [:websocket-ui :diagnostics-timeline] many-events)
-                  (assoc-in [:websocket :health :streams] many-streams)))
-        text (node-text view)]
-    (is (= 3 (count-nodes-by-data-role view "connection-diagnostics-dev-event")))
-    (is (= 5 (count-nodes-by-data-role view "connection-diagnostics-dev-stream")))
-    (is (str/includes? text "Recent events"))
-    (is (str/includes? text "Streams (12)"))
-    (is (not (str/includes? text "COIN9")))))
+(deftest diagnostics-popover-answers-the-trader-before-support-details-test
+  (let [text (before-support-details (open-panel (base-state)))]
+    (is (str/includes? text "Connected"))
+    (is (str/includes? text "Prices and order book"))
+    (is (str/includes? text "Orders and fills"))
+    (is (str/includes? text "Balances and positions"))
+    (is (not (str/includes? text "Copy diagnostics")))
+    (is (not (str/includes? text "Reconnect")))))
+
+(deftest diagnostics-popover-keeps-problem-and-reconnect-above-the-scrolling-body-test
+  (let [panel (open-panel (-> (base-state)
+                              (assoc-in [:websocket :health :transport :state] :disconnected)
+                              (assoc-in [:websocket :health :transport :freshness] :offline)))
+        body (find-node-by-data-role panel "connection-diagnostics-body")]
+    (is (some? (find-node-by-data-role panel "connection-diagnostics-reconnect")))
+    (is (some? (find-node-by-data-role panel "connection-diagnostics-close")))
+    (is (nil? (find-node-by-data-role body "connection-diagnostics-reconnect")))
+    (is (nil? (find-node-by-data-role body "connection-diagnostics-title")))
+    (is (some? (find-node-by-data-role body "connection-diagnostics-support")))))
+
+(deftest support-details-stay-closed-whatever-the-connection-state-test
+  (doseq [transport [{} {:state :disconnected :freshness :offline}]
+          market-status [:live :delayed]]
+    (let [details (find-node-by-data-role
+                   (open-panel (-> (base-state)
+                                   (update-in [:websocket :health :transport] merge transport)
+                                   (assoc-in [:websocket :health :groups :market_data :worst-status] market-status)))
+                   "connection-diagnostics-support")]
+      (is (= :details (first details)))
+      (is (not (contains? (second details) :open))))))
+
+(deftest diagnostics-popover-data-age-updates-from-snapshot-test
+  (let [text-at (fn [generated-at-ms]
+                  (node-text (open-panel (assoc-in (base-state)
+                                                   [:websocket :health :generated-at-ms]
+                                                   generated-at-ms))))]
+    (is (str/includes? (text-at 10000) "Updated 5s ago"))
+    (is (str/includes? (text-at 11000) "Updated 6s ago"))))
+
+(deftest support-details-list-problem-feeds-instead-of-the-first-few-test
+  (let [streams (into {}
+                      (map (fn [idx]
+                             (let [delayed? (= 11 idx)]
+                               [["trades" (str "COIN" idx) nil nil nil]
+                                {:group :market_data
+                                 :topic "trades"
+                                 :subscribed? true
+                                 :status (if delayed? :delayed :live)
+                                 :last-payload-at-ms (if delayed? 0 9900)
+                                 :stale-threshold-ms 5000
+                                 :descriptor {:type "trades"
+                                              :coin (str "COIN" idx)}}])))
+                      (range 12))
+        panel (open-panel
+               (-> (base-state)
+                   (assoc-in [:websocket :health :groups :market_data :worst-status] :delayed)
+                   (assoc-in [:websocket-ui :diagnostics-timeline]
+                             (mapv (fn [idx] {:event :connected :at-ms (* 100 idx)}) (range 10)))
+                   (assoc-in [:websocket :health :streams] streams)))
+        text (node-text panel)]
+    (is (= 3 (count-nodes-by-data-role panel "connection-diagnostics-event")))
+    (is (= 1 (count-nodes-by-data-role panel "connection-diagnostics-problem-feed")))
+    (is (str/includes? text "Needs attention"))
+    (is (str/includes? text "Trades, COIN11"))
+    (is (str/includes? text "11 other feeds"))
+    (is (not (str/includes? text "COIN3")))))
 
 (deftest diagnostics-actions-dispatch-correct-events-test
   (let [view (footer-view/footer-view (-> (base-state)
@@ -492,22 +492,20 @@
     (is (not (str/includes? (node-text view) "Reset Orders streams")))
     (is (not (str/includes? (node-text view) "Reset all streams")))))
 
-(deftest diagnostics-masks-addresses-by-default-test
+(deftest diagnostics-never-renders-addresses-test
   (let [address "0x1234567890abcdef1234567890abcdef12345678"
-        view (footer-view/footer-view
-               (-> (base-state)
-                   (assoc-in [:websocket-ui :diagnostics-open?] true)
-                   (assoc-in [:websocket :health :streams ["openOrders" nil address nil nil]]
-                             {:group :orders_oms
-                              :topic "openOrders"
-                              :status :n-a
-                              :last-payload-at-ms 9500
-                              :stale-threshold-ms nil
-                              :descriptor {:type "openOrders"
-                                           :user address}})))
-        text (node-text view)]
-    (is (not (str/includes? text address)))
-    (is (str/includes? text "0x1234...45678"))))
+        panel (open-panel (assoc-in (base-state)
+                                    [:websocket :health :streams ["openOrders" nil address nil nil]]
+                                    {:group :orders_oms
+                                     :topic "openOrders"
+                                     :subscribed? true
+                                     :status :n-a
+                                     :last-payload-at-ms 9500
+                                     :stale-threshold-ms nil
+                                     :descriptor {:type "openOrders"
+                                                  :user address}}))]
+    (is (str/includes? (node-text panel) "Updated <1s ago"))
+    (is (not (str/includes? (pr-str panel) address)))))
 
 (deftest diagnostics-does-not-render-sensitive-reveal-toggle-test
   (let [view (footer-view/footer-view (assoc-in (base-state) [:websocket-ui :diagnostics-open?] true))
@@ -517,17 +515,10 @@
                               view)]
     (is (nil? reveal-btn))))
 
-(deftest diagnostics-event-driven-status-uses-trader-language-test
-  (let [view (footer-view/footer-view (assoc-in (base-state) [:websocket-ui :diagnostics-open?] true))
-        chip (find-node #(and (vector? %)
-                              (= :span (first %))
-                              (str/includes? (node-text %) "Live"))
-                        view)
-        classes (set (class-values (get-in chip [1 :class])))]
-    (is (some? chip))
-    (is (contains? classes "hx-group-chip"))
-    (is (str/includes? (node-text view) "Updates on activity"))
-    (is (not (str/includes? (node-text view) "EVENT-DRIVEN")))))
+(deftest diagnostics-popover-shows-data-age-instead-of-status-jargon-test
+  (let [text (str/lower-case (node-text (open-panel (base-state))))]
+    (doseq [jargon ["event-driven" "waiting" "live" "updates on activity" "reset count" "auto-recover"]]
+      (is (not (str/includes? text jargon)) jargon))))
 
 (deftest reconnect-button-disabled-when-reconnecting-or-cooldown-active-test
   (let [reconnecting-view (footer-view/footer-view
@@ -577,7 +568,7 @@
         reconnect-btn (find-node-by-data-role view "connection-diagnostics-reconnect")
         spinner (find-node-by-data-role reconnect-btn "connection-diagnostics-reconnect-spinner")]
     (is (str/includes? text "Reconnecting"))
-    (is (str/includes? text "Your open orders are safe on the exchange"))
+    (is (str/includes? text "out of date until this finishes"))
     (is (true? (get-in reconnect-btn [1 :disabled])))
     (is (some? spinner))))
 

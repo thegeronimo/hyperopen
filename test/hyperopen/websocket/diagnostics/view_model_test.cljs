@@ -56,95 +56,74 @@
                                           :at-ms 1699999999800
                                           :details {:user address}}]}})
 
-(deftest footer-view-model-satisfies-schema-and-masks-sensitive-values-test
+(deftest footer-view-model-satisfies-schema-and-omits-addresses-test
   (let [vm (diagnostics-vm/footer-view-model
             (base-state)
-            {:app-version "0.1.0"
-             :build-id "build-123"
-             :wall-now-ms 1700000001000
+            {:wall-now-ms 1700000001000
              :diagnostics-timeline-limit 10
              :network-hint {:effective-type "3g"
                             :rtt 450
                             :downlink 0.7
-                            :save-data? false}})
-        stream-row (get-in vm [:diagnostics :stream-groups 0 :streams 0])
-        timeline-row (get-in vm [:diagnostics :timeline 0])]
+                            :save-data? false}})]
     (is (s/valid? ::diagnostics-schema/footer-vm vm))
-    (is (not (.includes (:stream-key-text stream-row) address)))
-    (is (.includes (:stream-key-text stream-row) "0x1234...45678"))
-    (is (not (.includes (:details-text timeline-row) address)))
-    (is (.includes (:details-text timeline-row) "0x1234...45678"))))
+    (is (= "Connected" (get-in vm [:diagnostics :support :events 0 :label])))
+    (is (not (.includes (pr-str vm) address)))))
 
 (deftest footer-view-model-surfaces-info-rate-limit-test
   (let [vm (diagnostics-vm/footer-view-model
             (assoc-in (base-state) [:websocket-ui :info-rate-limit]
                       {:count 2 :until-ms 1700000005000 :last-at-ms 1700000000500})
-            {:app-version "0.1.0"
-             :build-id "build-123"
-             :wall-now-ms 1700000001000
+            {:wall-now-ms 1700000001000
              :diagnostics-timeline-limit 10})
         diagnostics (:diagnostics vm)
         rate-limit (:rate-limit diagnostics)
-        counter-labels (mapv :label (:counter-rows diagnostics))]
+        counter-labels (mapv :label (get-in diagnostics [:support :counters]))]
     (is (s/valid? ::diagnostics-schema/footer-vm vm))
     (is (true? (:active? rate-limit)))
     (is (= 2 (:count rate-limit)))
     (is (= 4 (:retry-in-seconds rate-limit)))
-    (is (some #{"Rate-limited (info)"} counter-labels))))
+    (is (some #{"Rate limits hit"} counter-labels))))
 
 (deftest footer-view-model-omits-info-rate-limit-when-never-throttled-test
   (let [vm (diagnostics-vm/footer-view-model
             (base-state)
-            {:app-version "0.1.0"
-             :build-id "build-123"
-             :wall-now-ms 1700000001000
+            {:wall-now-ms 1700000001000
              :diagnostics-timeline-limit 10})
         diagnostics (:diagnostics vm)
-        counter-labels (mapv :label (:counter-rows diagnostics))]
+        counter-labels (mapv :label (get-in diagnostics [:support :counters]))]
     (is (nil? (:rate-limit diagnostics)))
-    (is (not (some #{"Rate-limited (info)"} counter-labels)))))
+    (is (not (some #{"Rate limits hit"} counter-labels)))))
 
 (deftest footer-view-model-hides-market-projection-from-visible-diagnostics-test
   (let [vm (diagnostics-vm/footer-view-model
             (base-state)
-            {:app-version "0.1.0"
-             :build-id "build-123"
-             :wall-now-ms 1700000001000
+            {:wall-now-ms 1700000001000
              :diagnostics-timeline-limit 10})]
     (is (not (contains? (:diagnostics vm) :market-projection)))))
 
-(deftest footer-view-model-builds-trader-first-diagnostics-popover-test
+(deftest footer-and-panel-agree-when-the-connection-drops-test
   (let [vm (diagnostics-vm/footer-view-model
-            (-> (base-state)
-                (assoc-in [:websocket :health :generated-at-ms] 1700000008000)
-                (assoc-in [:websocket :health :groups :market_data :worst-status] :delayed)
-                (assoc-in [:websocket :health :streams ["l2Book" "BTC" nil nil nil]]
-                          {:group :market_data
-                           :topic "l2Book"
-                           :subscribed? true
-                           :status :delayed
-                           :last-payload-at-ms 1700000004800
-                           :stale-threshold-ms 10000
-                           :descriptor {:type "l2Book" :coin "BTC"}}))
-            {:app-version "0.1.0"
-             :build-id "build-123"
-             :wall-now-ms 1700000009000
-             :diagnostics-timeline-limit 10})
-        diagnostics (:diagnostics vm)
-        market-group (second (:groups diagnostics))
-        stream-preview (first (:stream-groups diagnostics))
-        market-stream (->> (:streams stream-preview)
-                           (filter #(= "Order book" (:display-topic %)))
-                           first)]
-    (is (= :delayed (:state diagnostics)))
-    (is (= "Market data is behind" (:title diagnostics)))
-    (is (= "Market data" (:label market-group)))
-    (is (= "Delayed" (:status-label market-group)))
-    (is (= "Order book is 3s behind" (:detail market-group)))
-    (is (= "Streams" (:title stream-preview)))
-    (is (= "Order book" (:display-topic market-stream)))
-    (is (= "BTC" (:stream-key-text market-stream)))
-    (is (true? (:developer-open? diagnostics)))
-    (is (not (contains? diagnostics :summary-rows)))
-    (is (not (contains? diagnostics :transport-rows)))
-    (is (not (contains? diagnostics :market-projection)))))
+            (update-in (base-state) [:websocket :health :transport] merge
+                       {:state :disconnected
+                        :freshness :offline
+                        :last-recv-at-ms 1699999980000})
+            {:wall-now-ms 1700000001000})]
+    (is (= "Offline" (get-in vm [:connection-meter :label])))
+    (is (= :offline (get-in vm [:diagnostics :state])))
+    (is (= "Disconnected for 20s" (get-in vm [:diagnostics :title])))))
+
+(deftest open-order-safety-setting-reaches-the-disconnected-panel-test
+  (let [disconnected (update-in (base-state) [:websocket :health :transport] merge
+                                {:state :disconnected
+                                 :freshness :offline
+                                 :last-recv-at-ms 1699999980000})]
+    (doseq [[settings warned?] [[nil false]
+                                [{:open-order-safety-mode :off} false]
+                                [{:open-order-safety-mode :strict} true]
+                                [{:open-order-safety-mode :extended} true]]]
+      (let [reason (get-in (diagnostics-vm/footer-view-model
+                            (assoc disconnected :trading-settings settings)
+                            {:wall-now-ms 1700000001000})
+                           [:diagnostics :reason])]
+        (is (= warned? (.includes reason "Open order safety may cancel your open orders"))
+            (pr-str settings))))))

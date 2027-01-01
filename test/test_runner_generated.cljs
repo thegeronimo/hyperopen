@@ -1645,6 +1645,7 @@
             [hyperopen.websocket.diagnostics-runtime-test]
             [hyperopen.websocket.diagnostics-sanitize-test]
             [hyperopen.websocket.diagnostics.catalog-test]
+            [hyperopen.websocket.diagnostics.panel-model-test]
             [hyperopen.websocket.diagnostics.policy-test]
             [hyperopen.websocket.diagnostics.view-model-regression-properties-test]
             [hyperopen.websocket.diagnostics.view-model-test]
@@ -3349,6 +3350,7 @@
              'hyperopen.websocket.diagnostics-runtime-test
              'hyperopen.websocket.diagnostics-sanitize-test
              'hyperopen.websocket.diagnostics.catalog-test
+             'hyperopen.websocket.diagnostics.panel-model-test
              'hyperopen.websocket.diagnostics.policy-test
              'hyperopen.websocket.diagnostics.view-model-regression-properties-test
              'hyperopen.websocket.diagnostics.view-model-test
