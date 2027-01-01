@@ -185,6 +185,40 @@
         (set! (.-document js/globalThis) original-document)
         (set! (.-getComputedStyle js/globalThis) original-get-computed-style)))))
 
+(deftest dialog-focus-on-render-with-yield-focus-refocuses-only-when-focus-is-lost-test
+  (let [original-document (.-document js/globalThis)
+        original-get-computed-style (.-getComputedStyle js/globalThis)
+        document #js {}
+        body-node (:node (make-focus-node document))
+        outside-node (:node (make-focus-node document))
+        first-focusable (make-focus-node document)
+        second-focusable (make-focus-node document)
+        {:keys [node]} (make-dialog-node document [(:node first-focusable)
+                                                   (:node second-focusable)])
+        on-render (dialog-focus/dialog-focus-on-render {:yield-focus? true})
+        active-after-update (fn [active-element]
+                              (set! (.-activeElement document) active-element)
+                              (on-render {:replicant/life-cycle :replicant.life-cycle/update
+                                          :replicant/node node
+                                          :replicant/memory {}
+                                          :replicant/remember identity})
+                              (.-activeElement document))]
+    (set! (.-body document) body-node)
+    (set! (.-document js/globalThis) document)
+    (set! (.-getComputedStyle js/globalThis)
+          (fn [_node]
+            #js {:display "block"
+                 :visibility "visible"}))
+    (try
+      (with-redefs [platform/queue-microtask! (fn [f] (f))]
+        (is (= outside-node (active-after-update outside-node)))
+        (is (= (:node second-focusable) (active-after-update (:node second-focusable))))
+        (is (= (:node first-focusable) (active-after-update body-node)))
+        (is (= (:node first-focusable) (active-after-update nil))))
+      (finally
+        (set! (.-document js/globalThis) original-document)
+        (set! (.-getComputedStyle js/globalThis) original-get-computed-style)))))
+
 (deftest dialog-focus-on-render-restores-focus-via-selector-when-opener-is-replaced-test
   (let [original-document (.-document js/globalThis)
         original-get-computed-style (.-getComputedStyle js/globalThis)

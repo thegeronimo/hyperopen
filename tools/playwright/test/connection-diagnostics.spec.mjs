@@ -165,7 +165,6 @@ test("footer connection diagnostics opens as trader-first popover @smoke", async
   expect(copiedPayload.streams.some((stream) => stream.descriptor)).toBe(true);
   expect(JSON.stringify(copiedPayload)).not.toContain(SUPPORT_ADDRESS);
 
-  await popover.focus();
   await page.keyboard.press("Escape");
   await waitForIdle(page, { quietMs: 150, timeoutMs: 4_000, pollMs: 50 });
   await expect(popover).toHaveCount(0);
@@ -175,6 +174,105 @@ test("footer connection diagnostics opens as trader-first popover @smoke", async
   await page.locator("[data-role='connection-diagnostics-backdrop']").click({ position: { x: 1, y: 1 } });
   await waitForIdle(page, { quietMs: 150, timeoutMs: 4_000, pollMs: 50 });
   await expect(popover).toHaveCount(0);
+});
+
+test("the connection panel takes keyboard focus and gives it back @smoke", async ({ page }) => {
+  const socket = await installWsSimulator(page, { keepaliveMs: 1_000 });
+  await visitRoute(page, "/trade");
+  await expect.poll(() => socket.subscriptions("l2Book").length, { timeout: 20_000 }).toBeGreaterThan(0);
+  socket.push(orderBookFrame());
+
+  const trigger = page.locator("[data-role='footer-connection-meter-button']");
+  const popover = page.locator("[data-role='connection-diagnostics-popover']");
+  const close = popover.locator("[data-role='connection-diagnostics-close']");
+  const support = popover.locator("[data-role='connection-diagnostics-support-toggle']");
+  const copy = popover.locator("[data-role='connection-diagnostics-support'] button");
+  await expect(trigger).toContainText("Online");
+
+  await trigger.click();
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(popover).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  socket.push(orderBookFrame());
+  await page.keyboard.press("Enter");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(support).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(support).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(copy).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(copy).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(popover).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  await trigger.click();
+  await popover.locator("[data-role='connection-diagnostics-row-market_data']").click();
+  await page.keyboard.press("Escape");
+  await expect(popover).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  await trigger.click();
+  await expect(popover).toBeVisible();
+  await page.locator("[data-role='connection-diagnostics-backdrop']").click({ position: { x: 1, y: 1 } });
+  await expect(popover).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  await expect(trigger).toContainText("Delayed", { timeout: 20_000 });
+  await page.keyboard.press("Enter");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(popover.locator("[data-role='connection-diagnostics-reconnect']")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(popover).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
+
+test("the connection panel leaves the asset search shortcut alone @smoke", async ({ page }) => {
+  const socket = await installWsSimulator(page, { keepaliveMs: 1_000 });
+  await visitRoute(page, "/trade");
+  await expect.poll(() => socket.subscriptions("l2Book").length, { timeout: 20_000 }).toBeGreaterThan(0);
+  socket.push(orderBookFrame());
+
+  const popover = page.locator("[data-role='connection-diagnostics-popover']");
+  const prices = popover.locator("[data-role='connection-diagnostics-row-market_data']");
+  const search = page.getByRole("textbox", { name: "Search assets" });
+  await page.locator("[data-role='footer-connection-meter-button']").click();
+  await expect(popover.locator("[data-role='connection-diagnostics-close']")).toBeFocused();
+
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(search).toBeFocused();
+  await page.keyboard.type("SO");
+  const seen = await prices.innerText();
+  await expect.poll(() => prices.innerText(), { timeout: 10_000 }).not.toBe(seen);
+  await page.keyboard.type("L");
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("SOL");
+});
+
+test("keyboard users can read diagnostics that could not be copied @smoke", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: () => Promise.reject(new Error("blocked")) }
+    });
+  });
+  await visitRoute(page, "/trade");
+  const popover = page.locator("[data-role='connection-diagnostics-popover']");
+  await page.locator("[data-role='footer-connection-meter-button']").click();
+  await popover.getByText("Support details", { exact: true }).click();
+  await popover.getByRole("button", { name: "Copy diagnostics" }).click();
+  const fallback = popover.locator("pre");
+  await expect(fallback).toContainText("{");
+  await page.keyboard.press("Tab");
+  await expect(fallback).toBeFocused();
 });
 
 function orderBookFrame() {

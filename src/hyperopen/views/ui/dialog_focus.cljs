@@ -34,6 +34,11 @@
   []
   (some-> js/globalThis .-document .-activeElement))
 
+(defn- focus-lost?
+  [active-element]
+  (or (nil? active-element)
+      (= active-element (.-body js/document))))
+
 (defn- contained-by?
   [parent child]
   (and parent
@@ -90,8 +95,11 @@
           (focus-node! first-focusable))))))
 
 (defn dialog-focus-on-render
+  "Render hook that moves focus into a dialog and keeps Tab inside it.
+   On later renders it takes focus back from the rest of the page. With
+   `:yield-focus?` it does so only when nothing else holds focus."
   ([] (dialog-focus-on-render {}))
-  ([{:keys [restore-selector]}]
+  ([{:keys [restore-selector yield-focus?]}]
    (fn [{:keys [:replicant/life-cycle :replicant/node :replicant/memory :replicant/remember]}]
      (case life-cycle
        :replicant.life-cycle/mount
@@ -114,9 +122,12 @@
 
        :replicant.life-cycle/update
        (do
-         (when-not (contained-by? node (document-active-element))
-           (focus-node! (or (first (focusable-nodes node))
-                            node)))
+         (let [active-element (document-active-element)]
+           (when (if yield-focus?
+                   (focus-lost? active-element)
+                   (not (contained-by? node active-element)))
+             (focus-node! (or (first (focusable-nodes node))
+                              node))))
          (remember memory))
 
        :replicant.life-cycle/unmount

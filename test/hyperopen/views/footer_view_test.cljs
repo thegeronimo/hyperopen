@@ -389,6 +389,9 @@
     (is (= :div (first popover)))
     (is (= "dialog" (get-in popover [1 :role])))
     (is (= "Connection status" (get-in popover [1 :aria-label])))
+    (is (fn? (get-in popover [1 :replicant/on-render])))
+    (is (= "0" (get-in (find-node-by-data-role popover "connection-diagnostics-support-toggle")
+                       [1 :tabindex])))
     (is (= [[:actions/handle-ws-diagnostics-keydown [:event/key]]]
            (get-in popover [1 :on :keydown])))
     (is (some? backdrop))
@@ -556,7 +559,9 @@
                             view)]
     (is (str/includes? (node-text copy-btn) "✓"))
     (is (str/includes? error-text "Couldn't access clipboard. Copy the redacted JSON below."))
-    (is (str/includes? error-text "{\"redacted\":true}"))))
+    (is (str/includes? error-text "{\"redacted\":true}"))
+    (is (= "0" (get-in (find-node #(and (vector? %) (= :pre (first %))) error-view)
+                       [1 :tabindex])))))
 
 (deftest diagnostics-reconnecting-copy-and-reconnect-buttons-show-loading-state-test
   (let [view (footer-view/footer-view

@@ -14,11 +14,13 @@
          (core/toggle-ws-diagnostics {:websocket-ui {:diagnostics-open? false}})))
   (is (= [[:effects/save-many [[[:websocket-ui :diagnostics-open?] false]
                                [[:websocket-ui :reveal-sensitive?] false]
-                               [[:websocket-ui :copy-status] nil]]]]
+                               [[:websocket-ui :copy-status] nil]]]
+          [:effects/restore-dialog-focus]]
          (core/toggle-ws-diagnostics {:websocket-ui {:diagnostics-open? true}})))
   (is (= [[:effects/save-many [[[:websocket-ui :diagnostics-open?] false]
                                [[:websocket-ui :reveal-sensitive?] false]
-                               [[:websocket-ui :copy-status] nil]]]]
+                               [[:websocket-ui :copy-status] nil]]]
+          [:effects/restore-dialog-focus]]
          (core/close-ws-diagnostics {})))
   (is (= [[:effects/save [:websocket-ui :reveal-sensitive?] false]]
          (core/toggle-ws-diagnostics-sensitive {:websocket-ui {:reveal-sensitive? true}})))
@@ -27,6 +29,7 @@
   (is (= [[:effects/save-many [[[:websocket-ui :diagnostics-open?] false]
                                [[:websocket-ui :reveal-sensitive?] false]
                                [[:websocket-ui :copy-status] nil]]]
+          [:effects/restore-dialog-focus]
           [:effects/save [:websocket-ui :reconnect-cooldown-until-ms] 7000]
           [:effects/reconnect-websocket]]
          (core/ws-diagnostics-reconnect-now {:websocket-ui {:diagnostics-open? true}

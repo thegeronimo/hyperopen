@@ -1,4 +1,10 @@
-(ns hyperopen.views.footer.diagnostics-drawer)
+(ns hyperopen.views.footer.diagnostics-drawer
+  (:require [hyperopen.views.ui.dialog-focus :as dialog-focus]))
+
+(def ^:private focus-on-render
+  (dialog-focus/dialog-focus-on-render
+   {:restore-selector "[data-role='footer-connection-meter-button']"
+    :yield-focus? true}))
 
 (def ^:private banner-tone-classes
   {:warning ["border-warning/40" "bg-warning/10" "text-warning"]
@@ -124,7 +130,7 @@
     [:div {:class ["hx-copy-error"]}
      [:div (:message copy-status)]
      (when-let [fallback-json (:fallback-json copy-status)]
-       [:pre fallback-json])]))
+       [:pre {:tabindex "0"} fallback-json])]))
 
 (defn- muted-rows
   [data-role rows]
@@ -138,6 +144,7 @@
     [:details {:class ["hx-support"]
                :data-role "connection-diagnostics-support"}
      [:summary {:class ["hx-support-head"]
+                :tabindex "0"
                 :data-role "connection-diagnostics-support-toggle"}
       [:span "Support details"]
       (icon-chevron)]
@@ -199,9 +206,9 @@
    [:div {:class ["hx-pop"]
           :role "dialog"
           :aria-label "Connection status"
-          :tabindex "0"
-          :autofocus true
+          :tabindex "-1"
           :data-role "connection-diagnostics-popover"
+          :replicant/on-render focus-on-render
           :on {:keydown [[:actions/handle-ws-diagnostics-keydown [:event/key]]]}}
     (panel-head diagnostics)
     [:div {:class ["hx-pop-body"]

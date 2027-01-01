@@ -28,6 +28,7 @@
       (is (= [[:effects/save-many [[[:websocket-ui :diagnostics-open?] false]
                                    [[:websocket-ui :reveal-sensitive?] false]
                                    [[:websocket-ui :copy-status] nil]]]
+              [:effects/restore-dialog-focus]
               [:effects/save [:websocket-ui :reconnect-cooldown-until-ms] 10000]
               [:effects/reconnect-websocket]]
              effects))
@@ -38,7 +39,8 @@
 (deftest handle-ws-diagnostics-keydown-closes-only-on-escape-test
   (is (= [[:effects/save-many [[[:websocket-ui :diagnostics-open?] false]
                                [[:websocket-ui :reveal-sensitive?] false]
-                               [[:websocket-ui :copy-status] nil]]]]
+                               [[:websocket-ui :copy-status] nil]]]
+          [:effects/restore-dialog-focus]]
          (diagnostics-actions/handle-ws-diagnostics-keydown {} "Escape")))
   (is (= []
          (diagnostics-actions/handle-ws-diagnostics-keydown {} "Enter"))))
