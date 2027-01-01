@@ -66,9 +66,10 @@
           ["hidden"])))
 
 (defn- desktop-active-asset-shell-classes
-  [funding-tooltip-open?]
-  (into ["hidden" "lg:block" "lg:sticky" "lg:top-0"]
-        (if funding-tooltip-open?
+  [overlay-open?]
+  (into ["hidden" "min-w-0" "lg:block" "lg:sticky" "lg:top-0" "lg:self-start"
+         "lg:col-start-1" "lg:row-start-1" "xl:col-start-1" "xl:col-span-2"]
+        (if overlay-open?
           ["lg:z-[160]" "overflow-visible"]
           ["lg:z-[130]"])))
 
@@ -79,10 +80,11 @@
          "bg-base-100"
          "flex-col"
          "min-h-0"
-         "min-w-0"]
+         "min-w-0"
+         "trade-below-market-bar"]
         (concat
          (if overlay-open?
-           ["relative" "z-[160]" "overflow-visible"]
+           ["relative" "z-[159]" "overflow-visible"]
            ["overflow-hidden" "lg:overflow-clip"])
          ["lg:flex"
           "lg:row-start-1"
@@ -103,6 +105,7 @@
          "lg:block"
          "lg:h-full"
          "lg:min-h-0"
+         "trade-book-below-market-bar"
          "lg:col-start-2"
          "lg:row-start-2"
          "lg:border-l"
@@ -207,13 +210,16 @@
       :mobile-active-asset-strip-classes (mobile-active-asset-strip-classes funding-tooltip-open?
                                                                             mobile-account-surface?)
       :mobile-surface-tabs-classes (mobile-surface-tabs-classes mobile-account-surface?)
-      :desktop-active-asset-shell-classes (desktop-active-asset-shell-classes funding-tooltip-open?)
+      :desktop-active-asset-shell-classes (desktop-active-asset-shell-classes
+                                           (or funding-tooltip-open?
+                                               (and desktop-layout?
+                                                    (or (true? asset-selector-open?)
+                                                        (true? chart-menu-open?)))))
       :chart-menu-open? (and desktop-layout? (true? chart-menu-open?))
       :chart-panel-classes (chart-panel-classes base-surface
-                                                (or funding-tooltip-open?
-                                                    (and desktop-layout?
-                                                         (or (true? asset-selector-open?)
-                                                             (true? chart-menu-open?)))))
+                                                (if desktop-layout?
+                                                  (true? chart-menu-open?)
+                                                  funding-tooltip-open?))
       :orderbook-panel-classes (orderbook-panel-classes mobile-orderbook-surface?)
       :order-entry-panel-classes (if outcome-sheet?
                                    outcome-sheet-classes

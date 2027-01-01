@@ -10,7 +10,9 @@
   `:viewport-width` and `:viewport-height`. `:text-scale` is how much larger
   than usual the browser's text is; heights that hold text grow with it.
   `:account-detail?` says that the account panel shows a risk detail, which
-  has a taller default.
+  has a taller default. `:market-bar-height` is the height of the market bar
+  over the chart and the order book, and `:market-bar-bottom` its lower edge,
+  which is further down once a short window is scrolled.
 
   `sizes` is what is on screen: `:book-width` and `:account-height` in px, and
   `:account-hidden?`."
@@ -34,6 +36,7 @@
 (def ^:private text-heights-px
   "Heights that hold text, at the usual text size."
   {:chart-row-least 325
+   :market-bar 53
    :account-least-wide 160
    :account-least-narrow 192
    :account-default-least 192
@@ -275,14 +278,20 @@
   [{:keys [height] :as geometry} account-height]
   (max (text-height geometry :chart-row-least) (- height account-height)))
 
+(defn- market-bar-height
+  [{:keys [market-bar-height] :as geometry}]
+  (or market-bar-height (text-height geometry :market-bar)))
+
 (defn frame
-  "Where the panes' edges are, in px: the top row's height, the width left of
-  the ticket (or the whole width where the line above the account panel runs
-  under it), and the middle of the chart."
+  "Where the panes' edges are, in px: the top row's height, the market bar's
+  height and lower edge in it, the width left of the ticket (or the whole width where the line above the
+  account panel runs under it), and the middle of the chart."
   [{:keys [width] :as geometry} {:keys [book-width account-height]}]
   (let [left-of-ticket (- width ticket-px)]
     {:ticket-width ticket-px
      :top-row-height (top-row-height geometry account-height)
+     :market-bar-height (market-bar-height geometry)
+     :market-bar-bottom (or (:market-bar-bottom geometry) (market-bar-height geometry))
      :panes-width (if (wide? geometry) left-of-ticket width)
      :grip-x (/ (if (wide? geometry) (- left-of-ticket book-width) left-of-ticket) 2)}))
 
@@ -291,13 +300,16 @@
   (max 0 (quot (- height (text-height geometry :tabs-only) (text-height geometry :table-head))
                (text-height geometry :table-row))))
 
-(defn- book-levels
+(defn- book-height
   [geometry {:keys [account-height] :as on-screen}]
-  (max 0 (quot (- (if (wide? geometry)
-                    (:top-row-height (frame geometry on-screen))
-                    account-height)
-                  140)
-               50)))
+  (if (wide? geometry)
+    (let [{:keys [top-row-height market-bar-height]} (frame geometry on-screen)]
+      (- top-row-height market-bar-height))
+    account-height))
+
+(defn- book-levels
+  [geometry on-screen]
+  (max 0 (quot (- (book-height geometry on-screen) 140) 50)))
 
 (defn- account-text
   [geometry {:keys [account-height account-hidden?]}]

@@ -162,9 +162,11 @@
     (is (= {:width 1100 :viewport-width 1100} (panes/window-geometry state 1100)))))
 
 (deftest frame-follows-the-lines-test
-  (is (= {:ticket-width 320 :top-row-height 517 :panes-width 1120 :grip-x 420}
+  (is (= {:ticket-width 320 :top-row-height 517 :market-bar-height 53 :market-bar-bottom 53 :panes-width 1120 :grip-x 420}
          (panes/frame desktop defaults)))
-  (is (= {:ticket-width 320 :top-row-height 517 :panes-width 1100 :grip-x 390}
+  (is (= 91 (:market-bar-height (panes/frame (assoc desktop :market-bar-height 91) defaults)))
+      "the two lines of an event with many answers")
+  (is (= {:ticket-width 320 :top-row-height 517 :market-bar-height 53 :market-bar-bottom 53 :panes-width 1100 :grip-x 390}
          (panes/frame narrow defaults))))
 
 (deftest label-text-test
@@ -176,13 +178,15 @@
     (is (= "Book and trades together" (:detail (book desktop 540))))
     (is (= "Trades joins at 520 px" (:detail (book desktop 412))))
     (is (= "Order book width" (:detail (book laptop 412)))))
-  (is (= {:title "7 rows" :detail "7 book levels a side"}
+  (is (= {:title "7 rows" :detail "6 book levels a side"}
          (panes/label desktop :account defaults)))
+  (is (= {:title "7 rows" :detail "5 book levels a side"}
+         (panes/label (assoc desktop :market-bar-height 91) :account defaults)))
   (is (= {:title "15 rows" :detail "Chart is at its shortest"}
          (panes/label desktop :account (assoc defaults :account-height 462))))
-  (is (= {:title "Tabs only" :detail "11 book levels a side"}
+  (is (= {:title "Tabs only" :detail "10 book levels a side"}
          (panes/label desktop :account {:book-width 280 :account-height 50 :account-hidden? true})))
-  (is (= {:title "Order book 412 px · 7 rows" :detail "7 book levels a side"}
+  (is (= {:title "Order book 412 px · 7 rows" :detail "6 book levels a side"}
          (panes/label desktop :both (assoc defaults :book-width 412)))))
 
 (deftest guides-mark-the-sizes-a-line-catches-on-test

@@ -186,17 +186,27 @@
                               [surface-id (or (get surface-labels surface-id)
                                               default-label)]))]]))
 
-(defn render-trade-chart-panel
+(defn render-desktop-market-bar
+  "The market bar over the chart and, where the order book has its own column,
+  over the book too."
   [desktop-layout?
    {:keys [layout]}
-   {:keys [active-asset-panel-state trade-chart-panel-state]}
-   {:keys [render-active-asset-panel-state trade-chart-panel-content-state chart-doodles]}]
+   {:keys [active-asset-panel-state]}
+   {:keys [render-active-asset-panel-state]}]
+  [:div {:class (:desktop-active-asset-shell-classes layout)
+         :replicant/on-mount pane-resize/on-market-bar-mount
+         :data-role "trade-market-bar"}
+   (when desktop-layout?
+     (render-active-asset-panel-state active-asset-panel-state))])
+
+(defn render-trade-chart-panel
+  [_desktop-layout?
+   {:keys [layout]}
+   {:keys [trade-chart-panel-state]}
+   {:keys [trade-chart-panel-content-state chart-doodles]}]
   [:div {:class (:chart-panel-classes layout)
          :data-menu-open (when (:chart-menu-open? layout) "true")
          :data-parity-id "trade-chart-panel"}
-   [:div {:class (:desktop-active-asset-shell-classes layout)}
-    (when desktop-layout?
-      (render-active-asset-panel-state active-asset-panel-state))]
    (when (:chart-panel-visible? layout)
      [:div {:class ["relative" "overflow-hidden" "group-data-[menu-open=true]/chart-panel:overflow-visible"
                     "flex-1" "min-h-0" "min-w-0"]}
@@ -319,6 +329,7 @@
           :style (:grid-style layout)
           :data-trade-account-panel (when (get-in movable-panes [:modes :account-hidden?]) "tabs")
           :data-role "trade-grid"}
+    (render-desktop-market-bar desktop-layout? layout-context panel-context renderers)
     (render-trade-chart-panel desktop-layout? layout-context panel-context renderers)
     (when movable-panes (pane-dividers/line movable-panes :book))
     (render-orderbook-panel-shell desktop-layout? layout-context panel-context renderers)

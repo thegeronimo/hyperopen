@@ -74,7 +74,9 @@
         view-node (row/active-asset-row ctx-data market {:visible-dropdown nil} {:asset-selector {:missing-icons #{}}})
         statistics-scroll (support/find-node-by-role view-node "active-asset-statistics-scroll")
         statistic-cell (support/find-node-by-role view-node "active-asset-stat-cell")]
-    (is (support/contains-class? view-node "md:grid-cols-[minmax(max-content,1.4fr)_repeat(6,minmax(max-content,1fr))_minmax(max-content,1.5fr)]"))
+    (is (support/contains-class? view-node row/active-asset-grid-template))
+    (is (support/contains-class? view-node "lg:auto-cols-[minmax(max-content,1fr)]")
+        "numbers left out of a tight bar leave no empty column")
     (is (and (support/contains-class? view-node "min-w-min") (not (support/contains-class? view-node "w-max"))))
     (is (= "Market statistics" (get-in statistics-scroll [1 :aria-label])))
     (is (every? (set (get-in statistics-scroll [1 :class])) ["market-stats" "scrollbar-hide"])
@@ -359,7 +361,8 @@
             strings (set (support/collect-strings view-node))]
         (is (contains? strings "Select Asset"))
         (is (support/contains-class? view-node row/active-asset-grid-template))
-        (is (contains? strings "Funding / Countdown"))
+        (is (contains? strings "Funding"))
+        (is (contains? strings " / Countdown"))
         (is (contains? strings "24h Volume"))
         (is (not (contains? strings "Select a market to view price, liquidity, and funding details.")))))))
 

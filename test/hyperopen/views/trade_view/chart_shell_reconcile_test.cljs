@@ -43,10 +43,8 @@
   (let [layout (layout-state/trade-layout desktop? :chart false)]
     (shell/render-trade-chart-panel desktop?
                                     {:layout layout}
-                                    {:active-asset-panel-state {}
-                                     :trade-chart-panel-state chart-state}
-                                    {:render-active-asset-panel-state (fn [_] [:div "strip"])
-                                     :trade-chart-panel-content-state content-fn
+                                    {:trade-chart-panel-state chart-state}
+                                    {:trade-chart-panel-content-state content-fn
                                      :chart-doodles doodles})))
 
 (deftest loading-shell-to-loaded-chart-reconciles-test

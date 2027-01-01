@@ -47,7 +47,7 @@
     (is (= "calc(var(--trade-chart-row-min-height) + var(--trade-account-panel-height))"
            (:min-height (:grid-style layout))))
     (is (contains? (class-set (:desktop-active-asset-shell-classes layout)) "overflow-visible"))
-    (is (contains? (class-set (:chart-panel-classes layout)) "overflow-visible"))
+    (is (contains? (class-set (:chart-panel-classes layout)) "lg:overflow-clip"))
     (is (contains? (class-set (:chart-panel-classes layout)) "lg:flex"))
     (is (contains? (class-set (:orderbook-panel-classes layout)) "xl:row-start-1"))
     (is (contains? (class-set (:order-entry-panel-classes layout)) "xl:row-span-2"))
@@ -73,7 +73,7 @@
     (is (= "calc(var(--trade-chart-row-min-height) + var(--trade-account-panel-height))"
            (:min-height grid-style)))))
 
-(deftest desktop-market-strip-stays-pinned-in-the-chart-column-test
+(deftest desktop-market-strip-stays-pinned-over-the-chart-and-the-book-test
   (let [closed (layout-state/trade-layout-state {} 1280 false)
         funding-open (layout-state/trade-layout-state {} 1280 true)
         shell-classes (class-set (:desktop-active-asset-shell-classes closed))]
@@ -81,6 +81,9 @@
     (is (contains? shell-classes "lg:top-0"))
     (is (contains? shell-classes "lg:z-[130]"))
     (is (not (contains? shell-classes "relative")))
+    (is (every? shell-classes ["lg:col-start-1" "lg:row-start-1" "lg:self-start" "xl:col-start-1" "xl:col-span-2"]))
+    (is (contains? (class-set (:chart-panel-classes closed)) "trade-below-market-bar"))
+    (is (contains? (class-set (:orderbook-panel-classes closed)) "trade-book-below-market-bar"))
     (is (contains? (class-set (:desktop-active-asset-shell-classes funding-open)) "lg:z-[160]"))
     (is (contains? (class-set (:chart-panel-classes closed)) "lg:overflow-clip"))
     (is (contains? (class-set (:chart-panel-classes closed)) "overflow-hidden"))))
@@ -91,15 +94,21 @@
     (is (contains? classes "lg:overflow-x-hidden"))
     (is (contains? classes "min-h-0"))))
 
-(deftest open-asset-selector-lifts-the-desktop-chart-panel-test
+(deftest open-asset-selector-lifts-the-desktop-market-bar-test
   (let [selector-open {:asset-selector {:visible-dropdown :asset-selector}}
-        desktop (class-set (:chart-panel-classes (layout-state/trade-layout-state selector-open 1280 false)))
-        mobile (class-set (:chart-panel-classes (layout-state/trade-layout-state selector-open 430 false)))]
-    (is (contains? desktop "overflow-visible"))
-    (is (contains? desktop "z-[160]"))
-    (is (not (contains? desktop "lg:overflow-clip")))
-    (is (contains? mobile "lg:overflow-clip"))
-    (is (not (contains? mobile "overflow-visible")))))
+        desktop (layout-state/trade-layout-state selector-open 1280 false)
+        mobile (layout-state/trade-layout-state selector-open 430 false)
+        bar (comp class-set :desktop-active-asset-shell-classes)
+        chart (comp class-set :chart-panel-classes)]
+    (is (contains? (bar desktop) "lg:z-[160]"))
+    (is (contains? (bar mobile) "lg:z-[130]"))
+    (is (contains? (chart desktop) "lg:overflow-clip") "the bar is not inside the chart's panel")
+    (is (contains? (chart mobile) "lg:overflow-clip"))))
+
+(deftest what-the-market-bar-opens-stays-above-an-open-chart-menu-test
+  (let [layout (layout-state/trade-layout-state {:chart-options {:indicators-dropdown-visible true}} 1280 false)]
+    (is (contains? (class-set (:chart-panel-classes layout)) "z-[159]"))
+    (is (contains? (class-set (:desktop-active-asset-shell-classes layout)) "lg:z-[160]"))))
 
 (deftest risk-detail-grows-the-account-panel-until-a-height-is-chosen-test
   (let [detail-open {:account-info {:selected-tab :positions

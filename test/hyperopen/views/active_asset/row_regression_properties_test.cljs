@@ -75,12 +75,12 @@
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (def ^:private data-column-options-gen
-  (gen/let [underlined gen/boolean
+  (gen/let [title (gen/elements [nil "Oracle $86.90"])
             numeric? gen/boolean
             change? gen/boolean
             change-value nilable-change-gen
             change-pct optional-pct-gen]
-    {:underlined underlined
+    {:title title
      :numeric? numeric?
      :change? change?
      :change-value change-value
