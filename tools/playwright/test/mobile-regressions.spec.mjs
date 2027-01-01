@@ -494,12 +494,12 @@ test("trade market statistics stay readable across governed viewport widths @reg
         await expect(statsScroll).toBeFocused();
         await expect(stats).toHaveCount(7);
         await expect(stats.nth(0)).toContainText("Mark");
-        await expect(stats.nth(1)).toContainText("Oracle");
-        await expect(stats.nth(2)).toContainText("24h Change");
-        await expect(stats.nth(3)).toContainText("24h Volume");
-        await expect(stats.nth(4)).toContainText("Open Interest");
+        await expect(stats.nth(1)).toContainText("24h Change");
+        await expect(stats.nth(2)).toContainText("Funding / Countdown");
+        await expect(stats.nth(3)).toContainText("Open Interest");
+        await expect(stats.nth(4)).toContainText("24h Volume");
         await expect(stats.nth(5)).toContainText("Volatility");
-        await expect(stats.nth(6)).toContainText("Funding / Countdown");
+        await expect(stats.nth(6)).toContainText("Oracle");
         expect(
           await readCellTextOverflow(page, "[data-role='active-asset-stat-cell']")
         ).toEqual([]);
@@ -525,15 +525,14 @@ test("trade market statistics stay readable across governed viewport widths @reg
           expect(geometry.scrollWidth).toBeLessThanOrEqual(
             Math.ceil(Math.max(geometry.clientWidth, geometry.contentWidth)) + 1
           );
-          const [scrollBox, fundingBox] = await Promise.all([
+          const [scrollBox, lastBox] = await Promise.all([
             statsScroll.boundingBox(),
             stats.nth(6).boundingBox()
           ]);
 
-          expect(geometry.scrollWidth).toBeGreaterThan(geometry.clientWidth);
           expect(scrollBox).not.toBeNull();
-          expect(fundingBox).not.toBeNull();
-          expect(fundingBox.x + fundingBox.width).toBeLessThanOrEqual(scrollBox.x + scrollBox.width + 1);
+          expect(lastBox).not.toBeNull();
+          expect(lastBox.x + lastBox.width).toBeLessThanOrEqual(scrollBox.x + scrollBox.width + 1);
         }
       }
     });

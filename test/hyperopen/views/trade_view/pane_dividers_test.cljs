@@ -137,13 +137,21 @@
                  (->> (support/find-all-nodes (pane-marks/marks geometry line on-screen {:x 700 :y 300})
                                               #(= "trade-pane-guide" (get-in % [1 :data-role])))
                       (mapv (fn [guide] [(support/node-text guide)
-                                         (select-keys (get-in guide [1 :style]) [:right :top])]))))
+                                         (select-keys (get-in guide [1 :style]) [:right :top :height])]))))
         on-screen {:book-width 412 :account-height 270 :account-hidden? false}]
     (is (= "Order book 412 px Trades joins at 520 px"
            (support/node-text (support/find-by-data-role (pane-marks/marks desktop :book on-screen nil)
                                                          "trade-pane-label"))))
-    (is (= [["Default" {:right "600px"}] ["Book + trades" {:right "840px"}]]
-           (guides desktop :book on-screen)))
+    (is (= [["Default" {:right "600px" :top "53px" :height "464px"}]
+            ["Book + trades" {:right "840px" :top "53px" :height "464px"}]]
+           (guides desktop :book on-screen))
+        "below the market bar")
+    (is (= {:top "173px" :height "344px"}
+           (-> (guides (assoc desktop :market-bar-height 53 :market-bar-bottom 173) :book on-screen)
+               first second (select-keys [:top :height])))
+        "and below it still where a short window is scrolled")
+    (is (= {:top "91px" :height "426px"}
+           (-> (guides (assoc desktop :market-bar-height 91) :book on-screen) first second (select-keys [:top :height]))))
     (is (= [["Default" {:top "517px"}] ["Tabs only" {:top "737px"}]]
            (guides desktop :account on-screen)))
     (is (= [["Default" {:top "325px"}] ["Tabs only" {:top "457px"}]]

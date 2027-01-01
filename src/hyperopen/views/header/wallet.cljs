@@ -267,7 +267,7 @@
       [:span {:class ["hidden" "sm:inline"]} "Connect Wallet"]]
      [:div {:class ["absolute"
                     "right-0"
-                    "z-50"
+                    "z-[260]"
                     "mt-2"
                     "w-64"
                     "overflow-hidden"

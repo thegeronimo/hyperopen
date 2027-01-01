@@ -96,7 +96,7 @@
      (cond-> {:class (if outcome?
                        ["fixed" "hidden" "flex-col" "bg-base-100" "border-r" "border-b" "border-base-300"
                         "rounded-none" "spectate-none" "z-[220]" "isolate" "lg:flex"]
-                       ["absolute" "top-full" "left-0" "right-0" "mt-1" "min-w-[calc(100vw-600px)]" "hidden" "bg-base-100"
+                       ["absolute" "top-full" "left-0" "right-0" "mt-1" "min-w-[calc(100vw-600px)]" "xl:right-auto" "xl:w-[calc(100vw-600px)]" "hidden" "bg-base-100"
                         "border" "border-base-300" "rounded-none" "spectate-none" "z-[220]" "isolate" "lg:block"])
               :data-role "asset-selector-desktop-dropdown"
               :data-layout (if outcome? "outcome-panel" "dropdown")

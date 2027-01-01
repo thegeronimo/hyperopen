@@ -19,7 +19,6 @@
     text-transform: uppercase;
     letter-spacing: 0.12em;
     font-size: 10px;
-    border-color: rgb(var(--ho-border-accent-muted));
   }
 
   :root[data-theme="institutional"] [data-parity-id="chart-toolbar"] {

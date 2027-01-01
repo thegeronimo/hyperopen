@@ -5,14 +5,23 @@
             [hyperopen.views.trade-view.pane-marks :as pane-marks]
             [hyperopen.views.ui.pane-line-drag :as pane-line-drag]))
 
+(def ^:private market-bar-selector "[data-role='trade-market-bar']")
+
 (defn- panel-rect
   [^js grid parity-id]
   (some-> (.querySelector grid (str "[data-parity-id='" parity-id "']"))
           (.getBoundingClientRect)))
 
+(defn- market-bar-geometry
+  [^js grid]
+  (when-let [bar (some-> (.querySelector grid market-bar-selector) (.getBoundingClientRect))]
+    {:market-bar-height (js/Math.round (.-height bar))
+     :market-bar-bottom (js/Math.round (- (.-bottom bar) (.-top (.getBoundingClientRect grid))))}))
+
 (defn- grid-geometry
   [^js grid]
-  (pane-layout/on-page (pane-line-drag/box-geometry (.-parentElement grid))
+  (pane-layout/on-page (merge (pane-line-drag/box-geometry (.-parentElement grid))
+                              (market-bar-geometry grid))
                        (some-> app-system/store deref)))
 
 (defn- on-screen-sizes
@@ -52,3 +61,14 @@
 
 (def on-box-mount
   (:on-box-mount handlers))
+
+(defn on-market-bar-mount
+  "Keep the market bar's height on the grid, where the panes below it read it."
+  [{:replicant/keys [^js node]}]
+  (when (exists? js/ResizeObserver)
+    (.observe (js/ResizeObserver.
+               (fn [_ ^js observer]
+                 (if-let [^js grid (when (.-isConnected node) (.closest node "[data-role='trade-grid']"))]
+                   (.setProperty (.-style grid) "--trade-market-bar-height" (str (.-height (.getBoundingClientRect node)) "px"))
+                   (.disconnect observer))))
+              node)))

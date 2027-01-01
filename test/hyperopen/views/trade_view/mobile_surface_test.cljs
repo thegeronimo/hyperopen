@@ -6,7 +6,7 @@
             [hyperopen.views.trade-view :as trade-view]
             [hyperopen.views.trade.test-support :as support]))
 
-(deftest trade-view-funding-tooltip-open-state-lifts-chart-shell-test
+(deftest trade-view-funding-tooltip-open-state-lifts-market-bar-test
   (let [closed-view (support/with-viewport-width
                       1280
                       #(trade-view/trade-view (support/active-asset-state)))
@@ -16,18 +16,14 @@
                       (support/with-visible-funding-tooltip
                        (support/active-asset-state)
                        "BTC")))
-        closed-chart-panel (support/find-by-parity-id closed-view "trade-chart-panel")
+        bar-classes #(support/node-class-set (support/find-by-data-role % "trade-market-bar"))
         open-chart-panel (support/find-by-parity-id open-view "trade-chart-panel")
-        open-market-strip (support/find-by-parity-id open-view "market-strip")
-        closed-chart-classes (support/node-class-set closed-chart-panel)
-        open-chart-classes (support/node-class-set open-chart-panel)
-        open-market-strip-classes (support/node-class-set open-market-strip)]
-    (is (contains? closed-chart-classes "lg:overflow-clip"))
-    (is (not (contains? closed-chart-classes "overflow-visible")))
-    (is (contains? open-chart-classes "overflow-visible"))
-    (is (contains? open-chart-classes "z-[160]"))
-    (is (not (contains? open-chart-classes "lg:overflow-clip")))
-    (is (contains? open-market-strip-classes "z-[160]"))))
+        open-market-strip (support/find-by-parity-id open-view "market-strip")]
+    (is (contains? (bar-classes closed-view) "lg:z-[130]"))
+    (is (contains? (bar-classes open-view) "lg:z-[160]"))
+    (is (contains? (support/node-class-set open-chart-panel) "lg:overflow-clip"))
+    (is (nil? (support/find-by-parity-id open-chart-panel "market-strip")) "the chart's panel cannot cut the bar off")
+    (is (contains? (support/node-class-set open-market-strip) "z-[160]"))))
 
 (deftest trade-view-mobile-funding-sheet-lifts-market-strip-above-chart-test
   (support/with-viewport-width
@@ -44,7 +40,7 @@
         (is (contains? mobile-market-strip-classes "overflow-visible"))
         (is (contains? mobile-market-strip-classes "z-[200]"))
         (is (contains? chart-panel-classes "overflow-visible"))
-        (is (contains? chart-panel-classes "z-[160]"))))))
+        (is (contains? chart-panel-classes "z-[159]"))))))
 
 (deftest trade-view-restores-market-tables-and-keeps-account-surface-summary-only-test
   (support/with-viewport-width
