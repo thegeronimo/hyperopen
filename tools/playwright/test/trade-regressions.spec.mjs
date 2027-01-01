@@ -30,23 +30,25 @@ async function readTradeShellGeometry(page) {
   return page.evaluate(() => {
     const byParity = (id) => document.querySelector(`[data-parity-id="${id}"]`);
     const byRole = (role) => document.querySelector(`[data-role="${role}"]`);
+    const marketBar = byParity("market-strip");
     const chart = byParity("trade-chart-panel");
     const orderbook = byParity("trade-orderbook-panel");
     const account = byParity("trade-account-tables-panel");
     const chartCanvas = byParity("chart-canvas");
     const chartLibrary = chartCanvas?.querySelector(".tv-lightweight-charts");
     const scrollShell = byRole("trade-scroll-shell");
+    const marketBarRect = marketBar?.getBoundingClientRect();
     const chartRect = chart?.getBoundingClientRect();
     const orderbookRect = orderbook?.getBoundingClientRect();
     const accountRect = account?.getBoundingClientRect();
     const chartCanvasRect = chartCanvas?.getBoundingClientRect();
     const chartLibraryRect = chartLibrary?.getBoundingClientRect();
 
-    if (!chartRect || !orderbookRect || !accountRect || !chartCanvasRect || !chartLibraryRect || !scrollShell) {
+    if (!marketBarRect || !chartRect || !orderbookRect || !accountRect || !chartCanvasRect || !chartLibraryRect || !scrollShell) {
       throw new Error("trade shell geometry unavailable");
     }
 
-    const lowerPanelShare = accountRect.height / (chartRect.height + accountRect.height);
+    const lowerPanelShare = accountRect.height / (accountRect.bottom - marketBarRect.top);
 
     return {
       chartHeight: chartRect.height,
@@ -3863,15 +3865,18 @@ test("funding tooltip transitions from live position to hypothetical estimate @r
     const x = rect.left + rect.width / 2;
     const y = rect.top + rect.height / 2;
     const hit = document.elementFromPoint(x, y);
-    const volatility = document.querySelector('[data-role="market-volatility-trigger"]').getBoundingClientRect();
-    const overVolatility = document.elementFromPoint(
-      volatility.left + volatility.width / 2,
-      volatility.top + volatility.height / 2
-    );
+    const numbersBehind = [...document.querySelectorAll('[data-role="active-asset-stat-cell"]')]
+      .map((cell) => {
+        const box = cell.getBoundingClientRect();
+        return { name: cell.innerText.split("\n")[0], x: box.left + box.width / 2, y: box.bottom - 8 };
+      })
+      .filter(({ x, y }) => x > rect.left && x < rect.right && y > rect.top && y < rect.bottom);
 
     return {
-      coversVolatility: element.contains(overVolatility),
-      hitOverVolatility: overVolatility?.getAttribute("data-role") ?? overVolatility?.tagName,
+      numbersBehind: numbersBehind.map(({ name }) => name),
+      numbersShowingThrough: numbersBehind
+        .filter(({ x, y }) => !element.contains(document.elementFromPoint(x, y)))
+        .map(({ name }) => name),
       fullyWithinViewport:
         rect.left >= 0 &&
         rect.top >= 0 &&
@@ -3895,7 +3900,8 @@ test("funding tooltip transitions from live position to hypothetical estimate @r
   expect(layering.style.width).not.toBe("");
   expect(layering.fullyWithinViewport).toBe(true);
   expect(layering.centerHitBelongsToTooltip, JSON.stringify(layering)).toBe(true);
-  expect(layering.coversVolatility, JSON.stringify(layering)).toBe(true);
+  expect(layering.numbersBehind, JSON.stringify(layering)).not.toEqual([]);
+  expect(layering.numbersShowingThrough, JSON.stringify(layering)).toEqual([]);
   await expect(positionSection).toHaveAttribute("data-position-mode", "live");
   await expect(tooltip.getByRole("heading", { name: "Your position" })).toBeVisible();
   await expect(tooltip.getByRole("button", { name: "Edit estimate" })).toBeVisible();
@@ -3954,6 +3960,9 @@ test("funding tooltip transitions from live position to hypothetical estimate @r
   ).not.toBe(next24hBefore);
 
   const statisticsScroll = page.locator('[data-role="active-asset-statistics-scroll"]');
+  await statisticsScroll.evaluate((element) => {
+    element.style.width = "360px";
+  });
   const scrolled = await statisticsScroll.evaluate((element) => {
     const previous = element.scrollLeft;
     const next = previous > 0 ? 0 : element.scrollWidth - element.clientWidth;

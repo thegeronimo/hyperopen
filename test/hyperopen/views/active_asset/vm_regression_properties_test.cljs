@@ -190,9 +190,10 @@
                          (= open? (contains? shell "lg:z-[160]"))
                          (= (not open?) (contains? shell "lg:z-[130]"))
                          (= open? (contains? shell "overflow-visible"))
-                         (= open? (contains? chart "overflow-visible"))
-                         (= open? (contains? chart "z-[160]"))
-                         (= (not open?) (contains? chart "overflow-hidden"))))))]
+                         (let [lifted? (and open? (< width 1024))]
+                           (and (= lifted? (contains? chart "overflow-visible"))
+                                (= lifted? (contains? chart "z-[159]"))
+                                (= (not lifted?) (contains? chart "overflow-hidden"))))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (def ^:private panel-tooltip-gen
@@ -422,5 +423,6 @@
                          (= expected (contains? (set (:mobile-active-asset-strip-classes layout)) "z-[200]"))
                          (= expected (contains? (set (:desktop-active-asset-shell-classes layout)) "lg:z-[160]"))
                          (= (not expected) (contains? (set (:desktop-active-asset-shell-classes layout)) "lg:z-[130]"))
-                         (= expected (contains? (set (:chart-panel-classes layout)) "z-[160]"))))))]
+                         (= (and expected (< width 1024))
+                            (contains? (set (:chart-panel-classes layout)) "z-[159]"))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))

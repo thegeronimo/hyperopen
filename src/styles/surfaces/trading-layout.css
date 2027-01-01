@@ -12,6 +12,7 @@
   }
 
   .trade-grid {
+    --trade-market-bar-height: 3.3125rem;
     --trade-account-least-height: 12rem;
     --trade-account-saved-height: clamp(
       var(--trade-account-least-height),
@@ -48,6 +49,19 @@
     pointer-events: none;
     animation: market-stats-more 1ms linear;
     animation-timeline: scroll(nearest inline);
+  }
+
+  @media (max-width: 74.9375rem) {
+    .asset-strip-row .market-stats-oracle,
+    .asset-strip-row .market-stats-method {
+      display: none;
+    }
+  }
+
+  @media (max-width: 68.9375rem) {
+    .asset-strip-row .market-stats-countdown {
+      display: none;
+    }
   }
 
   .trade-pane-corner,
@@ -192,14 +206,16 @@
   }
 
   @media (min-width: 1024px) {
-    [data-parity-id="trade-chart-panel"]:has(
+    [data-role="trade-market-bar"]:has(
         [data-role="market-info-panel"],
         [data-role="outcome-option-select-menu"],
         [data-role="outcome-market-name-hover-region"]:is(:hover, :focus-within)
       ) {
-      position: relative;
       z-index: 160;
-      overflow: visible;
+    }
+
+    .trade-below-market-bar {
+      margin-top: var(--trade-market-bar-height);
     }
 
     .trade-pane-line-account {
@@ -231,6 +247,15 @@
     .trade-pane-line-book,
     .trade-pane-corner {
       display: block;
+    }
+
+    .trade-pane-line-book,
+    .trade-grid > .trade-book-below-market-bar {
+      margin-top: var(--trade-market-bar-height);
+    }
+
+    .trade-grid > .trade-book-below-market-bar {
+      height: calc(100% - var(--trade-market-bar-height));
     }
 
     .trade-pane-line-account {

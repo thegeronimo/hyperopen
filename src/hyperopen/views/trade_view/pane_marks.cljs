@@ -7,7 +7,7 @@
 
 (def ^:private label-gap-px 14)
 (def ^:private label-half-width-px 90)
-(def ^:private label-top-px 150)
+(def ^:private label-top-px 96)
 (def ^:private label-bottom-gap-px 30)
 
 (defn- px
@@ -16,14 +16,15 @@
 
 (defn- guide
   [geometry
-   {:keys [top-row-height panes-width ticket-width]}
+   {:keys [top-row-height market-bar-bottom panes-width ticket-width]}
    {:keys [line text size active? over-chart?]}]
   (let [book? (= :book line)]
     [:div {:class (into (pane-line/guide-classes active?)
-                        (if book? ["top-0" "border-l"] ["left-0" "border-t"]))
+                        (if book? ["border-l"] ["left-0" "border-t"]))
            :style (if book?
                     {:right (px (+ ticket-width size))
-                     :height (px top-row-height)}
+                     :top (px market-bar-bottom)
+                     :height (px (max 0 (- top-row-height market-bar-bottom)))}
                     {:top (px (pane-layout/top-row-height geometry size))
                      :width (px panes-width)})
            :data-role "trade-pane-guide"}
@@ -31,17 +32,17 @@
                             :active? active?
                             :style (if book?
                                      {:left "6px"
-                                      :top (if over-chart? "136px" "7px")}
+                                      :top (if over-chart? "82px" "7px")}
                                      {:left "12px"
                                       :top "-24px"})})]))
 
 (defn- label-style
-  [{:keys [top-row-height panes-width grip-x ticket-width]} line {:keys [book-width account-height]} pointer]
+  [{:keys [top-row-height market-bar-bottom panes-width grip-x ticket-width]} line {:keys [book-width account-height]} pointer]
   (let [beside-book (px (+ ticket-width book-width label-gap-px))
         above-account (px (+ account-height label-gap-px))]
     (case line
       :book {:right beside-book
-             :top (px (steps/clamp label-top-px
+             :top (px (steps/clamp (+ market-bar-bottom label-top-px)
                                    (or (:y pointer) (/ top-row-height 2))
                                    (- top-row-height label-bottom-gap-px)))
              :transform "translateY(-50%)"}

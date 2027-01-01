@@ -65,35 +65,33 @@
                         classes (set (:chart-panel-classes layout))
                         desktop? (>= (:width input) 1024)
                         menu-open? (and desktop? (some? (:chart-menu input)))
-                        lifted? (or menu-open?
-                                    (:funding-open? input)
-                                    (and desktop? (= :asset-selector (:dropdown input))))]
+                        lifted? (if desktop? menu-open? (:funding-open? input))]
                     (and (= menu-open? (:chart-menu-open? layout))
                          (if lifted?
-                           (and (contains? classes "z-[160]")
+                           (and (contains? classes "z-[159]")
                                 (contains? classes "overflow-visible")
                                 (not (contains? classes "overflow-hidden"))
                                 (not (contains? classes "lg:overflow-clip")))
-                           (and (not (contains? classes "z-[160]"))
+                           (and (not (contains? classes "z-[159]"))
                                 (not (contains? classes "overflow-visible"))
                                 (contains? classes "overflow-hidden")
                                 (contains? classes "lg:overflow-clip")))))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
-(deftest open-asset-selector-on-laptop-viewport-never-leaves-chart-panel-clipped-property-test
+(deftest open-asset-selector-lifts-the-market-bar-in-every-desktop-window-property-test
   (let [result (tc/quick-check
                 100
                 (prop/for-all [width (gen/choose 1024 2000)
                                surface gen-mobile-surface
                                market-type gen-market-type]
-                  (let [classes (set (:chart-panel-classes
+                  (let [classes (set (:desktop-active-asset-shell-classes
                                       (layout-for {:width width
                                                    :surface surface
                                                    :funding-open? false
                                                    :dropdown :asset-selector
                                                    :market-type market-type})))]
-                    (and (contains? classes "z-[160]")
-                         (not (contains? classes "lg:overflow-clip"))))))]
+                    (and (contains? classes "lg:z-[160]")
+                         (contains? classes "overflow-visible")))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
 (deftest asset-selector-alone-never-lifts-chart-panel-below-desktop-property-test
@@ -108,17 +106,21 @@
                                                    :funding-open? false
                                                    :dropdown :asset-selector
                                                    :market-type market-type})))]
-                    (not (contains? classes "z-[160]")))))]
+                    (not (contains? classes "z-[159]")))))]
     (is (true? (:pass? result)) (pr-str (:shrunk result)))))
 
-(deftest desktop-active-asset-shell-sticks-and-stacks-by-funding-tooltip-property-test
+(deftest desktop-active-asset-shell-sticks-and-stacks-by-what-is-open-property-test
   (let [result (tc/quick-check
                 200
                 (prop/for-all [input gen-layout-input]
-                  (let [classes (set (:desktop-active-asset-shell-classes (layout-for input)))]
+                  (let [classes (set (:desktop-active-asset-shell-classes (layout-for input)))
+                        desktop? (>= (:width input) 1024)]
                     (and (contains? classes "lg:sticky")
                          (contains? classes "lg:top-0")
-                         (if (:funding-open? input)
+                         (if (or (:funding-open? input)
+                                 (and desktop?
+                                      (or (some? (:chart-menu input))
+                                          (= :asset-selector (:dropdown input)))))
                            (and (contains? classes "lg:z-[160]")
                                 (contains? classes "overflow-visible")
                                 (not (contains? classes "lg:z-[130]")))

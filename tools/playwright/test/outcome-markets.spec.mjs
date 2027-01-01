@@ -577,7 +577,6 @@ test("beside a wide order book the header keeps the event's name and every numbe
   await answer(listRow(page, FED_TITLE), "Hold").first().click();
 
   const header = page.locator('[data-role="outcome-header"]');
-  const numbers = header.locator('[data-role="active-asset-statistics-scroll"]');
   const read = () =>
     header.evaluate((node) => {
       const box = node.querySelector('[data-role="active-asset-statistics-scroll"]');
@@ -594,14 +593,11 @@ test("beside a wide order book the header keeps the event's name and every numbe
         lastNumberShows: last.right <= box.getBoundingClientRect().right + 1
       };
     });
-  await expect
-    .poll(read)
-    .toEqual({ layout: "two-line", name: FED_TITLE, nameIsWhole: true, lastNumberShows: true });
+  const whole = { layout: "two-line", name: FED_TITLE, nameIsWhole: true, lastNumberShows: true };
+  await expect.poll(read).toEqual(whole);
 
   await page.locator("[data-role='trade-pane-line-book']").press("End");
-  await expect.poll(read, { message: "beside the widest book" }).toMatchObject({ lastNumberShows: false });
-  await numbers.evaluate((box) => box.scrollTo({ left: box.scrollWidth }));
-  await expect.poll(read, { message: "scrolled to the end" }).toMatchObject({ lastNumberShows: true });
+  await expect.poll(read, { message: "beside the widest book" }).toEqual(whole);
 });
 
 test("the header shows the event's category whole, with larger browser text too @regression", async ({ page }) => {
@@ -1101,7 +1097,7 @@ test("chart badges and axis labels read in the active unit @regression", async (
   await expectNoOrderSent(page, world);
 });
 
-test("leaving the Outcome tab returns the selector to its full-width dropdown @regression", async ({ page }) => {
+test("leaving the Outcome tab returns the selector to its chart-wide dropdown @regression", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await boot(page);
   await openOutcomeTab(page);
@@ -1112,8 +1108,13 @@ test("leaving the Outcome tab returns the selector to its full-width dropdown @r
     panel.evaluate((node) => {
       const r = node.getBoundingClientRect();
       const s = node.style;
-      const strip = node.closest("[data-parity-id='market-strip']").getBoundingClientRect();
-      return { width: Math.round(r.width), strip: Math.round(strip.width), inline: [s.top, s.left, s.width, s.height] };
+      const book = document.querySelector("[data-parity-id='trade-orderbook-panel']").getBoundingClientRect();
+      return {
+        width: Math.round(r.width),
+        right: Math.round(r.right),
+        book: Math.round(book.left),
+        inline: [s.top, s.left, s.width, s.height]
+      };
     });
   expect((await box()).width).toBeLessThanOrEqual(520);
 
@@ -1122,7 +1123,7 @@ test("leaving the Outcome tab returns the selector to its full-width dropdown @r
   await expect.poll(async () => (await box()).inline).toEqual(["", "", "", ""]);
   const perps = await box();
   expect(perps.width).toBeGreaterThan(520);
-  expect(Math.abs(perps.width - perps.strip)).toBeLessThanOrEqual(2);
+  expect(Math.abs(perps.right - perps.book), "the order book stays in view beside it").toBeLessThanOrEqual(2);
 
   await panel.getByRole("button", { name: "Outcome", exact: true }).click();
   await expect(panel).toHaveAttribute("data-layout", "outcome-panel");

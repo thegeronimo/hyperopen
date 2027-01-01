@@ -100,6 +100,66 @@ function chartRows(page) {
   });
 }
 
+async function seedNumbers(page) {
+  await page.evaluate(() => {
+    const c = globalThis.cljs.core;
+    const key = c.keyword;
+    const path = (...names) => c.PersistentVector.fromArray(names, true);
+    const numbers = {
+      coin: "BTC", mark: 123456.789, markRaw: "123456.789", oracle: 123450.123, oracleRaw: "123450.123",
+      change24h: -12345.678, change24hPct: -9.876, volume24h: 1234567890.12, openInterest: 98765.4321,
+      fundingRate: 0.0123
+    };
+    c.swap_BANG_(globalThis.hyperopen.system.store, (state) =>
+      c.assoc_in(
+        state,
+        path(key("active-assets"), key("contexts"), "BTC"),
+        c.js__GT_clj(numbers, c.PersistentArrayMap.fromArray([key("keywordize-keys"), true], true))
+      )
+    );
+  });
+  await expect(byRole(page, "active-asset-funding-trigger")).toBeVisible();
+}
+
+function marketBar(page) {
+  return page.evaluate(() => {
+    const box = (id) => document.querySelector(`[data-parity-id='${id}']`).getBoundingClientRect();
+    const near = (a, b) => Math.abs(a - b) <= 1;
+    const bar = box("market-strip");
+    const numbers = document.querySelector("[data-role='active-asset-statistics-scroll']");
+    const limit = numbers.getBoundingClientRect();
+    return {
+      cutOff: [...numbers.querySelectorAll("[data-role='active-asset-stat-cell']")]
+        .filter((cell) => cell.getBoundingClientRect().right > limit.right + 1)
+        .map((cell) => cell.innerText),
+      endsAtTicket: near(bar.right, box("trade-order-entry-panel").left),
+      chartTouchesIt: near(bar.bottom, box("trade-chart-panel").top),
+      bookTouchesIt: near(bar.bottom, box("trade-orderbook-panel").top)
+    };
+  });
+}
+
+function shownNumbers(page) {
+  return byRole(page, "active-asset-stat-cell").evaluateAll((cells) =>
+    cells.filter((cell) => cell.getBoundingClientRect().width).map((cell) => cell.innerText.split("\n")[0])
+  );
+}
+
+function coveredSpots(panel) {
+  return panel.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    const covered = [];
+    for (let column = 1; column < 10; column += 1) {
+      for (let row = 1; row < 10; row += 1) {
+        const x = box.left + (box.width * column) / 10;
+        const y = box.top + (box.height * row) / 10;
+        if (!node.contains(document.elementFromPoint(x, y))) covered.push([Math.round(x), Math.round(y)]);
+      }
+    }
+    return covered;
+  });
+}
+
 test.describe("trade page panes", () => {
   test.beforeEach(({ page }) => installOutcomeWorld(page, { candles: true, extraPerps: 40 }));
 
@@ -390,11 +450,147 @@ test.describe("trade page panes", () => {
     await expect(accountLine(page)).toHaveCount(0);
   });
 
+  test("the market bar shows every number beside the widest order book @regression", async ({ page }) => {
+    await openTrade(page);
+    await seedNumbers(page);
+    for (const width of [1280, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const key of ["Home", "End"]) {
+        await bookLine(page).press(key);
+        const message = `${width} px, ${key === "End" ? "widest" : "narrowest"} book`;
+        await expect.poll(() => marketBar(page), { message }).toEqual({
+          cutOff: [],
+          endsAtTicket: true,
+          chartTouchesIt: true,
+          bookTouchesIt: true
+        });
+        await expect.poll(() => shownNumbers(page), { message }).toEqual([
+          "Mark", "24h Change", "Funding / Countdown", "Open Interest", "24h Volume", "Volatility", "Oracle"
+        ]);
+      }
+    }
+  });
+
+  test("a tight market bar leaves numbers out instead of cutting them off @regression", async ({ page }) => {
+    await openTrade(page, { width: 1200, height: 900 });
+    await seedNumbers(page);
+    const all = ["Mark", "24h Change", "Funding / Countdown", "Open Interest", "24h Volume", "Volatility", "Oracle"];
+    const withoutOracle = all.slice(0, -1);
+    const withoutCountdown = withoutOracle.map((name) => (name === "Funding / Countdown" ? "Funding" : name));
+    for (const [width, numbers] of [[1200, all], [1199, withoutOracle], [1104, withoutOracle], [1103, withoutCountdown], [1024, withoutCountdown]]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect.poll(() => shownNumbers(page), { message: `${width} px` }).toEqual(numbers);
+      await expect(page.locator(".market-stats-method")).toBeVisible({ visible: width >= 1200 });
+      await expect.poll(() => marketBar(page), { message: `${width} px` }).toMatchObject({
+        cutOff: [],
+        endsAtTicket: true,
+        chartTouchesIt: true
+      });
+    }
+  });
+
+  test("an upright mouse wheel scrolls numbers that do not fit @regression", async ({ page }) => {
+    await openTrade(page, { width: 1024, height: 900 });
+    await seedNumbers(page);
+    await page.addStyleTag({ content: "html { font-size: 30px; }" });
+    const numbers = byRole(page, "active-asset-statistics-scroll");
+    const scrolled = () =>
+      numbers.evaluate((box) => {
+        const most = box.scrollWidth - box.clientWidth;
+        return most < 40 ? "everything fits" : box.scrollLeft < 1 ? "start" : box.scrollLeft > most - 1 ? "end" : "between";
+      });
+    await expect.poll(scrolled).toBe("start");
+    const { x, y } = await middleOf(numbers);
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, 20);
+    await expect.poll(scrolled).toBe("between");
+    await page.mouse.wheel(0, 2000);
+    await expect.poll(scrolled).toBe("end");
+    await page.mouse.wheel(0, -2000);
+    await expect.poll(scrolled).toBe("start");
+
+    const funding = byRole(page, "active-asset-funding-tooltip");
+    await byRole(page, "active-asset-funding-trigger").click();
+    await expect(funding).toBeVisible();
+    const before = await numbers.evaluate((box) => box.scrollLeft);
+    const panel = await funding.boundingBox();
+    const bar = await numbers.boundingBox();
+    expect(panel.y, "the panel starts beside the bar").toBeLessThan(bar.y + bar.height - 12);
+    await page.mouse.move(panel.x + panel.width / 2, Math.max(panel.y, bar.y) + 8);
+    await page.evaluate(() => {
+      globalThis.turnsTaken = [];
+      window.addEventListener("wheel", (event) => globalThis.turnsTaken.push(event.defaultPrevented));
+    });
+    for (const [turn, taken] of [[-40, [false]], [40, [false, false]]]) {
+      await page.mouse.wheel(0, turn);
+      await expect.poll(() => page.evaluate(() => globalThis.turnsTaken), "the bar leaves the turn alone").toEqual(taken);
+    }
+    await expect(funding, "turning the wheel over the panel leaves it open").toBeVisible();
+    expect(await numbers.evaluate((box) => box.scrollLeft)).toBe(before);
+  });
+
+  test("the wallet chooser opens over the market bar @regression", async ({ page }) => {
+    await page.addInitScript(() => {
+      const announce = () =>
+        ["First Test Wallet", "Second Test Wallet"].forEach((name, index) =>
+          window.dispatchEvent(
+            new CustomEvent("eip6963:announceProvider", {
+              detail: Object.freeze({
+                info: { uuid: `test-wallet-${index}`, name, icon: "data:image/svg+xml,", rdns: `test.wallet${index}` },
+                provider: { request: async () => [], on() {}, removeListener() {} }
+              })
+            })
+          )
+        );
+      window.addEventListener("eip6963:requestProvider", announce);
+    });
+    await openTrade(page, { width: 1280, height: 900 });
+    await byRole(page, "wallet-connect-button").click();
+    const chooser = byRole(page, "wallet-provider-menu");
+    await expect(chooser).toBeVisible();
+    const box = await chooser.boundingBox();
+    const bar = await page.locator("[data-parity-id='market-strip']").boundingBox();
+    expect(box.x, "it reaches over the bar").toBeLessThan(bar.x + bar.width);
+    await expect.poll(() => coveredSpots(chooser)).toEqual([]);
+  });
+
+  test("what the market bar opens shows whole over a chart menu and the widest book @regression", async ({ page }) => {
+    await openTrade(page, { width: 1280, height: 900 });
+    await seedNumbers(page);
+    await bookLine(page).press("End");
+    await page.locator("[data-parity-id='trade-chart-panel']").getByRole("button", { name: "▼" }).click();
+    for (const [opener, panel] of [
+      [byRole(page, "active-asset-selector-cell").getByRole("button").first(), "asset-selector-desktop-dropdown"],
+      [byRole(page, "active-asset-funding-trigger"), "active-asset-funding-tooltip"],
+      [byRole(page, "market-volatility-trigger"), "market-volatility-panel"]
+    ]) {
+      await opener.click();
+      await expect(byRole(page, panel)).toBeVisible();
+      await expect.poll(() => coveredSpots(byRole(page, panel)), { message: panel }).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(byRole(page, panel)).toBeHidden();
+    }
+  });
+
+  test("the order book's size marks stay below the market bar @regression", async ({ page }) => {
+    await openTrade(page);
+    await drag(page, await middleOf(bookLine(page)), { dx: -60 }, async () => {
+      await expect(byRole(page, "trade-pane-guide")).toHaveCount(2);
+      const gaps = await page.evaluate(() => {
+        const bar = document.querySelector("[data-parity-id='market-strip']").getBoundingClientRect().bottom;
+        return [
+          ...document.querySelectorAll("[data-role='trade-pane-guide'], [data-role='trade-pane-line-book']")
+        ].map((mark) => Math.abs(mark.getBoundingClientRect().top - bar) <= 1);
+      });
+      expect(gaps).toEqual([true, true, true]);
+    });
+  });
+
   test("the market bar never drops out while the window changes size @regression", async ({ page }) => {
     await openTrade(page);
     await recordPaintedBars(page);
-    const expected = ["desktop 54"];
-    for (const [width, bar] of [[1000, "phone 67"], [1100, "desktop 54"], [768, "phone 67"], [1440, "desktop 54"]]) {
+    const expected = ["desktop 53"];
+    for (const [width, bar] of [[1000, "phone 67"], [1100, "desktop 53"], [768, "phone 67"], [1440, "desktop 53"]]) {
       await page.setViewportSize({ width, height: 900 });
       expected.push(bar);
       await expect
@@ -421,7 +617,7 @@ test.describe("trade page panes", () => {
     for (const viewport of [{ width: 1280, height: 700 }, desktop]) {
       await openTrade(page, viewport);
       const bar = await page.locator("[data-parity-id='market-strip']").boundingBox();
-      expect(bar.height, `market bar at ${viewport.width}`).toBe(54);
+      expect(bar.height, `market bar at ${viewport.width}`).toBe(53);
 
       await byRole(page, "active-asset-selector-cell").getByRole("button").first().click();
       const list = byRole(page, "asset-selector-desktop-dropdown");

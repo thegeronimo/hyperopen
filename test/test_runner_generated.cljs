@@ -1150,6 +1150,7 @@
             [hyperopen.views.active-asset.row-regression-properties-test]
             [hyperopen.views.active-asset.row-selector-pin-test]
             [hyperopen.views.active-asset.row-test]
+            [hyperopen.views.active-asset.statistics-test]
             [hyperopen.views.active-asset.symbol-subtitle-test]
             [hyperopen.views.active-asset.vm-regression-properties-test]
             [hyperopen.views.active-asset.vm-test]
@@ -2855,6 +2856,7 @@
              'hyperopen.views.active-asset.row-regression-properties-test
              'hyperopen.views.active-asset.row-selector-pin-test
              'hyperopen.views.active-asset.row-test
+             'hyperopen.views.active-asset.statistics-test
              'hyperopen.views.active-asset.symbol-subtitle-test
              'hyperopen.views.active-asset.vm-regression-properties-test
              'hyperopen.views.active-asset.vm-test

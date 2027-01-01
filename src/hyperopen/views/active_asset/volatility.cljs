@@ -88,7 +88,7 @@
                        "underline" "decoration-dashed" "decoration-base-content/30" "underline-offset-4"]
                :on (cond-> {:click (if pinned? dismiss (into pin show))}
                      (not mobile?) (assoc :focus show :blur hide))}
-      (pct (:annual volatility) 1) [:span {:class ["text-trading-text-secondary" "text-xs"]} " EWMA"]]
+      (pct (:annual volatility) 1) [:span {:class ["market-stats-method" "text-trading-text-secondary" "text-xs"]} " EWMA"]]
      (when open?
        [:div {:class (if mobile? ["fixed" "z-[250]" "inset-x-0" "bottom-[calc(3rem+env(safe-area-inset-bottom))]"]
                           ["fixed" "z-[142]" "w-[360px]" "pt-2"])
