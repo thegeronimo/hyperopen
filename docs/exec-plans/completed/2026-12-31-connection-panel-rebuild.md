@@ -13,7 +13,7 @@ Context: direct maintainer request on 2026-12-31, after a design critique of the
 - [x] (2026-12-31) "Show freshness labels" moved to the settings menu and saved on the device.
 - [x] (2026-12-31) A quiet market reads "Online".
 - [x] (2026-12-31) Unit, property and browser tests, independent review, checks in the running app.
-- [ ] Land the change.
+- [x] (2027-01-01) Combined with the release badge and the exposure map fix, and merged into local main.
 
 ## Surprises & Discoveries
 
@@ -29,7 +29,7 @@ Context: direct maintainer request on 2026-12-31, after a design critique of the
 - The footer colour follows the status. The bars alone show signal strength. Before, a refused feed read "Delayed" in green.
 - A refused feed counts as delayed, not as a lost connection.
 - (2026-12-31, maintainer decision) A quiet market is Online. Late trades do not count against a market whose order book is current.
-- (Extends that decision, to be confirmed by the maintainer) A late order book does not count either when no trade arrived clearly (5 seconds) after its last update, because a trade normally changes the book. A busy market's stuck book is still reported after about 6 seconds. Three limits keep real problems visible: the book is at most 30 seconds old, the same market's trades feed has delivered, and the connection received something in the last 5 seconds. A longer wait for every book was rejected, because it would hide a stuck book on a busy market.
+- (2027-01-01, extends that decision; the maintainer approved the merge with the 30-second limit stated) A late order book does not count either when no trade arrived clearly (5 seconds) after its last update, because a trade normally changes the book. A busy market's stuck book is still reported after about 6 seconds. Three limits keep real problems visible: the book is at most 30 seconds old, the same market's trades feed has delivered, and the connection received something in the last 5 seconds. A longer wait for every book was rejected, because it would hide a stuck book on a busy market.
 - A trade can arrive before its book update, mostly by less than half a second (14 of 44 cases, plus two spot outliers of 1.5 and 8.7 seconds). After a pause in trading the book therefore gets up to 2 seconds to follow. A market that trades steadily gets no such allowance, because there it would hide a stuck book.
 - Feeds excused this way do not affect the label, the colour or the bars, and the row says "No trades for 45s" without a warning colour. The rule lives in the diagnostics policy, so the footer and the panel share it. The feed statuses are unchanged, because the candle fallback, automatic recovery, the freshness labels and the copied diagnostics read them.
 - Rows show data age instead of LIVE badges, and colour is used only for problems.
@@ -38,6 +38,7 @@ Context: direct maintainer request on 2026-12-31, after a design critique of the
 - Counters appear only once they have counted something. Reset and auto-recover counts and raw event details stay in the copied diagnostics, whose format is unchanged. The rate limit counter is now labelled "Rate limits hit".
 - "Support details" is a native `<details>` whose open state the app never sets, so updates cannot close it while someone is reading.
 - The freshness setting has its own storage key and keeps its place in the state, because five views and their render caches read it there.
+- The release badge's popover shares the panel's `hx-` styles. Its header, message, button spacing and height sit under `.release-pop`, so each popover keeps its own look.
 
 ## Outcomes & Retrospective
 
