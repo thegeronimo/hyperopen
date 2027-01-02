@@ -6,6 +6,8 @@ import {
   MAIN_SCRIPT_BOOT_LOADER_SOURCE,
   MAIN_SCRIPT_FALLBACK_DELAY_MS,
   MAIN_SCRIPT_SRC_ATTRIBUTE,
+  PREFETCH_IDLE_TIMEOUT_MS,
+  PREFETCH_SRC_ATTRIBUTE,
   buildMainScriptBootTag,
   extractMainScriptBootHrefs,
 } from "./main_script_boot_loader.mjs";
@@ -46,6 +48,7 @@ function createPerformanceObserverStub({ supportedEntryTypes, observeThrows = fa
 function createBrowserStub({
   hidden = false,
   mainSrc = MAIN_SRC,
+  prefetchSrc = null,
   withAnimationFrame = true,
   withMessageChannel = true,
   performanceObserver = null,
@@ -56,10 +59,14 @@ function createBrowserStub({
   const timers = [];
   const pendingMessages = [];
   const listeners = {};
+  const bootAttributes = {
+    [MAIN_SCRIPT_SRC_ATTRIBUTE]: mainSrc,
+    [PREFETCH_SRC_ATTRIBUTE]: prefetchSrc,
+  };
   const document = {
     hidden,
     currentScript: {
-      getAttribute: (name) => (name === MAIN_SCRIPT_SRC_ATTRIBUTE ? mainSrc : null),
+      getAttribute: (name) => bootAttributes[name] ?? null,
     },
     body: { appendChild: (node) => appended.push(node) },
     createElement: (tagName) => ({ tagName }),
@@ -105,6 +112,46 @@ function createBrowserStub({
       (listeners.visibilitychange || []).forEach((listener) => listener());
     },
   };
+}
+
+const ORDERS_SRC = "/js/account_orders.1111.js";
+const POSITIONS_SRC = "/js/account_positions_outcomes.2222.js";
+
+function createFetchStub({ rejects = false } = {}) {
+  const requests = [];
+  const readBodies = [];
+  return {
+    requests,
+    readBodies,
+    fetch: (src, options) => {
+      requests.push([src, { ...options }]);
+      if (rejects) {
+        return Promise.reject(new TypeError("offline"));
+      }
+      return Promise.resolve({
+        blob: () => {
+          readBodies.push(src);
+          return Promise.resolve({});
+        },
+      });
+    },
+  };
+}
+
+function createIdleStub() {
+  const requests = [];
+  return {
+    requests,
+    requestIdleCallback: (callback, options) =>
+      requests.push({ callback, options: { ...options } }),
+    fire: () => requests.splice(0).forEach(({ callback }) => callback({})),
+  };
+}
+
+function runUntilMainInserted(browser) {
+  browser.run();
+  browser.fireAnimationFrame();
+  browser.flushMessages();
 }
 
 function assertLoadedMainOnce(appended) {
@@ -354,6 +401,101 @@ test("boot loader inserts every module of the boot chain in order, once", () => 
       [MAIN_SRC, false],
     ]
   );
+});
+
+test("boot loader prefetches with ordinary low-priority requests once main has run and the page is idle", async () => {
+  const network = createFetchStub();
+  const idle = createIdleStub();
+  const browser = createBrowserStub({
+    mainSrc: `/js/boot_lib.1.js ${MAIN_SRC}`,
+    prefetchSrc: `${ORDERS_SRC}  ${POSITIONS_SRC}`,
+    globals: { fetch: network.fetch, requestIdleCallback: idle.requestIdleCallback },
+  });
+  runUntilMainInserted(browser);
+
+  const [dependencyScript, mainScript] = browser.appended;
+  assert.equal(dependencyScript.onload, undefined);
+  assert.equal(idle.requests.length, 0);
+
+  mainScript.onload();
+  assert.deepEqual(network.requests, []);
+  assert.deepEqual(
+    idle.requests.map(({ options }) => options),
+    [{ timeout: PREFETCH_IDLE_TIMEOUT_MS }]
+  );
+
+  idle.fire();
+  assert.deepEqual(network.requests, [
+    [ORDERS_SRC, { priority: "low" }],
+    [POSITIONS_SRC, { priority: "low" }],
+  ]);
+
+  await new Promise(setImmediate);
+  assert.deepEqual(network.readBodies, [ORDERS_SRC, POSITIONS_SRC]);
+  assert.equal(browser.appended.length, 2);
+});
+
+test("a failed prefetch stays silent", async () => {
+  const network = createFetchStub({ rejects: true });
+  const idle = createIdleStub();
+  const unhandled = [];
+  const onUnhandled = (reason) => unhandled.push(reason);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    const browser = createBrowserStub({
+      prefetchSrc: `${ORDERS_SRC} ${POSITIONS_SRC}`,
+      globals: { fetch: network.fetch, requestIdleCallback: idle.requestIdleCallback },
+    });
+    runUntilMainInserted(browser);
+    browser.appended[0].onload();
+    idle.fire();
+    await new Promise(setImmediate);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+
+  assert.equal(network.requests.length, 2);
+  assert.deepEqual(unhandled, []);
+});
+
+test("boot loader prefetches nothing without a list, without fetch, or without requestIdleCallback", () => {
+  const network = createFetchStub();
+  const idle = createIdleStub();
+  const { fetch } = network;
+  const { requestIdleCallback } = idle;
+
+  for (const options of [
+    { globals: { requestIdleCallback, fetch } },
+    { globals: { requestIdleCallback }, prefetchSrc: ORDERS_SRC },
+    { globals: { fetch }, prefetchSrc: ORDERS_SRC },
+  ]) {
+    const browser = createBrowserStub(options);
+    runUntilMainInserted(browser);
+    browser.appended[0].onload?.();
+    idle.fire();
+    browser.timers.forEach(({ callback }) => callback());
+    assertLoadedMainOnce(browser.appended);
+  }
+
+  assert.deepEqual(network.requests, []);
+});
+
+test("boot tag carries the prefetch list without changing the boot hrefs", () => {
+  const tag = buildMainScriptBootTag({
+    bootLoaderHref: "/js/boot.AAAA.js",
+    mainScriptHref: MAIN_SRC,
+    prefetchHrefs: [ORDERS_SRC, POSITIONS_SRC],
+  });
+
+  assert.equal(
+    tag,
+    `<script defer src="/js/boot.AAAA.js" ${MAIN_SCRIPT_SRC_ATTRIBUTE}="${MAIN_SRC}" ${PREFETCH_SRC_ATTRIBUTE}="${ORDERS_SRC} ${POSITIONS_SRC}"></script>`
+  );
+  assert.deepEqual(extractMainScriptBootHrefs(tag), {
+    bootLoaderHref: "/js/boot.AAAA.js",
+    mainScriptHref: MAIN_SRC,
+    scriptHrefs: [MAIN_SRC],
+  });
 });
 
 test("boot tag escapes attribute values", () => {

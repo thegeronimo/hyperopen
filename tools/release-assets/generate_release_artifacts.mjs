@@ -20,7 +20,8 @@ import {
   buildSitemapXml,
   normalizeCanonicalOrigin,
   normalizePublicPath,
-  publicPathToRelativePath
+  publicPathToRelativePath,
+  resolveModulePrefetchHrefs
 } from "./site_metadata.mjs";
 import {
   SECURITY_HEADERS_FILE_PATH,
@@ -103,6 +104,7 @@ export function rewriteAppIndexHtml(indexHtml, {
   bootLoaderScriptHref,
   mainScriptHref,
   bootDependencyScriptHrefs = [],
+  prefetchHrefs = [],
   title,
   description,
   releaseSeoHeadMarkup,
@@ -188,6 +190,7 @@ export function rewriteAppIndexHtml(indexHtml, {
           bootLoaderHref: bootLoaderScriptHref,
           mainScriptHref,
           dependencyScriptHrefs: bootDependencyScriptHrefs,
+          prefetchHrefs,
         }),
       ].join("\n")
     );
@@ -536,6 +539,7 @@ export async function generateReleaseArtifacts({
       bootLoaderScriptHref,
       mainScriptHref,
       bootDependencyScriptHrefs,
+      prefetchHrefs: resolveModulePrefetchHrefs(route, moduleLoader),
       title: route.title,
       description: route.description,
       releaseSeoHeadMarkup: [

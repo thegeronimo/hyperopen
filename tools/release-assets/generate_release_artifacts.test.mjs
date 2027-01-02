@@ -53,6 +53,7 @@ import { writeBuildIdFile } from "./write_build_id_file.mjs";
 import {
   MAIN_SCRIPT_BOOT_LOADER_SOURCE,
   MAIN_SCRIPT_SRC_ATTRIBUTE,
+  PREFETCH_SRC_ATTRIBUTE,
   extractMainScriptBootHrefs,
 } from "./main_script_boot_loader.mjs";
 
@@ -81,11 +82,19 @@ function extractExternalScriptTags(documentHtml) {
 
 function assertBootsMainAfterRouteMetadata(
   documentHtml,
-  { bootLoaderHref, mainScriptHref, metadataHref = SAMPLE_RELEASE_METADATA_SCRIPT_HREF }
+  {
+    bootLoaderHref,
+    mainScriptHref,
+    metadataHref = SAMPLE_RELEASE_METADATA_SCRIPT_HREF,
+    prefetchHrefs = [],
+  }
 ) {
+  const prefetchAttribute = prefetchHrefs.length
+    ? ` ${PREFETCH_SRC_ATTRIBUTE}="${prefetchHrefs.join(" ")}"`
+    : "";
   assert.deepEqual(extractExternalScriptTags(documentHtml), [
     `<script defer src="${metadataHref}">`,
-    `<script defer src="${bootLoaderHref}" ${MAIN_SCRIPT_SRC_ATTRIBUTE}="${mainScriptHref}">`,
+    `<script defer src="${bootLoaderHref}" ${MAIN_SCRIPT_SRC_ATTRIBUTE}="${mainScriptHref}"${prefetchAttribute}>`,
   ]);
 }
 const STATIC_ROUTE_PATHS = [
@@ -741,12 +750,27 @@ test("generateReleaseArtifacts assembles deterministic route-specific release pa
     await fs.readFile(path.join(outputRoot, result.bootLoaderScriptHref), "utf8"),
     MAIN_SCRIPT_BOOT_LOADER_SOURCE
   );
-  for (const generatedHtml of [generatedRootIndex, generatedTrade, generatedPortfolio, generatedApi]) {
+  const accountTabHrefs = [
+    "/js/account_orders.CHUNK.js",
+    "/js/account_positions_outcomes.CHUNK.js",
+  ];
+  for (const [generatedHtml, prefetchHrefs] of [
+    [generatedRootIndex, []],
+    [generatedTrade, accountTabHrefs],
+    [generatedPortfolio, accountTabHrefs],
+    [generatedApi, []],
+  ]) {
     assertBootsMainAfterRouteMetadata(generatedHtml, {
       bootLoaderHref: result.bootLoaderScriptHref,
       mainScriptHref: "/js/main.HASH.js",
       metadataHref: result.releaseMetadataScriptHref,
+      prefetchHrefs,
     });
+    assert.doesNotMatch(
+      generatedHtml,
+      /rel="prefetch"/,
+      "Cloudflare answers 503 to prefetch hints for files its edge has not cached"
+    );
     assert.match(
       generatedHtml,
       /<link rel="preload" as="script" href="\/js\/main\.HASH\.js" data-hyperopen-perf="main-preload" \/>/
@@ -800,25 +824,9 @@ test("generateReleaseArtifacts assembles deterministic route-specific release pa
     generatedPortfolio,
     /<link rel="preload" as="script" href="\/js\/trade_chart\.CHUNK\.js"/
   );
-  assert.match(
-    generatedTrade,
-    /<link rel="prefetch" href="\/js\/account_orders\.CHUNK\.js" data-hyperopen-perf="module-prefetch" \/>/
-  );
-  assert.match(
-    generatedTrade,
-    /<link rel="prefetch" href="\/js\/account_positions_outcomes\.CHUNK\.js" data-hyperopen-perf="module-prefetch" \/>/
-  );
-  assert.match(
-    generatedPortfolio,
-    /<link rel="prefetch" href="\/js\/account_orders\.CHUNK\.js" data-hyperopen-perf="module-prefetch" \/>/
-  );
   assert.doesNotMatch(
     generatedTrade,
     /<link rel="preload"[^>]*href="\/js\/account_orders\.CHUNK\.js"/
-  );
-  assert.doesNotMatch(
-    generatedApi,
-    /<link rel="prefetch" href="\/js\/account_orders\.CHUNK\.js"/
   );
 
   assert.equal(

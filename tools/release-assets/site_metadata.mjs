@@ -633,10 +633,6 @@ export function buildRoutePerformanceHintsMarkup(
     (href) =>
       `<link rel="preload" as="script" href="${escapeHtmlAttribute(href)}" data-hyperopen-perf="module-preload" />`
   );
-  const prefetchLinks = resolveModulePrefetchHrefs(routeMetadata, moduleLoader).map(
-    (href) =>
-      `<link rel="prefetch" href="${escapeHtmlAttribute(href)}" data-hyperopen-perf="module-prefetch" />`
-  );
   const fontPreloadLinks = [
     "/fonts/InterVariable-latin.woff2",
   ].map(
@@ -649,6 +645,5 @@ export function buildRoutePerformanceHintsMarkup(
     ...mainScriptPreloadLinks,
     ...fontPreloadLinks,
     ...preloadLinks,
-    ...prefetchLinks,
   ].join("\n");
 }
