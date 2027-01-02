@@ -1,5 +1,7 @@
 export const MAIN_SCRIPT_SRC_ATTRIBUTE = "data-hyperopen-main-src";
 export const MAIN_SCRIPT_FALLBACK_DELAY_MS = 500;
+export const PREFETCH_SRC_ATTRIBUTE = "data-hyperopen-prefetch-src";
+export const PREFETCH_IDLE_TIMEOUT_MS = 2000;
 export const MAIN_SCRIPT_BOOT_LOADER_FILE_NAME = "boot.js";
 
 export const MAIN_SCRIPT_BOOT_LOADER_SOURCE = [
@@ -11,8 +13,26 @@ export const MAIN_SCRIPT_BOOT_LOADER_SOURCE = [
   "    return;",
   "  }",
   "",
+  `  var prefetchSrc = bootScript.getAttribute("${PREFETCH_SRC_ATTRIBUTE}");`,
   "  var started = false;",
   "  var paintObserver = null;",
+  "",
+  "  function prefetchModules() {",
+  "    prefetchSrc.split(/\\s+/).forEach(function (src) {",
+  "      if (!src) {",
+  "        return;",
+  "      }",
+  "      fetch(src, { priority: \"low\" })",
+  "        .then(function (response) {",
+  "          return response.blob();",
+  "        })",
+  "        .catch(function () {});",
+  "    });",
+  "  }",
+  "",
+  "  function prefetchModulesWhenIdle() {",
+  `    requestIdleCallback(prefetchModules, { timeout: ${PREFETCH_IDLE_TIMEOUT_MS} });`,
+  "  }",
   "",
   "  function warmLocaleData() {",
   "    try {",
@@ -31,15 +51,19 @@ export const MAIN_SCRIPT_BOOT_LOADER_SOURCE = [
   "      paintObserver.disconnect();",
   "    }",
   "    warmLocaleData();",
+  "    var script = null;",
   "    mainSrc.split(/\\s+/).forEach(function (src) {",
   "      if (!src) {",
   "        return;",
   "      }",
-  "      var script = document.createElement(\"script\");",
+  "      script = document.createElement(\"script\");",
   "      script.src = src;",
   "      script.async = false;",
   "      document.body.appendChild(script);",
   "    });",
+  "    if (script && prefetchSrc && typeof fetch === \"function\" && typeof requestIdleCallback === \"function\") {",
+  "      script.onload = prefetchModulesWhenIdle;",
+  "    }",
   "  }",
   "",
   "  function loadMainInNextTask() {",
@@ -105,9 +129,13 @@ export function buildMainScriptBootTag({
   bootLoaderHref,
   mainScriptHref,
   dependencyScriptHrefs = [],
+  prefetchHrefs = [],
 }) {
   const scriptHrefs = [...dependencyScriptHrefs, mainScriptHref].join(" ");
-  return `<script defer src="${escapeHtmlAttribute(bootLoaderHref)}" ${MAIN_SCRIPT_SRC_ATTRIBUTE}="${escapeHtmlAttribute(scriptHrefs)}"></script>`;
+  const prefetchAttribute = prefetchHrefs.length
+    ? ` ${PREFETCH_SRC_ATTRIBUTE}="${escapeHtmlAttribute(prefetchHrefs.join(" "))}"`
+    : "";
+  return `<script defer src="${escapeHtmlAttribute(bootLoaderHref)}" ${MAIN_SCRIPT_SRC_ATTRIBUTE}="${escapeHtmlAttribute(scriptHrefs)}"${prefetchAttribute}></script>`;
 }
 
 const MAIN_SCRIPT_BOOT_TAG_PATTERN = new RegExp(
